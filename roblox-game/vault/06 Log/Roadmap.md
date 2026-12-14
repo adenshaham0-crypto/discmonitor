@@ -15,11 +15,13 @@ Per-module status is in [[Systems Map]]. Scope of each release is in [[Game Desi
 - [x] Design written down in this vault
 
 ## M1 — Rules proven off-platform
-- [ ] `Balance` config and `Catalog` entries
-- [ ] `BeamSim` with tests for every piece and edge case
-- [ ] `Layout`, `YardGen`, `Costs`, `Accrual`, `Entitlements`
+- [x] `Balance` config
+- [ ] `Catalog` entries
+- [x] `BeamSim` with tests for every piece and edge case
+- [x] `Layout`, `YardGen`
+- [ ] `Costs`, `Accrual`, `Entitlements`
 - [ ] `Actions` reducer covering every player action
-- [ ] Layout solver: confirm no dominant pattern, tune [[Beam Rules]]
+- [x] Layout solver: confirm no dominant pattern, tune [[Beam Rules]] → [[Layout Solver Results]] (two rule changes, D11 and D12)
 - [ ] Economy bot: assert the pacing targets in [[Economy and Balance]]
 
 ## M2 — Foundation finished

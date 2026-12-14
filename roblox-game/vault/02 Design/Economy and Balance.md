@@ -32,7 +32,7 @@ Every number here will live in `Shared/Config/Balance` so tuning is a data chang
 | 10 | 18M | 90B |
 
 - A new tier-1 crystal costs `10 x 1.18^owned`.
-- Upgrades are per crystal. A geode is always one tier above your best owned crystal (capped at 10).
+- Upgrades are per crystal. A geode is always at the tier of your best owned crystal and pays x3. (It was "one tier above" until the solver showed that made geodes half of all income and made rushing a single crystal the only sensible purchase. See [[Layout Solver Results]].)
 
 ## Other pieces
 | Piece | First | Cost growth | Unlocks at |

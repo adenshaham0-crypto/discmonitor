@@ -51,8 +51,8 @@ The whole economy is one pure function shared by server and client. Full specifi
 - **Mirrors** turn it 90°. **Rocks** stop it. It passes through **crystals** and lights them.
 - A lit crystal pays its tier value x the beam's strength there. Strength grows a little with every tile travelled.
 - A crystal pays once **per axis**, so a crystal sitting where the beam crosses itself pays twice.
-- **Prisms** split the beam in two. **Lenses** strengthen everything downstream. **Tunnels** (after the first Sunrise) carry it across the yard.
-- **Geodes** are fixed crystals in awkward spots, always one tier above your best.
+- **Prisms** split the beam in two. **Lenses** double the beam for the next six tiles. **Tunnels** (after the first Sunrise) carry it across the yard.
+- **Geodes** are fixed crystals in awkward spots that pay three times your best crystal.
 - Glow accrues on the server as rate x elapsed time. There is no per-tick loop; every layout change settles at the old rate first.
 
 ## 6. Stars, Beacon, Aurora

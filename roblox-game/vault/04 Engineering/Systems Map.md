@@ -31,11 +31,11 @@ Every module of the game, what it is for, and where it stands. Conventions are i
 ## Game rules (all pure)
 | Module | Purpose | Status |
 |---|---|---|
-| `Shared/Config/Balance` | every tuning number | ⬜ |
+| `Shared/Config/Balance` | every tuning number | ✅ beam rules validated by the solver; economy numbers still first guesses |
 | `Shared/Config/Catalog` | what can be bought | 🟡 empty shell |
-| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ⬜ |
-| `Shared/Logic/Layout` | yard layout data and its compact string form | ⬜ |
-| `Shared/Logic/YardGen` | rocks, geodes and traits from a seed | ⬜ |
+| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ✅ 36 tests incl. 600 random yards |
+| `Shared/Logic/Layout` | yard layout data and its compact string form | ✅ 9 tests |
+| `Shared/Logic/YardGen` | rocks, geodes and the fixed starter yard from a seed | ✅ 13 tests (traits not yet) |
 | `Shared/Logic/Costs` | prices and caps | ⬜ |
 | `Shared/Logic/Accrual` | Glow from rate x time, Lantern, multiplier stack | ⬜ |
 | `Shared/Logic/Entitlements` | live ownership to effective perks | ⬜ |
@@ -69,4 +69,6 @@ Every module of the game, what it is for, and where it stands. Conventions are i
 | `tests/` kit and runner | unit tests under Lune | ✅ 191 passing |
 | `tools/preview.luau` | render a Blueprint to PNG | ✅ |
 | `tools/harness/` | headless Roblox runtime to execute server and client scripts | 🟡 about 3,800 lines of core (scheduler, signals, instance layer, serializer) written by an agent that was cut off; no mocks, entry point or self-test yet, so it does not run |
-| layout solver / economy bot | check the rules have no dominant layout and the pacing targets hold | ⬜ |
+| `tools/lab/Solver`, `solve`, `report` | search for the best layout of a yard; compare rule variants ([[Layout Solver Results]]) | ✅ |
+| `tools/showyard.luau` | print a yard's terrain as text | ✅ |
+| economy bot | play the economy with a scripted player and assert the pacing targets | ⬜ |

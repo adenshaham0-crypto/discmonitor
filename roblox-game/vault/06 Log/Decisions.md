@@ -35,3 +35,13 @@ Requested by the owner. The vault is `roblox-game/vault/`; the engineering contr
 
 ### D10 — One agent workflow at a time (2026-12-14)
 **Why:** three concurrent workflows exhausted the 5-hour usage limit and 12 of 23 agents were cut off mid-task.
+
+### D11 — A lens focuses the next 6 tiles instead of boosting everything downstream (2026-12-14)
+**Why:** the layout solver found that a beam looped through one lens from several directions stacked the old x1.5 boost without limit (best income 858 at 9x9 against 161 for a tinkering player). The new rule cannot stack, is easy to see on screen (the beam is thick for six tiles), and makes lens placement a real choice. Evidence: [[Layout Solver Results]].
+
+### D12 — A geode is your best tier x3, not one tier above (2026-12-14)
+**Why:** one tier above is about x6, which made geodes half of a yard's income and made upgrading a single crystal the only purchase worth making. At x3 geodes supply 19-35% of income and filling in the other crystals is better value than rushing one.
+
+### D13 — Rule changes are decided by the solver, not by taste (2026-12-14)
+Any change to [[Beam Rules]] or piece caps is run through `tools/lab/report.luau` first and the table is recorded. **Why:** D11 and D12 were both invisible on paper and obvious in the numbers.
+
