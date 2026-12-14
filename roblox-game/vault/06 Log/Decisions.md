@@ -66,3 +66,9 @@ The upgrade cost curve is produced by `tools/lab/fit.luau` against target timing
 ### D20 — The island grows with the yard (2026-12-14)
 The slab is drawn at the current yard size plus a porch for the Sunseed. **Why:** a 5x5 start on a full 11x11 slab looked lost in the first render, and a growing island is a visible reward for expanding.
 
+### D21 — The client mirrors the server's session instead of receiving computed values (2026-12-14)
+The server sends a player their whole save data after each action; the client runs `Game.open` on it and computes prices, caps, the beam and Sunrise offers with the same pure code the server enforces. Public yard facts are attributes on the plot, so every client draws every yard itself. **Why:** one source of rules, no drift between what the screen says and what the server allows, and almost no bespoke networking. **Cost:** a few hundred bytes per action. See [[First Playable Contract]].
+
+### D22 — Skeletons before builders (2026-12-14)
+Before parallel work starts, one pass turns the contract into typed module skeletons, so the type-checker, not prose, holds the interfaces between modules that are written at the same time. **Why:** in the first session, modules written in parallel against a prose contract were cut off before anyone checked that they fit together.
+

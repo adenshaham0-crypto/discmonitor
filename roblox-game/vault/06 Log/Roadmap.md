@@ -29,6 +29,9 @@ Per-module status is in [[Systems Map]]. Scope of each release is in [[Game Desi
 - [ ] "Upgrade all I can afford" action (needed since D15)
 - [ ] Tune the economy past the second Sunrise
 
+## M2 and M3 are being built together
+The interfaces for both are fixed in [[First Playable Contract]]. One build run does: skeletons → server data, server game, client world, client UI and the headless runtime → boot it all headlessly → three reviews → fixes.
+
 ## M2 — Foundation finished
 - [ ] Review the unreviewed networking and state modules
 - [ ] Save data: envelope, migrations, ledger, `DataService`
