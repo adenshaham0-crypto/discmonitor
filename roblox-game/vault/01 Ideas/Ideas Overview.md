@@ -47,8 +47,8 @@ The judges' objections to Glowyard were fair, so the design in [[Game Design Doc
 
 | Objection | Change |
 |---|---|
-| A snake layout is a dominant, copyable solution | Mirrors are capped well below what a full snake needs, a crystal pays once **per axis** so self-crossings double it, each Sunrise yard has a visible trait, and a date-seeded daily modifier moves the optimum. I will run a layout solver off-platform to check that no single pattern dominates. See [[Beam Rules]]. |
-| Re-routing to catch a star is a chore, and mastery removed the only active beat | Stars are caught by stepping on them or tapping them; a star on a lit tile is worth triple. Coverage matters, nothing has to be dismantled, and the beat stays active at every skill level. |
+| A snake layout is a dominant, copyable solution | Mirrors are capped well below what a full snake needs, a crystal pays once **per axis** so self-crossings double it, each Sunrise yard has a visible trait, and a date-seeded daily modifier moves the optimum. A layout solver run off-platform confirmed that no single pattern dominates, after two rule changes. See [[Beam Rules]] and [[Layout Solver Results]]. |
+| Re-routing to catch a star is a chore, and mastery removed the only active beat | Stars are caught by stepping on them or tapping them; a star on a lit tile is worth double (triple in the first draft; see [[Decisions]] D17). Coverage matters, nothing has to be dismantled, and the beat stays active at every skill level. |
 | Nothing to own or show off | An Atlas of crystal species. Every geode in a yard holds one named, procedurally shaped species, shown before you pick the yard. No randomness at all. |
 | Stingiest return hook of the four | Away earnings are 100% for 8 hours for everyone, with an itemised return screen. |
 | Best day-2 hook was deferred | The Daily Beam (one seeded yard, same pieces for everyone, a board that purchases cannot move) is in the first release plan. |
