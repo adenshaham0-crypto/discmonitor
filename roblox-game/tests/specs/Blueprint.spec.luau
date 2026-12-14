@@ -1,0 +1,93 @@
+--!strict
+local Blueprint = require("../../src/shared/Logic/Blueprint")
+local TestKit = require("../lib/TestKit")
+
+return function(t: TestKit.TestKit)
+	t.describe("Blueprint", function()
+		t.it("adds primitives with defaults", function()
+			local bp = Blueprint.new()
+			bp:block({ 4, 1, 4 }, { 0, 0.5, 0 }, { 255, 0, 0 })
+			bp:ball(2, { 0, 3, 0 }, { 0, 255, 0 }, { material = "Neon" })
+			bp:cylinder(2, 6, { 5, 3, 0 }, { 0, 0, 255 })
+			bp:wedge({ 2, 2, 4 }, { -5, 1, 0 }, { 10, 10, 10 }, { rot = { 0, 90, 0 } })
+			t.expect(bp:count()).toBe(4)
+			t.expect(bp.parts[2].size).toEqual({ 2, 2, 2 })
+			t.expect(bp.parts[3].size).toEqual({ 6, 2, 2 })
+			t.expect(bp.parts[3].rot).toEqual({ 0, 0, 90 })
+			t.expect(#bp:validate()).toBe(0)
+		end)
+
+		t.it("does not alias caller tables", function()
+			local bp = Blueprint.new()
+			local size = { 1, 1, 1 }
+			local spec = bp:block(size, { 0, 0, 0 }, { 1, 2, 3 })
+			size[1] = 99
+			t.expect(spec.size[1]).toBe(1)
+		end)
+
+		t.it("computes bounds including rotation", function()
+			local bp = Blueprint.new()
+			bp:block({ 10, 2, 4 }, { 0, 1, 0 }, { 0, 0, 0 })
+			local lo, hi = bp:bounds()
+			t.expect(lo).toEqual({ -5, 0, -2 })
+			t.expect(hi).toEqual({ 5, 2, 2 })
+
+			local turned = Blueprint.new()
+			turned:block({ 10, 2, 4 }, { 0, 1, 0 }, { 0, 0, 0 }, { rot = { 0, 90, 0 } })
+			local lo2, hi2 = turned:bounds()
+			t.expect(lo2[1]).toBeCloseTo(-2)
+			t.expect(hi2[3]).toBeCloseTo(5)
+		end)
+
+		t.it("upright cylinders are tall along Y", function()
+			local bp = Blueprint.new()
+			bp:cylinder(2, 8, { 0, 4, 0 }, { 0, 0, 0 })
+			local lo, hi = bp:bounds()
+			t.expect(lo[2]).toBeCloseTo(0)
+			t.expect(hi[2]).toBeCloseTo(8)
+			t.expect(hi[1]).toBeCloseTo(1)
+		end)
+
+		t.it("merges with yaw and offset", function()
+			local piece = Blueprint.new()
+			piece:block({ 2, 2, 2 }, { 10, 0, 0 }, { 0, 0, 0 })
+			local world = Blueprint.new()
+			world:merge(piece, { 0, 5, 0 }, 90)
+			-- Roblox yaw +90 maps +X onto -Z
+			t.expect(world.parts[1].pos[1]).toBeCloseTo(0)
+			t.expect(world.parts[1].pos[2]).toBeCloseTo(5)
+			t.expect(world.parts[1].pos[3]).toBeCloseTo(-10)
+			t.expect(world.parts[1].rot).toEqual({ 0, 90, 0 })
+			-- the source is untouched
+			t.expect(piece.parts[1].pos).toEqual({ 10, 0, 0 })
+		end)
+
+		t.it("rotation matrix matches Roblox orientation order", function()
+			-- Orientation (0, 90, 0): local +X points to world -Z
+			local m = Blueprint.rotationMatrix({ 0, 90, 0 })
+			t.expect(m[1]).toBeCloseTo(0)
+			t.expect(m[7]).toBeCloseTo(-1)
+			-- Orientation (0, 0, 90): local +X points to world +Y
+			local r = Blueprint.rotationMatrix({ 0, 0, 90 })
+			t.expect(r[4]).toBeCloseTo(1)
+			t.expect(r[1]).toBeCloseTo(0)
+		end)
+
+		t.it("validate reports bad specs", function()
+			local bp = Blueprint.new()
+			bp:block({ 0, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 })
+			bp:block({ 1, 1, 1 }, { 0, 0 / 0, 0 }, { 0, 0, 0 })
+			bp:block({ 1, 1, 1 }, { 0, 0, 0 }, { 0, 300, 0 })
+			bp:block({ 1, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 }, { material = "Unobtainium" })
+			bp:block({ 1, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 }, { transparency = 2 })
+			bp:block({ 1, 1, 1 }, { 0, 0, 0 }, { 0, 0, 0 }, { light = { range = 100, brightness = 1 } })
+			t.expect(#bp:validate()).toBe(6)
+		end)
+
+		t.it("empty blueprint has zero bounds", function()
+			local lo, hi = Blueprint.new():bounds()
+			t.expect(lo).toEqual({ 0, 0, 0 })
+			t.expect(hi).toEqual({ 0, 0, 0 })
+		end)
+	end)
+end

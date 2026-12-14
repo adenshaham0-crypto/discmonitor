@@ -1,0 +1,5 @@
+build/
+sourcemap.json
+tools/.cache/
+*.rbxl.lock
+*.rbxlx.lock
