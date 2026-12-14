@@ -45,3 +45,24 @@ Requested by the owner. The vault is `roblox-game/vault/`; the engineering contr
 ### D13 — Rule changes are decided by the solver, not by taste (2026-12-14)
 Any change to [[Beam Rules]] or piece caps is run through `tools/lab/report.luau` first and the table is recorded. **Why:** D11 and D12 were both invisible on paper and obvious in the numbers.
 
+### D14 — A geode pays 10% of all lit crystals (2026-12-14, replaces D12)
+**Why:** under D12 the economy bot still rushed a single crystal, because one upgrade lifted every geode. Tying a geode to the sum of lit crystals makes every upgrade lift it equally, so broad upgrading wins on cost. Side effect: on a small yard the geode is not worth lighting for Glow alone, which leaves the Atlas as the reason to light it.
+
+### D15 — 16 crystal tiers at about x3, not 10 at x6.5 (2026-12-14)
+**Why:** with x6.5 steps the first upgrade of each tier cost about 13 times the previous purchase and left 2-4 minute dead waits. Smaller steps give a purchase every 6-13 seconds early on and about one a minute near the first Sunrise. **Cost:** more taps per run, so the interface needs "upgrade all I can afford".
+
+### D16 — Costs come from the fit, never from hand edits (2026-12-14)
+The upgrade cost curve is produced by `tools/lab/fit.luau` against target timings, and expansion and piece prices are derived from it. **Why:** the hand-written first draft was wrong by a factor of ten. To change the pace, change the targets and refit. Evidence: [[Economy Simulation]].
+
+### D17 — Stars are a bonus, not the income (2026-12-14)
+20 s of base rate per catch, x2 charged, streak to +50%. **Why:** at the first-draft values stars supplied 73% of all Glow, which made the yard itself almost irrelevant.
+
+### D18 — Sunrise at 20B run Glow, worth 5 Rays (2026-12-14)
+**Why:** 20B is about 68 minutes of continuous engaged play, or the morning of day 2 with normal breaks. One Ray (+10%) for resetting an hour of progress was a trap; five (+50%) plus tunnels and a chosen yard is a real trade.
+
+### D19 — The Aurora needs 10 charges per player, not 6 (2026-12-14)
+**Why:** at 6 it was up 57-78% of the time for one active player, so it was not an event and the bought Aurora was nearly worthless.
+
+### D20 — The island grows with the yard (2026-12-14)
+The slab is drawn at the current yard size plus a porch for the Sunseed. **Why:** a 5x5 start on a full 11x11 slab looked lost in the first render, and a growing island is a visible reward for expanding.
+

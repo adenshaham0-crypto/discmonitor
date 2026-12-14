@@ -32,5 +32,20 @@ Dated record of what actually happened, including what went wrong.
 - Set up this vault at the owner's request, moved the architecture contract into it, and recorded the chosen design, rules, economy, monetization, risks and launch checklist.
 - State of the tree at the end of this entry: formatting clean, strict type-check clean, 191 unit tests passing, place file builds. Nothing has run inside Roblox.
 
+**Rules and layout solver** (solo, no agents)
+- Wrote the beam simulation, layout format and yard generator, then a solver that searches for the best layout of a yard. It found an unbounded lens loop and a geode problem in the first rules; both were changed. [[Layout Solver Results]], D11-D13.
+
+**Economy** (solo)
+- Wrote the game as one reducer (`Game`) with prices, caps, time away, stars and Sunrise, and fuzz-tested it.
+- Wrote scripted players that play it. The first run reached Sunrise in 4 minutes 34 seconds against a target of 60-90 minutes. Fixed in five steps: stars, costs, the geode rule again, 16 tiers instead of 10, and a bot that buys cheap things the way people do. Costs are now fitted automatically to target timings. [[Economy Simulation]], D14-D19.
+- Outcome: a purchase every 6-13 seconds in the first ten minutes, first Sunrise after about 68 minutes of continuous play or on the morning of day 2 with breaks.
+
+**First picture of the game**
+- A yard is now plain Blueprint data and renders to PNG. ![[yard-9x9.png]]
+- The first render showed a 5x5 yard lost on an 11x11 slab, so the island now grows with the yard (D20).
+
+**State of the tree at the end of this entry**
+- Formatting clean, strict type-check clean, 363 unit tests passing, place file builds. The place file contains the modules only; there are no boot scripts yet, so opening it in Studio shows nothing. Nothing has run inside Roblox.
+
 **Next**
-- See [[Roadmap]].
+- See [[Roadmap]]. In short: the store data and goal chip (M1 leftovers), then the save-data and purchase services (M2), then the server and client code that puts the yard on screen (M3).

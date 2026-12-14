@@ -1,6 +1,6 @@
 ---
 tags: [glowyard, design, art]
-status: v0.1
+status: v0.2
 ---
 # World and Visual Language
 
@@ -15,7 +15,7 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 | Sea and slabs | near-black indigo |
 | Beam (default) | warm gold |
 | Trim and UI accent | cyan |
-| Crystal tiers 1-10 | a ramp from soft white through green, cyan, blue, violet, magenta to gold |
+| Crystal tiers 1-16 | a ramp from soft white through green, cyan, blue, violet, magenta to gold (`Shared/Config/Palette`) |
 | Good / warn / bad | green / amber / red |
 | Purchases | a single gold, used nowhere else |
 
@@ -23,7 +23,7 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 - **Lighting:** night, deep indigo ambient, a purple haze, one Bloom. All created in code.
 - **Glass Sea:** one very large dark slab. (Glass reflectance does not mirror other parts on Roblox; the sea is simply dark.)
 - **Sky:** a few hundred tiny neon balls on a far dome, placed from a fixed seed on each client.
-- **Yards:** 8 slabs in a ring around the Beacon. Each is a dark block with thin neon trim and wedge keels underneath so it reads as a floating island. Tiles are 6 x 6 studs in a subtle two-tone checker.
+- **Yards:** 8 slabs in a ring around the Beacon. Each is a dark block with thin neon trim and wedge keels underneath so it reads as a floating island. The island is as big as the current yard plus a porch for the Sunseed, and grows when the yard expands. Tiles are 6 x 6 studs in a subtle two-tone checker.
 - **Beacon:** a tall tapering tower of stacked cylinders at the centre, dark until charged.
 - **Plaza:** a ring walkway round the Beacon with the leaderboards, joined to each yard by a glass bridge.
 
@@ -36,6 +36,17 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 - **Prism:** two wedges forming a triangular glass prism. **Lens:** an upright glass disc with a neon rim. **Tunnel:** two small gates. **Rock:** dark wedge clusters.
 - **Light column:** a translucent neon cylinder above each yard; its height shows the yard's rate.
 - **Glim:** a small neon ball with two wedge wings and a dot eye.
+
+## First renders
+Made by `tools/scenes/yard.luau` and `tools/preview.luau` from the same data the game will build from. The software renderer has no glow or transparency, so the real thing will be softer and brighter.
+
+A 9x9 yard at tier 9, laid out by the solver. The beam is thick where a lens has focused it and thin on prism branches:
+
+![[yard-9x9.png]]
+
+The starter 5x5 yard:
+
+![[yard-5x5-starter.png]]
 
 ## Budgets (phones first)
 - One point light per yard, not one per crystal. No per-crystal Highlights.

@@ -42,7 +42,7 @@ The first yard is a fixed, hand-authored seed so this script is deterministic an
 **Long term:**
 - **Sunrise** (prestige): once a run has earned enough, trade the yard for a new one. You keep **Rays** (a permanent Glow multiplier) and choose the next yard from three shown in advance, each with a visible trait and its own geodes.
 - **Atlas:** every geode holds one named crystal species. Keep a geode lit long enough and the species joins your Atlas. Which species a yard holds is shown before you choose it. Nothing is rolled.
-- **Goals:** 40 sequential milestones on an always-visible chip, plus the long goal ("Sunrise at 25M").
+- **Goals:** 40 sequential milestones on an always-visible chip, plus the long goal ("Sunrise at 20B").
 - **Boards:** Brightest Yard (base rate, purchases excluded), Longest Beam, Daily Beam.
 
 ## 5. Rules of light
@@ -52,12 +52,12 @@ The whole economy is one pure function shared by server and client. Full specifi
 - A lit crystal pays its tier value x the beam's strength there. Strength grows a little with every tile travelled.
 - A crystal pays once **per axis**, so a crystal sitting where the beam crosses itself pays twice.
 - **Prisms** split the beam in two. **Lenses** double the beam for the next six tiles. **Tunnels** (after the first Sunrise) carry it across the yard.
-- **Geodes** are fixed crystals in awkward spots that pay three times your best crystal.
+- **Geodes** are fixed crystals in awkward spots. Each one pays a tenth of everything your lit crystals are worth, and holds a species for the Atlas.
 - Glow accrues on the server as rate x elapsed time. There is no per-tick loop; every layout change settles at the old rate first.
 
 ## 6. Stars, Beacon, Aurora
-- A **star** lands on an open tile of your yard every 50-80 s and waits 30 s. Step on it or tap it to catch it: you get 60 s of your base Glow rate. If the tile is lit by your beam at that moment the catch is **charged**: three times the Glow and double Beacon charge. Consecutive catches build a streak (+10% each, up to +100%).
-- Every catch charges the shared **Beacon**. At 6 charges per player present the **Aurora** starts: x2 Glow for everyone for 3 minutes, the sky lights up and a constellation creature is drawn above the Beacon.
+- A **star** lands on an open tile of your yard every 50-80 s and waits 30 s. Step on it or tap it to catch it: you get 20 s of your base Glow rate. If the tile is lit by your beam at that moment the catch is **charged**: double the Glow and double Beacon charge. Consecutive catches build a streak (+5% each, up to +50%).
+- Every catch charges the shared **Beacon**. At 10 charges per player present the **Aurora** starts: x2 Glow for everyone for 3 minutes, the sky lights up and a constellation creature is drawn above the Beacon.
 - Every ten minutes on the wall clock (:00, :10, :20 …) a 60-second **Meteor Shower** triples the star rate for the whole server. The timer shown is a real clock, not a sales countdown.
 
 ## 7. Coming back

@@ -13,7 +13,8 @@ local BeamSim = {}
 -- kind is one of "rock" | "mirror" | "crystal" | "geode" | "prism" | "lens" | "tunnel".
 --   mirror: o = 0 is "/", o = 1 is "\"
 --   prism:  o = 0 sends the side branch to the beam's left, o = 1 to its right
---   crystal, geode: tier 1..Balance.MAX_TIER
+--   crystal: tier 1..Balance.MAX_TIER
+--   geode:   no tier of its own; it is worth a share of every lit crystal (see trace)
 --   tunnel: id pairs the two ends
 export type Cell = { kind: string, o: number?, tier: number?, id: number? }
 -- side is "W" | "N" | "E" | "S": the edge the Sunseed sits outside of; index is the row (W, E)
@@ -32,6 +33,7 @@ export type Result = {
 	segments: { Segment },
 	reach: number, -- the farthest any branch travelled, in tiles (the "beam length" stat)
 	crossLit: number, -- crystals lit on both axes
+	crystalPower: number, -- sum of the tier values of all lit crystals; geodes are a share of it
 	truncated: boolean, -- true if the segment cap ended the trace early
 }
 
@@ -170,10 +172,9 @@ function BeamSim.trace(grid: Grid, rulesOverride: Balance.BeamRules?): Result
 			if cell ~= nil then
 				local kind = cell.kind
 				if kind == "crystal" or kind == "geode" then
-					local value = (tierRate[cell.tier or 1] or 0) * strength * (1 + rules.runup * reach)
-					if kind == "geode" then
-						value *= rules.geodeMult
-					end
+					-- How good this pass is. The tier value is applied at the end, because a
+					-- geode's value depends on which crystals turned out to be lit.
+					local value = strength * (1 + rules.runup * reach)
 					local best = if dir % 2 == 1 then bestH else bestV
 					if value > (best[key] or 0) then
 						best[key] = value
@@ -222,16 +223,29 @@ function BeamSim.trace(grid: Grid, rulesOverride: Balance.BeamRules?): Result
 	end
 	table.sort(keys)
 
+	local crystalPower = 0
+	for _, key in keys do
+		local cell = cells[key]
+		if cell.kind == "crystal" then
+			crystalPower += tierRate[cell.tier or 1] or 0
+		end
+	end
+	local geodeValue = rules.geodeShare * crystalPower
+
 	local pay: { [number]: number } = {}
 	local rate = 0
 	local crossLit = 0
 	for _, key in keys do
+		local cell = cells[key]
 		local h, v = bestH[key] or 0, bestV[key] or 0
-		local value = h + v
+		local value = (h + v) * (if cell.kind == "geode" then geodeValue else tierRate[cell.tier or 1] or 0)
 		if h > 0 and v > 0 then
-			crossLit += 1
+			if cell.kind == "crystal" then
+				crossLit += 1
+			end
 			value *= rules.crossMult
 		end
+		-- A lit geode is listed even while it pays nothing, so "is it lit" has one answer.
 		pay[key] = value
 		rate += value
 	end
@@ -249,6 +263,7 @@ function BeamSim.trace(grid: Grid, rulesOverride: Balance.BeamRules?): Result
 		segments = segments,
 		reach = maxReach,
 		crossLit = crossLit,
+		crystalPower = crystalPower,
 		truncated = truncated,
 	}
 end

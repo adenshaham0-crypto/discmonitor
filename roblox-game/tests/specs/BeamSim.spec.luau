@@ -23,6 +23,7 @@ local function crystal(tier: number?): Cell
 end
 
 local SLASH, BACK = 0, 1
+local RATE = Balance.crystalRate
 
 return function(t: TestKit.TestKit)
 	t.describe("BeamSim keys", function()
@@ -58,17 +59,33 @@ return function(t: TestKit.TestKit)
 		t.it("pays more the farther along the beam a crystal sits", function()
 			local near = BeamSim.trace(grid(5, { { 1, 3, crystal(2) } })).rate
 			local far = BeamSim.trace(grid(5, { { 5, 3, crystal(2) } })).rate
-			t.expect(near).toBeCloseTo(6 * 1.03)
-			t.expect(far).toBeCloseTo(6 * 1.15)
+			t.expect(near).toBeCloseTo(RATE[2] * 1.03)
+			t.expect(far).toBeCloseTo(RATE[2] * 1.15)
 		end)
 
 		t.it("does not pay a crystal the beam misses", function()
 			t.expect(BeamSim.trace(grid(5, { { 3, 1, crystal(5) } })).rate).toBe(0)
 		end)
 
-		t.it("pays a geode as a crystal of its tier times the geode bonus", function()
-			local result = BeamSim.trace(grid(5, { { 2, 3, { kind = "geode", tier = 3 } } }))
-			t.expect(result.rate).toBeCloseTo(40 * 1.06 * Balance.beam.geodeMult)
+		t.it("pays a geode a share of every lit crystal's tier value", function()
+			local share = Balance.beam.geodeShare
+			local result = BeamSim.trace(grid(5, {
+				{ 1, 3, crystal(3) },
+				{ 2, 3, { kind = "geode" } },
+				{ 4, 3, crystal(2) },
+				{ 5, 5, crystal(6) }, -- not lit, so it does not count
+			}))
+			local power = RATE[3] + RATE[2]
+			t.expect(result.crystalPower).toBe(power)
+			t.expect(result.pay[BeamSim.key(2, 3)]).toBeCloseTo(share * power * 1.06)
+			t.expect(result.rate).toBeCloseTo(RATE[3] * 1.03 + RATE[2] * 1.12 + share * power * 1.06)
+		end)
+
+		t.it("lists a lit geode even when no crystal is lit", function()
+			local result = BeamSim.trace(grid(5, { { 2, 3, { kind = "geode" } } }))
+			t.expect(result.rate).toBe(0)
+			t.expect(result.pay[BeamSim.key(2, 3)]).toBe(0)
+			t.expect(result.crossLit).toBe(0)
 		end)
 
 		t.it("unknown tiers pay nothing instead of erroring", function()
@@ -425,7 +442,8 @@ return function(t: TestKit.TestKit)
 				for key, value in result.pay do
 					local cell = cells[key]
 					t.expect(cell ~= nil and (cell.kind == "crystal" or cell.kind == "geode")).toBe(true)
-					t.expect(value > 0).toBe(true)
+					-- A lit geode pays nothing while no crystal is lit; a lit crystal always pays.
+					t.expect(if cell.kind == "crystal" then value > 0 else value >= 0).toBe(true)
 				end
 			end
 		end)

@@ -19,7 +19,7 @@ export type BeamRules = {
 	lensMult: number, -- strength multiplier while the beam is focused
 	lensTiles: number, -- how many tiles past a lens the beam stays focused
 	crossMult: number, -- multiplier on a crystal lit on both axes (1 = just the two passes)
-	geodeMult: number, -- a geode pays this many times a crystal of its tier
+	geodeShare: number, -- a geode's value per pass, as a share of the tier values of all lit crystals
 	minPower: number, -- a branch weaker than this ends
 	maxSegments: number, -- hard cap on beam segments per trace
 }
@@ -30,27 +30,43 @@ Balance.beam = {
 	lensMult = 2,
 	lensTiles = 6,
 	crossMult = 1,
-	geodeMult = 3,
+	geodeShare = 0.1,
 	minPower = 0.01,
 	maxSegments = 256,
 } :: BeamRules
 
 -- Crystals -------------------------------------------------------------------------------------
-Balance.MAX_TIER = 10
--- Glow per second of a tier-n crystal at power 1 and reach 0.
-Balance.crystalRate = { 1, 6, 40, 250, 1600, 10000, 65000, 420000, 2700000, 18000000 }
+Balance.MAX_TIER = 16
+-- Glow per second of a tier-n crystal at power 1 and reach 0. About x3 per tier: small steps
+-- bought often, rather than a few big ones with long waits in between.
+Balance.crystalRate =
+	{ 1, 3, 9, 28, 80, 250, 750, 2250, 6500, 20000, 60000, 180000, 550000, 1600000, 4750000, 14000000 }
 -- crystalUpgradeCost[t] is the price of taking one crystal from tier t to tier t + 1.
-Balance.crystalUpgradeCost = { 120, 1500, 20000, 250000, 3200000, 40000000, 520000000, 6800000000, 90000000000 }
+-- Fitted by tools/lab/fit.luau.
+Balance.crystalUpgradeCost = {
+	350,
+	1500,
+	6500,
+	27500,
+	120000,
+	500000,
+	2250000,
+	9250000,
+	40000000,
+	170000000,
+	750000000,
+	3250000000,
+	14000000000,
+	60000000000,
+	275000000000,
+}
 Balance.crystal = { baseCost = 10, growth = 1.18 }
-
--- A geode's tier is the player's best crystal tier plus this.
-Balance.geode = { tierBonus = 0 }
 
 -- Other pieces ---------------------------------------------------------------------------------
 Balance.mirror = { free = 3, baseCost = 25, growth = 1.6 }
-Balance.prism = { baseCost = 5000, growth = 8 }
-Balance.lens = { baseCost = 100000, growth = 10 }
-Balance.tunnel = { baseCost = 2000000, growth = 20, unlockSunrises = 1 }
+Balance.prism = { baseCost = 82500, growth = 8 }
+Balance.lens = { baseCost = 1500000, growth = 10 }
+Balance.tunnel = { baseCost = 360000, growth = 20, unlockSunrises = 1 }
 
 -- How many of each piece a yard of a given size may hold.
 export type Caps = { mirror: number, crystal: number, prism: number, lens: number, tunnel: number }
@@ -68,11 +84,11 @@ Balance.caps = {
 -- expandCost[n] is the price of growing the yard to n x n.
 Balance.expandCost = {
 	[6] = 250,
-	[7] = 6000,
-	[8] = 150000,
-	[9] = 4000000,
-	[10] = 120000000,
-	[11] = 4000000000,
+	[7] = 26000,
+	[8] = 2000000,
+	[9] = 37000000,
+	[10] = 3000000000,
+	[11] = 56000000000,
 } :: { [number]: number }
 
 -- Yard generation ------------------------------------------------------------------------------
@@ -103,16 +119,16 @@ Balance.star = {
 	intervalMin = 50,
 	intervalMax = 80,
 	lifetime = 30,
-	rewardSeconds = 60,
+	rewardSeconds = 20,
 	minReward = 25,
 	firstReward = 250,
-	chargedMult = 3,
-	streakStep = 0.10,
-	streakMax = 1.0,
+	chargedMult = 2,
+	streakStep = 0.05,
+	streakMax = 0.5,
 }
 
 Balance.beacon = {
-	chargesPerPlayer = 6,
+	chargesPerPlayer = 10,
 	chargedCatch = 2,
 	auroraSeconds = 180,
 	boughtAuroraSeconds = 600,
@@ -122,7 +138,12 @@ Balance.beacon = {
 Balance.meteorShower = { everySeconds = 600, lastsSeconds = 60, rateMult = 3 }
 
 -- Sunrise --------------------------------------------------------------------------------------
-Balance.sunrise = { threshold = 25000000, yardChoices = 3 }
+-- rays gained = floor(raysAtThreshold x sqrt(run Glow / threshold)), available from the threshold.
+Balance.sunrise = { threshold = 20000000000, raysAtThreshold = 5, yardChoices = 3 }
+
+-- Atlas ---------------------------------------------------------------------------------------
+-- A species is recorded once its geode has been lit for `seconds` of play time in total.
+Balance.atlas = { species = 48, perPage = 8, seconds = 600 }
 
 -- Away earnings --------------------------------------------------------------------------------
 Balance.lantern = { hours = 8, passHours = 24, rate = 1.0 }

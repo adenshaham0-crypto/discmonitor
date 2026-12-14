@@ -14,14 +14,14 @@ local function sample(): Layout.Pieces
 		[BeamSim.key(4, 2)] = { kind = "prism", o = 1 },
 		[BeamSim.key(5, 5)] = { kind = "lens" },
 		[BeamSim.key(2, 4)] = { kind = "tunnel", id = 2 },
-		[BeamSim.key(11, 11)] = { kind = "crystal", tier = 10 },
+		[BeamSim.key(11, 11)] = { kind = "crystal", tier = Balance.MAX_TIER },
 	}
 end
 
 return function(t: TestKit.TestKit)
 	t.describe("Layout.encode / decode", function()
 		t.it("encodes in tile order", function()
-			t.expect(Layout.encode(sample())).toBe("m0@1,1;p1@4,2;m1@3,3;t2@2,4;c1@3,5;l@5,5;c10@11,11")
+			t.expect(Layout.encode(sample())).toBe(`m0@1,1;p1@4,2;m1@3,3;t2@2,4;c1@3,5;l@5,5;c{Balance.MAX_TIER}@11,11`)
 			t.expect(Layout.encode({})).toBe("")
 		end)
 
@@ -59,7 +59,7 @@ return function(t: TestKit.TestKit)
 				"m2@1,1",
 				"m@1,1",
 				"c0@1,1",
-				"c11@1,1",
+				`c{Balance.MAX_TIER + 1}@1,1`,
 				"l1@1,1",
 				"t5@1,1",
 				"x1@1,1",
@@ -94,12 +94,11 @@ return function(t: TestKit.TestKit)
 			t.expect(Layout.count(sample(), "rock")).toBe(0)
 		end)
 
-		t.it("ties geodes to the best crystal tier, capped", function()
-			local bonus = Balance.geode.tierBonus
+		t.it("finds the best crystal tier", function()
 			t.expect(Layout.bestTier({})).toBe(1)
-			t.expect(Layout.geodeTier({})).toBe(1 + bonus)
-			t.expect(Layout.geodeTier({ [1] = { kind = "crystal", tier = 4 } })).toBe(4 + bonus)
-			t.expect(Layout.geodeTier(sample())).toBe(Balance.MAX_TIER)
+			t.expect(Layout.bestTier({ [1] = { kind = "crystal", tier = 4 }, [2] = { kind = "mirror", o = 0 } }))
+				.toBe(4)
+			t.expect(Layout.bestTier(sample())).toBe(Balance.MAX_TIER)
 		end)
 	end)
 
@@ -131,7 +130,6 @@ return function(t: TestKit.TestKit)
 			end
 			local grid = Layout.toGrid(Balance.MAX_YARD, terrain, pieces)
 			t.expect(grid.cells[geode.key].kind).toBe("geode")
-			t.expect(grid.cells[geode.key].tier).toBe(1 + Balance.geode.tierBonus)
 			t.expect(grid.cells[geode.key].id).toBe(geode.species)
 			if rockKey ~= nil then
 				t.expect(grid.cells[rockKey].kind).toBe("rock")

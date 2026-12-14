@@ -11,9 +11,8 @@ type Variant = { name: string, note: string, rules: { [string]: number }, caps: 
 
 local VARIANTS: { Variant } = {
 	{ name = "current", note = "rules as configured in Balance", rules = {} },
-	{ name = "geode6", note = "geode pays 6x a crystal (one tier above)", rules = { geodeMult = 6 } },
-	{ name = "geode2", note = "geode pays 2x a crystal", rules = { geodeMult = 2 } },
-	{ name = "geode3", note = "geode pays 3x a crystal", rules = { geodeMult = 3 } },
+	{ name = "geode10", note = "geode worth 10% of lit crystals", rules = { geodeShare = 0.1 } },
+	{ name = "geode30", note = "geode worth 30% of lit crystals", rules = { geodeShare = 0.3 } },
 	{ name = "norunup", note = "no run-up bonus", rules = { runup = 0 } },
 	{ name = "runup6", note = "run-up 6% per tile", rules = { runup = 0.06 } },
 	{ name = "cross15", note = "crossed crystals pay x1.5 on top", rules = { crossMult = 1.5 } },
@@ -55,8 +54,6 @@ for _, variant in VARIANTS do
 		for seed = 1, seedsPerSize do
 			local terrain = YardGen.generate(seed * 101 + n)
 			local problem = Solver.problem(n, terrain, 1, rules)
-			problem.caps = TableUtil.deepCopy(problem.caps) :: Balance.Caps
-			problem.caps.tunnel = 0
 			local iterations = if n <= 7 then 60000 else 150000
 			local best = Solver.anneal(problem, { iterations = iterations, restarts = 3, seed = seed })
 			local stats = Solver.stats(problem, best)

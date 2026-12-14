@@ -40,11 +40,6 @@ function Layout.bestTier(pieces: Pieces): number
 	return best
 end
 
--- Geodes follow the player's best crystal.
-function Layout.geodeTier(pieces: Pieces): number
-	return math.min(Balance.MAX_TIER, Layout.bestTier(pieces) + Balance.geode.tierBonus)
-end
-
 local function code(piece: Piece): string?
 	if piece.kind == "mirror" then
 		return if piece.o == 1 then "m1" else "m0"
@@ -56,6 +51,46 @@ local function code(piece: Piece): string?
 		return "l"
 	elseif piece.kind == "tunnel" then
 		return "t" .. tostring(piece.id or 1)
+	end
+	return nil
+end
+
+-- The name a piece goes by while it is in the bag: its code without an orientation.
+-- "m" mirror, "p" prism, "l" lens, "c1".."c10" crystal, "t1".."t4" tunnel end.
+function Layout.bagCode(piece: Piece): string?
+	if piece.kind == "mirror" then
+		return "m"
+	elseif piece.kind == "prism" then
+		return "p"
+	elseif piece.kind == "lens" then
+		return "l"
+	elseif piece.kind == "crystal" then
+		return "c" .. tostring(piece.tier or 1)
+	elseif piece.kind == "tunnel" then
+		return "t" .. tostring(piece.id or 1)
+	end
+	return nil
+end
+
+-- The piece a bag code stands for, or nil if the code is not one.
+function Layout.fromBagCode(bagCode: any, o: number?): Piece?
+	if type(bagCode) ~= "string" or #bagCode > 3 then
+		return nil
+	end
+	local orientation = if o == 1 then 1 else 0
+	if bagCode == "m" then
+		return { kind = "mirror", o = orientation }
+	elseif bagCode == "p" then
+		return { kind = "prism", o = orientation }
+	elseif bagCode == "l" then
+		return { kind = "lens" }
+	end
+	local letter, digits = string.match(bagCode, "^([ct])(%d+)$")
+	local number = tonumber(digits)
+	if letter == "c" and number ~= nil and number >= 1 and number <= Balance.MAX_TIER then
+		return { kind = "crystal", tier = number }
+	elseif letter == "t" and number ~= nil and number >= 1 and number <= Layout.MAX_TUNNEL_ID then
+		return { kind = "tunnel", id = number }
 	end
 	return nil
 end
@@ -148,10 +183,9 @@ function Layout.toGrid(n: number, terrain: YardGen.Terrain, pieces: Pieces): Bea
 			cells[key] = { kind = "rock" }
 		end
 	end
-	local geodeTier = Layout.geodeTier(pieces)
 	for _, geode in terrain.geodes do
 		if geode.x <= n and geode.y <= n then
-			cells[geode.key] = { kind = "geode", tier = geodeTier, id = geode.species }
+			cells[geode.key] = { kind = "geode", id = geode.species }
 		end
 	end
 	return { n = n, entry = terrain.entry, cells = cells }

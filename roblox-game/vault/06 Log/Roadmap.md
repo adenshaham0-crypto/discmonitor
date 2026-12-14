@@ -16,13 +16,18 @@ Per-module status is in [[Systems Map]]. Scope of each release is in [[Game Desi
 
 ## M1 — Rules proven off-platform
 - [x] `Balance` config
-- [ ] `Catalog` entries
 - [x] `BeamSim` with tests for every piece and edge case
 - [x] `Layout`, `YardGen`
-- [ ] `Costs`, `Accrual`, `Entitlements`
-- [ ] `Actions` reducer covering every player action
-- [x] Layout solver: confirm no dominant pattern, tune [[Beam Rules]] → [[Layout Solver Results]] (two rule changes, D11 and D12)
-- [ ] Economy bot: assert the pacing targets in [[Economy and Balance]]
+- [x] `Costs`, `Accrual`
+- [x] `Game` reducer covering every player action, fuzz-tested
+- [x] Layout solver: confirm no dominant pattern, tune [[Beam Rules]] → [[Layout Solver Results]] (rule changes D11, D12, D14)
+- [x] Economy bot: fit costs, measure pacing → [[Economy Simulation]] (D15-D19); pacing regression test
+- [x] A yard as Blueprint data, rendered to PNG
+- [ ] `Catalog` entries, `Entitlements`
+- [ ] Goal chip (`Progress`), `Hint`, calendar, Daily Beam
+- [ ] Yard traits for Sunrise choices
+- [ ] "Upgrade all I can afford" action (needed since D15)
+- [ ] Tune the economy past the second Sunrise
 
 ## M2 — Foundation finished
 - [ ] Review the unreviewed networking and state modules

@@ -1,6 +1,6 @@
 ---
 tags: [glowyard, research, balance, solver]
-status: run 2026-12-14 on rules v0.2
+status: run 2026-12-14; main table on rules v0.3, comparisons on v0.2
 ---
 # Layout Solver Results
 
@@ -18,24 +18,27 @@ The check that [[Beam Rules]] asked for. `tools/lab/Solver.luau` searches for th
 
 The second problem was the geode. "One tier above your best crystal" makes a geode worth about 6 crystals, more than half of a small yard's income, and it would have made upgrading a single crystal the only purchase worth making (one upgrade lifts every geode a whole tier). A geode is now **your best tier, x3**. Its share of income drops to 19-35%, and filling in the other crystals becomes better value than rushing one.
 
-## Rules v0.2 (current)
+> [!note] Geodes changed once more (rules v0.3)
+> "Best tier x3" stopped geodes from dominating a fully built yard, but the economy bot then showed it still made rushing a single crystal the best plan while a yard was being built ([[Economy Simulation]]). A geode now pays **10% of the combined tier value of every lit crystal**, per pass. It can never be worth more by upgrading one crystal than by upgrading any other.
 
+## Rules v0.3 (current)
 | Yard | Best (min-max) | Line | 300 tries | 3,000 tries | Mirrors | Crystals lit | Crossed | Prisms | Lenses | Geode share | Reach |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 5x5 | 19.2 (17.2-20.8) | 5.4 | 9.1 | 15.3 | 8.0/8 | 6.0/6 | 3.8 | 0.0/0 | 0.0/0 | 35% | 21.2 |
-| 6x6 | 32.4 (20.7-39.3) | 5.8 | 11.4 | 27.3 | 9.0/9 | 9.0/9 | 5.2 | 0.0/0 | 0.0/0 | 35% | 29.8 |
-| 7x7 | 40.6 (32.6-50.3) | 7.8 | 10.5 | 25.3 | 10.0/10 | 12.0/12 | 8.5 | 1.0/1 | 0.0/0 | 19% | 40.5 |
-| 8x8 | 81.4 (72.0-85.6) | 7.9 | 14.8 | 41.7 | 11.0/11 | 16.0/16 | 9.8 | 2.0/2 | 1.0/1 | 34% | 48.5 |
-| 9x9 | 118.4 (108.1-129.4) | 8.8 | 13.4 | 58.3 | 12.0/12 | 20.0/20 | 8.0 | 3.0/3 | 2.0/2 | 31% | 58.8 |
-| 10x10 | 149.5 (133.7-162.4) | 8.8 | 16.1 | 73.4 | 13.0/13 | 25.0/25 | 11.5 | 4.0/4 | 2.0/2 | 27% | 71.2 |
-| 11x11 | 191.5 (172.3-218.3) | 7.6 | 10.0 | 78.2 | 14.0/14 | 30.0/30 | 10.8 | 3.8/4 | 3.0/3 | 23% | 108.2 |
+| 5x5 | 15.3 (13.5-16.7) | 5.4 | 7.7 | 14.0 | 7.8/8 | 6.0/6 | 5.0 | 0.0/0 | 0.0/0 | 0% | 23.5 |
+| 6x6 | 26.0 (18.8-31.0) | 5.8 | 9.8 | 20.0 | 9.0/9 | 9.0/9 | 6.0 | 0.0/0 | 0.0/0 | 8% | 33.2 |
+| 7x7 | 34.8 (28.2-41.1) | 7.8 | 9.9 | 23.1 | 10.0/10 | 12.0/12 | 7.8 | 1.0/1 | 0.0/0 | 9% | 39.2 |
+| 8x8 | 71.8 (58.9-78.8) | 7.9 | 11.4 | 44.8 | 11.0/11 | 16.0/16 | 11.0 | 2.0/2 | 1.0/1 | 14% | 54.8 |
+| 9x9 | 111.6 (89.7-124.6) | 8.8 | 11.7 | 63.2 | 11.8/12 | 20.0/20 | 6.0 | 3.0/3 | 2.0/2 | 20% | 60.2 |
+| 10x10 | 152.1 (147.1-157.0) | 8.8 | 9.4 | 64.1 | 13.0/13 | 25.0/25 | 16.8 | 4.0/4 | 2.0/2 | 19% | 105.8 |
+| 11x11 | 204.0 (179.4-235.7) | 7.6 | 8.0 | 66.5 | 14.0/14 | 30.0/30 | 14.0 | 4.0/4 | 3.0/3 | 22% | 103.2 |
 
 - Every piece type is bought up to its cap in the best layouts, so every purchase matters.
-- The best layouts cross themselves constantly (4-11 crystals lit on both axes). None is a plain snake.
-- Yards of the same size differ by roughly ±15-25%, so the choice of yard at Sunrise matters without being unfair.
-- A tinkering player gets about half to three quarters of the best possible income. In an economy where one crystal tier is x6.5, that gap costs a casual player well under one tier.
+- The best layouts cross themselves constantly (5-17 crystals lit on both axes). None is a plain snake.
+- Yards of the same size differ by roughly ±10-20%, so the choice of yard at Sunrise matters without being unfair.
+- Geodes supply 0-22% of income, growing as bigger yards uncover more of them. On a 5x5 the best layout does not bother to light the geode at all, which leaves a real choice: route for Glow, or light the geode for its Atlas entry.
+- A tinkering player (3,000 tries) gets a third to two thirds of the best possible income on the larger yards. One crystal tier is x3, so that gap is about one tier.
 
-## Comparisons
+## Comparisons (run on rules v0.2, where a geode was "best tier x3")
 
 ### Old geode (one tier above = x6)
 

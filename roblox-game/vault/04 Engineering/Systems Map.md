@@ -31,21 +31,24 @@ Every module of the game, what it is for, and where it stands. Conventions are i
 ## Game rules (all pure)
 | Module | Purpose | Status |
 |---|---|---|
-| `Shared/Config/Balance` | every tuning number | ✅ beam rules validated by the solver; economy numbers still first guesses |
-| `Shared/Config/Catalog` | what can be bought | 🟡 empty shell |
-| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ✅ 36 tests incl. 600 random yards |
-| `Shared/Logic/Layout` | yard layout data and its compact string form | ✅ 9 tests |
-| `Shared/Logic/YardGen` | rocks, geodes and the fixed starter yard from a seed | ✅ 13 tests (traits not yet) |
-| `Shared/Logic/Costs` | prices and caps | ⬜ |
-| `Shared/Logic/Accrual` | Glow from rate x time, Lantern, multiplier stack | ⬜ |
+| `Shared/Config/Balance` | every tuning number | ✅ beam rules validated by the solver, costs fitted by the economy bot ([[Economy Simulation]]) |
+| `Shared/Config/Palette` | colours as plain numbers: tier ramp, species, beam, tunnels | ✅ |
+| `Shared/Config/Catalog` | what can be bought with Robux | 🟡 empty shell |
+| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ✅ 37 tests incl. 600 random yards |
+| `Shared/Logic/Layout` | yard layout data, its compact string form, piece codes | ✅ 9 tests |
+| `Shared/Logic/YardGen` | rocks, geodes and the fixed starter yard from a seed | ✅ 13 tests (yard traits not yet) |
+| `Shared/Logic/Costs` | prices, caps and unlocks | ✅ 12 tests |
+| `Shared/Logic/Accrual` | Glow from rate x time, Lantern, multiplier stack, star rewards, Rays | ✅ 17 tests |
+| `Shared/Logic/Game` | the whole game as one reducer: save data, buy, place, move, flip, pick up, upgrade, expand, stars, time away, Sunrise | ✅ 54 tests incl. a fuzz run that checks every invariant after every action |
+| `Shared/World/YardBlueprint` | a yard, its pieces and its beam as Blueprint data | ✅ 20 tests; rendered to PNG, never built in Roblox |
 | `Shared/Logic/Entitlements` | live ownership to effective perks | ⬜ |
-| `Shared/Logic/Actions` | one reducer for every player action | ⬜ |
-| `Shared/Logic/Progress` | goals, Sunrise, calendar, star schedule | ⬜ |
-| `Shared/Logic/Atlas` | crystal species | ⬜ |
+| `Shared/Logic/Progress` | goal chip, calendar, star schedule | ⬜ |
 | `Shared/Logic/Daily` | Daily Beam and Today's modifier from the date | ⬜ |
-| `Shared/Logic/Hint` | best single-move improvement | ⬜ |
-| `Shared/Logic/TileMath` | camera ray to tile | ⬜ |
-| `Server/Logic/ProfileSchema` | default save data and migrations | ⬜ |
+| `Shared/Logic/Hint` | best single-move improvement | ⬜ (the solver's `improve` is the starting point) |
+| `Shared/Logic/TileMath` | camera ray to tile | ⬜ (`YardBlueprint.tileAt` covers the flat case) |
+| `Server/Logic/ProfileSchema` | default save data and migrations | ⬜ (`Game.newData` and `Game.open` already create and repair it) |
+
+The Atlas lives inside `Game` (lit seconds per species, pages, bonus) and has no module of its own.
 
 ## Game glue
 | Module | Purpose | Status |
@@ -66,9 +69,13 @@ Every module of the game, what it is for, and where it stands. Conventions are i
 | Tool | Purpose | Status |
 |---|---|---|
 | `tools/verify.sh` | one command: format, type-check, tests, build | ✅ |
-| `tests/` kit and runner | unit tests under Lune | ✅ 191 passing |
+| `tests/` kit and runner | unit tests under Lune | ✅ 363 passing |
 | `tools/preview.luau` | render a Blueprint to PNG | ✅ |
 | `tools/harness/` | headless Roblox runtime to execute server and client scripts | 🟡 about 3,800 lines of core (scheduler, signals, instance layer, serializer) written by an agent that was cut off; no mocks, entry point or self-test yet, so it does not run |
 | `tools/lab/Solver`, `solve`, `report` | search for the best layout of a yard; compare rule variants ([[Layout Solver Results]]) | ✅ |
 | `tools/showyard.luau` | print a yard's terrain as text | ✅ |
-| economy bot | play the economy with a scripted player and assert the pacing targets | ⬜ |
+| `tools/lab/Bot`, `pacing`, `cadence`, `days`, `log` | scripted players that play the real rules; pacing, purchase rhythm and day-by-day reports ([[Economy Simulation]]) | ✅ |
+| `tools/lab/fit` | fits the upgrade cost curve to target timings | ✅ |
+| `tools/lab/tables` | prints the tables in [[Economy and Balance]] from the config | ✅ |
+| `tests/specs/Pacing.spec` | fails the build if the pacing drifts | ✅ 10 tests |
+| `tools/scenes/yard` | a solved yard as a scene for the PNG renderer | ✅ |

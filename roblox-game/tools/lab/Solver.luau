@@ -14,14 +14,14 @@ local Solver = {}
 export type Problem = {
 	n: number,
 	terrain: YardGen.Terrain,
-	caps: Balance.Caps,
-	tier: number, -- every crystal is this tier; geodes are one above
+	-- Every piece the player owns, placed or not, by bag code: { m = 8, c1 = 4, c2 = 2 }.
+	inventory: { [string]: number },
 	rules: Balance.BeamRules?,
 }
 export type Solution = {
 	pieces: Layout.Pieces,
 	rate: number,
-	factor: number, -- rate in units of one plain crystal pass (rate / crystalRate[tier])
+	factor: number, -- rate in units of one plain pass of the best crystal owned
 	result: BeamSim.Result,
 }
 export type Stats = {
@@ -46,35 +46,53 @@ type State = {
 	free: { number },
 	pieceKeys: { number },
 	slot: { [number]: number },
-	counts: { [string]: number },
-	tunnelEnds: { [number]: number },
+	bag: { [string]: number },
+	codes: { string }, -- every code in the inventory, in a fixed order
+	bagTotal: number,
 }
 
-local KINDS = { "crystal", "mirror", "prism", "lens", "tunnel" }
-local WEIGHTS: { [string]: number } = { crystal = 5, mirror = 4, prism = 1.5, lens = 1.5, tunnel = 1 }
+local WEIGHTS: { [string]: number } = { c = 5, m = 4, p = 1.5, l = 1.5, t = 1 }
 
-function Solver.problem(n: number, terrain: YardGen.Terrain, tier: number?, rules: Balance.BeamRules?): Problem
-	return { n = n, terrain = terrain, caps = Balance.caps[n], tier = tier or 1, rules = rules }
-end
-
-local function capOf(state: State, kind: string): number
-	local caps = state.problem.caps
-	if kind == "crystal" then
-		return caps.crystal
-	elseif kind == "mirror" then
-		return caps.mirror
-	elseif kind == "prism" then
-		return caps.prism
-	elseif kind == "lens" then
-		return caps.lens
+-- The best crystal tier in an inventory (1 if it has no crystals).
+local function bestTier(inventory: { [string]: number }): number
+	local best = 1
+	for code, count in inventory do
+		local piece = Layout.fromBagCode(code)
+		if count > 0 and piece ~= nil and piece.kind == "crystal" and (piece.tier or 1) > best then
+			best = piece.tier or 1
+		end
 	end
-	return caps.tunnel * 2
+	return best
 end
 
-local function newState(problem: Problem): State
+-- A yard holding everything its size allows, with every crystal at one tier. Tunnels are left
+-- out unless asked for, because they unlock after the first Sunrise.
+function Solver.problem(
+	n: number,
+	terrain: YardGen.Terrain,
+	tier: number?,
+	rules: Balance.BeamRules?,
+	tunnels: boolean?
+): Problem
+	local caps = Balance.caps[n]
+	local inventory: { [string]: number } = { m = caps.mirror, ["c" .. tostring(tier or 1)] = caps.crystal }
+	if caps.prism > 0 then
+		inventory.p = caps.prism
+	end
+	if caps.lens > 0 then
+		inventory.l = caps.lens
+	end
+	if tunnels then
+		for id = 1, caps.tunnel do
+			inventory["t" .. tostring(id)] = 2
+		end
+	end
+	return { n = n, terrain = terrain, inventory = inventory, rules = rules }
+end
+
+local function newState(problem: Problem, start: Layout.Pieces?): State
 	local cells: { [number]: BeamSim.Cell } = {}
 	local free: { number } = {}
-	local geodeTier = math.min(Balance.MAX_TIER, problem.tier + Balance.geode.tierBonus)
 	for y = 1, problem.n do
 		for x = 1, problem.n do
 			local key = BeamSim.key(x, y)
@@ -87,32 +105,67 @@ local function newState(problem: Problem): State
 	end
 	for _, geode in problem.terrain.geodes do
 		if geode.x <= problem.n and geode.y <= problem.n then
-			cells[geode.key] = { kind = "geode", tier = geodeTier, id = geode.species }
+			cells[geode.key] = { kind = "geode", id = geode.species }
 			local index = table.find(free, geode.key)
 			if index ~= nil then
 				table.remove(free, index)
 			end
 		end
 	end
-	return {
+
+	local bag: { [string]: number } = {}
+	local codes: { string } = {}
+	local bagTotal = 0
+	for code, count in problem.inventory do
+		if count > 0 and Layout.fromBagCode(code) ~= nil then
+			bag[code] = count
+			bagTotal += count
+			table.insert(codes, code)
+		end
+	end
+	table.sort(codes)
+
+	local state: State = {
 		problem = problem,
 		grid = { n = problem.n, entry = problem.terrain.entry, cells = cells },
 		cells = cells,
 		free = free,
 		pieceKeys = {},
 		slot = {},
-		counts = { crystal = 0, mirror = 0, prism = 0, lens = 0, tunnel = 0 },
-		tunnelEnds = {},
+		bag = bag,
+		codes = codes,
+		bagTotal = bagTotal,
 	}
+	if start ~= nil then
+		-- Begin from an existing layout, keeping only pieces the inventory really has.
+		local keys: { number } = {}
+		for key in start do
+			table.insert(keys, key)
+		end
+		table.sort(keys)
+		for _, key in keys do
+			local piece = start[key]
+			local code = Layout.bagCode(piece)
+			local x, y = BeamSim.xy(key)
+			if code ~= nil and (bag[code] or 0) > 0 and YardGen.isFree(problem.terrain, problem.n, x, y) then
+				bag[code] -= 1
+				state.bagTotal -= 1
+				cells[key] = { kind = piece.kind, o = piece.o, tier = piece.tier, id = piece.id }
+				table.insert(state.pieceKeys, key)
+				state.slot[key] = #state.pieceKeys
+			end
+		end
+	end
+	return state
 end
 
+-- Puts `piece` on the tile (or empties it), keeping the bag and the piece list in step.
 local function set(state: State, key: number, piece: BeamSim.Cell?)
 	local old = state.cells[key]
 	if old ~= nil then
-		state.counts[old.kind] -= 1
-		if old.kind == "tunnel" and old.id ~= nil then
-			state.tunnelEnds[old.id] -= 1
-		end
+		local code = Layout.bagCode(old) :: string
+		state.bag[code] = (state.bag[code] or 0) + 1
+		state.bagTotal += 1
 		local keys = state.pieceKeys
 		local index = state.slot[key]
 		local last = keys[#keys]
@@ -123,53 +176,35 @@ local function set(state: State, key: number, piece: BeamSim.Cell?)
 	end
 	state.cells[key] = piece :: any
 	if piece ~= nil then
-		state.counts[piece.kind] += 1
-		if piece.kind == "tunnel" and piece.id ~= nil then
-			state.tunnelEnds[piece.id] = (state.tunnelEnds[piece.id] or 0) + 1
-		end
+		local code = Layout.bagCode(piece) :: string
+		state.bag[code] -= 1
+		state.bagTotal -= 1
 		table.insert(state.pieceKeys, key)
 		state.slot[key] = #state.pieceKeys
 	end
 end
 
-local function pickKind(state: State, rng: Rng.Rng, except: string?): string?
+-- A random piece from the bag, or nil if the bag is empty.
+local function draw(state: State, rng: Rng.Rng, except: string?): BeamSim.Cell?
 	local total = 0
-	for _, kind in KINDS do
-		if kind ~= except and state.counts[kind] < capOf(state, kind) then
-			total += WEIGHTS[kind]
+	for _, code in state.codes do
+		if code ~= except and state.bag[code] > 0 then
+			total += WEIGHTS[string.sub(code, 1, 1)] * state.bag[code]
 		end
 	end
 	if total <= 0 then
 		return nil
 	end
 	local roll = rng:nextNumber() * total
-	for _, kind in KINDS do
-		if kind ~= except and state.counts[kind] < capOf(state, kind) then
-			roll -= WEIGHTS[kind]
+	for _, code in state.codes do
+		if code ~= except and state.bag[code] > 0 then
+			roll -= WEIGHTS[string.sub(code, 1, 1)] * state.bag[code]
 			if roll <= 0 then
-				return kind
+				return Layout.fromBagCode(code, rng:nextInt(0, 1))
 			end
 		end
 	end
 	return nil
-end
-
-local function newPiece(state: State, kind: string, rng: Rng.Rng): BeamSim.Cell
-	if kind == "crystal" then
-		return { kind = "crystal", tier = state.problem.tier }
-	elseif kind == "mirror" or kind == "prism" then
-		return { kind = kind, o = rng:nextInt(0, 1) }
-	elseif kind == "lens" then
-		return { kind = "lens" }
-	end
-	local id = 1
-	for candidate = 1, state.problem.caps.tunnel do
-		if (state.tunnelEnds[candidate] or 0) < 2 then
-			id = candidate
-			break
-		end
-	end
-	return { kind = "tunnel", id = id }
 end
 
 -- Applies one random edit. Records what it overwrote in changed/olds so it can be undone.
@@ -177,15 +212,15 @@ local function propose(state: State, rng: Rng.Rng, changed: { number }, olds: { 
 	local cells = state.cells
 	local pieceCount = #state.pieceKeys
 	local roll = rng:nextNumber()
-	if roll < 0.3 or pieceCount == 0 then
-		local kind = pickKind(state, rng, nil)
+	if pieceCount == 0 or (roll < 0.3 and state.bagTotal > 0) then
+		local piece = draw(state, rng, nil)
 		local key = state.free[rng:nextInt(1, #state.free)]
-		if kind == nil or cells[key] ~= nil then
+		if piece == nil or cells[key] ~= nil then
 			return false
 		end
 		table.insert(changed, key)
-		table.insert(olds, false)
-		set(state, key, newPiece(state, kind, rng))
+		table.insert(olds, false :: Slot)
+		set(state, key, piece)
 	elseif roll < 0.4 then
 		local key = state.pieceKeys[rng:nextInt(1, pieceCount)]
 		table.insert(changed, key)
@@ -201,7 +236,7 @@ local function propose(state: State, rng: Rng.Rng, changed: { number }, olds: { 
 		table.insert(changed, from)
 		table.insert(olds, a)
 		table.insert(changed, to)
-		table.insert(olds, b or false)
+		table.insert(olds, (b or false) :: Slot)
 		set(state, from, nil)
 		if b ~= nil then
 			set(state, to, nil)
@@ -218,18 +253,20 @@ local function propose(state: State, rng: Rng.Rng, changed: { number }, olds: { 
 		end
 		table.insert(changed, key)
 		table.insert(olds, piece)
+		set(state, key, nil)
 		set(state, key, { kind = piece.kind, o = 1 - (piece.o or 0) })
 	else
+		-- Swap a placed piece for a different one from the bag.
 		local key = state.pieceKeys[rng:nextInt(1, pieceCount)]
 		local piece = cells[key]
-		local kind = pickKind(state, rng, piece.kind)
-		if kind == nil then
+		local other = draw(state, rng, Layout.bagCode(piece))
+		if other == nil then
 			return false
 		end
 		table.insert(changed, key)
 		table.insert(olds, piece)
 		set(state, key, nil)
-		set(state, key, newPiece(state, kind, rng))
+		set(state, key, other)
 	end
 	return true
 end
@@ -248,7 +285,7 @@ local function finish(problem: Problem, pieces: Layout.Pieces): Solution
 	return {
 		pieces = pieces,
 		rate = result.rate,
-		factor = result.rate / Balance.crystalRate[problem.tier],
+		factor = result.rate / Balance.crystalRate[bestTier(problem.inventory)],
 		result = result,
 	}
 end
@@ -257,16 +294,18 @@ end
 -- current rate is accepted with probability 1/e. Use 0 for both to get a plain hill climb.
 local function run(
 	problem: Problem,
+	start: Layout.Pieces?,
 	iterations: number,
 	seed: number,
 	startTemp: number,
 	endTemp: number
 ): Layout.Pieces
-	local state = newState(problem)
+	local state = newState(problem, start)
 	local rng = Rng.new(seed)
 	local rules = problem.rules
 	local changed: { number } = {}
 	local olds: { Slot } = {}
+	local floor = Balance.crystalRate[bestTier(problem.inventory)]
 	local current = BeamSim.trace(state.grid, rules).rate
 	local best = current
 	local bestPieces = snapshot(state)
@@ -280,8 +319,7 @@ local function run(
 			local rate = BeamSim.trace(state.grid, rules).rate
 			local accept = rate >= current
 			if not accept and temp > 0 then
-				local scale = math.max(current, Balance.crystalRate[problem.tier])
-				accept = rng:nextNumber() < math.exp((rate - current) / (temp * scale))
+				accept = rng:nextNumber() < math.exp((rate - current) / (temp * math.max(current, floor)))
 			end
 			if accept then
 				current = rate
@@ -302,14 +340,15 @@ end
 
 export type Options = { iterations: number?, restarts: number?, seed: number? }
 
--- The best layout found. Not guaranteed optimal, but more restarts rarely move it.
+-- The best layout found from an empty yard. Not guaranteed optimal, but more restarts rarely
+-- move it.
 function Solver.anneal(problem: Problem, options: Options?): Solution
 	local iterations = if options and options.iterations then options.iterations else 40000
 	local restarts = if options and options.restarts then options.restarts else 3
 	local seed = if options and options.seed then options.seed else 1
 	local best: Solution? = nil
 	for attempt = 1, restarts do
-		local solution = finish(problem, run(problem, iterations, seed * 7919 + attempt, 0.12, 0.0005))
+		local solution = finish(problem, run(problem, nil, iterations, seed * 7919 + attempt, 0.12, 0.0005))
 		if best == nil or solution.rate > best.rate then
 			best = solution
 		end
@@ -317,26 +356,53 @@ function Solver.anneal(problem: Problem, options: Options?): Solution
 	return best :: Solution
 end
 
--- A player who tries `tries` random edits and keeps whatever is not worse.
+-- A player who tries `tries` random edits from an empty yard and keeps whatever is not worse.
 function Solver.climb(problem: Problem, tries: number, seed: number?): Solution
-	return finish(problem, run(problem, tries, seed or 1, 0, 0))
+	return finish(problem, run(problem, nil, tries, seed or 1, 0, 0))
 end
 
--- No mirrors at all: crystals on the Sunseed's own line, as many as fit.
+-- A player who rearranges an existing layout: `tries` random edits, keeping what is not worse.
+-- With `temperature` it anneals instead, which is what a careful player's rethink looks like.
+function Solver.improve(
+	problem: Problem,
+	start: Layout.Pieces,
+	tries: number,
+	seed: number?,
+	temperature: number?
+): Solution
+	local temp = temperature or 0
+	local found = finish(problem, run(problem, start, tries, seed or 1, temp, temp / 200))
+	local before = finish(problem, start)
+	return if found.rate >= before.rate then found else before
+end
+
+-- No mirrors at all: crystals on the Sunseed's own line, best ones farthest along.
 function Solver.straightLine(problem: Problem): Solution
-	local pieces: Layout.Pieces = {}
+	local tiers: { number } = {}
+	for code, count in problem.inventory do
+		local piece = Layout.fromBagCode(code)
+		if piece ~= nil and piece.kind == "crystal" then
+			for _ = 1, count do
+				table.insert(tiers, piece.tier or 1)
+			end
+		end
+	end
+	table.sort(tiers)
+	local tiles: { number } = {}
 	local x, y, dir = BeamSim.start(problem.terrain.entry, problem.n)
-	local placed = 0
 	for _ = 1, problem.n do
 		x += if dir == 1 then 1 elseif dir == 3 then -1 else 0
 		y += if dir == 2 then 1 elseif dir == 4 then -1 else 0
 		if problem.terrain.rocks[BeamSim.key(x, y)] then
 			break
 		end
-		if placed < problem.caps.crystal and YardGen.isFree(problem.terrain, problem.n, x, y) then
-			pieces[BeamSim.key(x, y)] = { kind = "crystal", tier = problem.tier }
-			placed += 1
+		if YardGen.isFree(problem.terrain, problem.n, x, y) then
+			table.insert(tiles, BeamSim.key(x, y))
 		end
+	end
+	local pieces: Layout.Pieces = {}
+	for offset = 0, math.min(#tiles, #tiers) - 1 do
+		pieces[tiles[#tiles - offset]] = { kind = "crystal", tier = tiers[#tiers - offset] }
 	end
 	return finish(problem, pieces)
 end

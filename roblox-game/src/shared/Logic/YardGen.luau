@@ -29,7 +29,7 @@ export type Options = {
 	keepClear: { { number } }?, -- extra tiles { x, y } that must stay free of rocks and geodes
 }
 
-YardGen.SPECIES_COUNT = 48
+YardGen.SPECIES_COUNT = Balance.atlas.species
 YardGen.STARTER_SEED = 7
 
 local MAX = Balance.MAX_YARD
@@ -95,7 +95,7 @@ local function connectedAtEverySize(rocks: { [number]: boolean }, entry: BeamSim
 	return true
 end
 
-function YardGen.generate(seed: number, options: Options?): Terrain
+local function build(seed: number, options: Options?): Terrain
 	local rng = Rng.new(seed)
 	local density = if options and options.rockDensity then options.rockDensity else Balance.yard.rockDensity
 	local side = if options and options.entrySide and SIDES[options.entrySide] then options.entrySide else "W"
@@ -194,14 +194,42 @@ function YardGen.generate(seed: number, options: Options?): Terrain
 	}
 end
 
+-- Terrain is immutable once built, so yards generated with default options are kept and shared.
+-- Callers must not modify a Terrain.
+local cache: { [number]: Terrain } = {}
+local cached = 0
+local CACHE_LIMIT = 256
+
+function YardGen.generate(seed: number, options: Options?): Terrain
+	if options ~= nil then
+		return build(seed, options)
+	end
+	local terrain = cache[seed]
+	if terrain == nil then
+		if cached >= CACHE_LIMIT then
+			table.clear(cache)
+			cached = 0
+		end
+		terrain = build(seed, nil)
+		cache[seed] = terrain
+		cached += 1
+	end
+	return terrain
+end
+
 -- The first yard every player gets. Fixed, so the first minute plays out the same for everyone:
 -- the starting crystal sits at (3, 5) and one mirror at (3, 3) lights it.
+local starterTerrain: Terrain? = nil
+
 function YardGen.starter(): Terrain
-	return YardGen.generate(YardGen.STARTER_SEED, {
-		entrySide = "W",
-		entryIndex = 3,
-		keepClear = { { 1, 3 }, { 2, 3 }, { 3, 3 }, { 4, 3 }, { 5, 3 }, { 3, 4 }, { 3, 5 } },
-	})
+	if starterTerrain == nil then
+		starterTerrain = build(YardGen.STARTER_SEED, {
+			entrySide = "W",
+			entryIndex = 3,
+			keepClear = { { 1, 3 }, { 2, 3 }, { 3, 3 }, { 4, 3 }, { 5, 3 }, { 3, 4 }, { 3, 5 } },
+		})
+	end
+	return starterTerrain :: Terrain
 end
 
 -- True if a player piece may be placed on the tile (inside the yard, not a rock, not a geode).

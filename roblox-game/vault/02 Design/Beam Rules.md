@@ -1,6 +1,6 @@
 ---
 tags: [glowyard, design, rules]
-status: v0.2 — validated by the layout solver on 2026-12-14
+status: v0.3 — validated by the layout solver and the economy bot on 2026-12-14
 ---
 # Beam Rules
 
@@ -17,8 +17,8 @@ The exact rule set implemented by the pure module `Shared/Logic/BeamSim`. The se
 | Empty | Passes straight through. |
 | Rock | Stops the beam. Part of the yard, cannot be moved. |
 | Mirror `/` or `\` | Turns the beam 90°. Tap to flip. |
-| Crystal (tier 1-10) | Beam passes through and lights it. |
-| Geode | A fixed crystal at your best owned tier that pays x3. Holds a species for the Atlas. |
+| Crystal (tier 1-16) | Beam passes through and lights it. |
+| Geode | Fixed in the yard. Beam passes through and lights it. Worth 10% of the combined tier value of all your lit crystals. Holds a species for the Atlas. |
 | Prism (orientation: left or right) | Splits: one branch continues straight, one turns 90° to the prism's side. Each branch has 70% of the incoming power. |
 | Lens | Beam passes through and is **focused**: the next 6 tiles it travels are worth x2. Focus does not stack; another lens only restarts the count. |
 | Tunnel A/B (after first Sunrise) | Beam entering one end leaves the other end in the same direction. |
@@ -26,7 +26,7 @@ The exact rule set implemented by the pure module `Shared/Logic/BeamSim`. The se
 ## Strength and payout
 - A beam has **power**, starting at 1.0. Prisms multiply it by 0.7 per branch. While a beam is focused by a lens its strength is power x2.
 - A beam has **reach**, the number of tiles it has travelled since the Sunseed. Branches inherit the reach of the beam they split from.
-- A pass through a crystal is worth `tierValue x strength x (1 + RUNUP x reach)`, with `RUNUP = 0.03`. A geode is worth three times that.
+- A pass through a crystal is worth `tierValue x strength x (1 + RUNUP x reach)`, with `RUNUP = 0.03`. For a geode, `tierValue` is 10% of the sum of the tier values of every crystal the beam lights.
 - A crystal keeps its **best horizontal pass** and its **best vertical pass** and pays their sum per second. A crystal on a self-crossing is therefore paid twice. A second pass on the same axis does not add.
 - Yard rate = sum over all crystals and geodes. Multipliers (Rays, passes, Aurora, bonuses) are applied afterwards by `Accrual`, never inside the beam function.
 
@@ -44,9 +44,9 @@ The original concept paid `+3%` per tile with enough mirrors for a full back-and
 > [!success] Validated
 > The solver check has been run: [[Layout Solver Results]]. It broke rules v0.1 in two places (lens boosts stacked without limit when a beam was looped through one lens; geodes supplied more than half of all income), and both are fixed in v0.2. Under v0.2 the best layouts are self-crossing weaves that differ from yard to yard, every piece type is worth buying up to its cap, and best income grows smoothly with yard size.
 
-## Changes in v0.2
+## Changes since v0.1
 - **Lens:** was "everything downstream x1.5", now "the next 6 tiles x2, no stacking".
-- **Geode:** was "one tier above your best crystal", now "your best tier, x3".
+- **Geode:** was "one tier above your best crystal", then "your best tier, x3" (v0.2), now "10% of all lit crystals" (v0.3). Both earlier rules rewarded upgrading one crystal far ahead of the rest.
 - **Mirrors work from both sides** and a beam may pass the same mirror several times. The cap of `N + 3` therefore does not stop long routes; it limits how many turns you can place, not how long the beam gets. This is where most of the puzzle's depth comes from.
 
 ## Limits per yard size

@@ -7,6 +7,9 @@ lens: "craft / feasibility first"
 
 > You get one beam of light. Bend it through everything.
 
+> [!warning] This is the original pitch, kept as written
+> Its numbers (10 tiers, 60 s stars, a 25M Sunrise, 6 Beacon charges, the lens and geode rules) were replaced after simulation. The current game is in [[Game Design Document]], [[Beam Rules]] and [[Economy and Balance]]; the reasons are in [[Decisions]].
+
 Generated independently by a designer agent working from the **craft / feasibility first** lens, then scored by three judges (see [[Judges' Verdicts]] and [[Ideas Overview]]).
 
 **Genre:** Puzzle-incremental: a light-routing yard tycoon (simulation core with a spatial strategy layer), 8-player servers, mobile-first.
