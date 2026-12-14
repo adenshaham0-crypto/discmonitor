@@ -1,0 +1,52 @@
+---
+tags: [glowyard, log, roadmap]
+status: living
+---
+# Roadmap
+
+Per-module status is in [[Systems Map]]. Scope of each release is in [[Game Design Document]].
+
+## M0 — Groundwork
+- [x] Project skeleton, toolchain, `tools/verify.sh`
+- [x] Engineering contract ([[Architecture]])
+- [x] Pure utilities (Signal, Rng, Format, TableUtil, Guard, RateLimiter)
+- [x] Blueprint format and PNG preview
+- [x] Research, four concepts, judging, concept chosen
+- [x] Design written down in this vault
+
+## M1 — Rules proven off-platform
+- [ ] `Balance` config and `Catalog` entries
+- [ ] `BeamSim` with tests for every piece and edge case
+- [ ] `Layout`, `YardGen`, `Costs`, `Accrual`, `Entitlements`
+- [ ] `Actions` reducer covering every player action
+- [ ] Layout solver: confirm no dominant pattern, tune [[Beam Rules]]
+- [ ] Economy bot: assert the pacing targets in [[Economy and Balance]]
+
+## M2 — Foundation finished
+- [ ] Review the unreviewed networking and state modules
+- [ ] Save data: envelope, migrations, ledger, `DataService`
+- [ ] `MonetizationService`, `Telemetry`
+- [ ] UI kit: `Theme`, `Kit`, `Toast`
+- [ ] Headless runtime finished and self-tested
+
+## M3 — First playable (v0.1)
+- [ ] World: sea, ring of yards, Beacon, plaza (previewed as PNG)
+- [ ] `YardService`, `YardRenderer`, `BuildController`
+- [ ] HUD, piece tray, goal chip, shop
+- [ ] Stars, Beacon, Aurora
+- [ ] Lantern and return screen
+- [ ] Boot scripts; full server and client boot under the headless runtime
+- [ ] **First Studio playtest** (owner)
+
+## M4 — Launch candidate (v0.2)
+- [ ] Sunrise with yard choice and traits
+- [ ] Atlas
+- [ ] Daily Beam, Today's modifier, calendar
+- [ ] Spark Posts, friend bonus, boards
+- [ ] Hint, constellations, Meteor Showers
+- [ ] Analytics funnel
+- [ ] [[Publishing Checklist]] (owner)
+
+## After launch
+- [ ] First-week tuning from live numbers
+- [ ] [[Idea Backlog]]

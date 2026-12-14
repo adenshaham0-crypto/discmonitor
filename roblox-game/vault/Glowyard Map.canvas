@@ -1,0 +1,182 @@
+{
+ "nodes": [
+  {
+   "id": "home",
+   "type": "file",
+   "file": "Home.md",
+   "x": -200,
+   "y": -420,
+   "width": 400,
+   "height": 340,
+   "color": "5"
+  },
+  {
+   "id": "ideas",
+   "type": "file",
+   "file": "01 Ideas/Ideas Overview.md",
+   "x": -760,
+   "y": 0,
+   "width": 360,
+   "height": 300,
+   "color": "6"
+  },
+  {
+   "id": "gdd",
+   "type": "file",
+   "file": "02 Design/Game Design Document.md",
+   "x": -200,
+   "y": 0,
+   "width": 400,
+   "height": 340,
+   "color": "4"
+  },
+  {
+   "id": "rules",
+   "type": "file",
+   "file": "02 Design/Beam Rules.md",
+   "x": -200,
+   "y": 420,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "eco",
+   "type": "file",
+   "file": "02 Design/Economy and Balance.md",
+   "x": 220,
+   "y": 420,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "money",
+   "type": "file",
+   "file": "02 Design/Monetization.md",
+   "x": 640,
+   "y": 420,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "research",
+   "type": "file",
+   "file": "03 Research/Monetization and Policy (Dec 2026).md",
+   "x": 640,
+   "y": 0,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "arch",
+   "type": "file",
+   "file": "04 Engineering/Architecture.md",
+   "x": -760,
+   "y": 420,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "sys",
+   "type": "file",
+   "file": "04 Engineering/Systems Map.md",
+   "x": -760,
+   "y": 820,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "road",
+   "type": "file",
+   "file": "06 Log/Roadmap.md",
+   "x": -200,
+   "y": 820,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "launch",
+   "type": "file",
+   "file": "05 Launch/Publishing Checklist.md",
+   "x": 220,
+   "y": 820,
+   "width": 360,
+   "height": 300
+  },
+  {
+   "id": "risks",
+   "type": "file",
+   "file": "05 Launch/Risks.md",
+   "x": 640,
+   "y": 820,
+   "width": 360,
+   "height": 300
+  }
+ ],
+ "edges": [
+  {
+   "id": "e0",
+   "fromNode": "home",
+   "toNode": "ideas"
+  },
+  {
+   "id": "e1",
+   "fromNode": "home",
+   "toNode": "gdd"
+  },
+  {
+   "id": "e2",
+   "fromNode": "ideas",
+   "toNode": "gdd"
+  },
+  {
+   "id": "e3",
+   "fromNode": "gdd",
+   "toNode": "rules"
+  },
+  {
+   "id": "e4",
+   "fromNode": "gdd",
+   "toNode": "eco"
+  },
+  {
+   "id": "e5",
+   "fromNode": "gdd",
+   "toNode": "money"
+  },
+  {
+   "id": "e6",
+   "fromNode": "research",
+   "toNode": "money"
+  },
+  {
+   "id": "e7",
+   "fromNode": "gdd",
+   "toNode": "arch"
+  },
+  {
+   "id": "e8",
+   "fromNode": "arch",
+   "toNode": "sys"
+  },
+  {
+   "id": "e9",
+   "fromNode": "sys",
+   "toNode": "road"
+  },
+  {
+   "id": "e10",
+   "fromNode": "road",
+   "toNode": "launch"
+  },
+  {
+   "id": "e11",
+   "fromNode": "money",
+   "toNode": "launch"
+  },
+  {
+   "id": "e12",
+   "fromNode": "launch",
+   "toNode": "risks"
+  }
+ ]
+}

@@ -1,3 +1,7 @@
+---
+tags: [glowyard, engineering, contract]
+status: binding
+---
 # Architecture & engineering contract
 
 This project is built **entirely from code** (Rojo + Luau). There is no Studio art pass: the world, the UI and
@@ -12,7 +16,7 @@ src/server/   -> ServerScriptService.Server               (services, server-only
 src/client/   -> StarterPlayer.StarterPlayerScripts.Client (controllers, UI, Main.client.luau)
 tests/        Lune unit tests for pure modules (never shipped)
 tools/        verify.sh and other dev tooling (never shipped)
-docs/         design + architecture + publishing guide
+vault/        Obsidian vault: ideas, design, research, architecture, launch checklist, build log
 ```
 
 ## 2. Two kinds of module
@@ -316,7 +320,7 @@ A local checkout of the official docs lives at `/home/user/roblox/creator-docs` 
 - **No fake urgency:** no countdowns that restart, no "last chance" copy, no permanent "sales". Neutral labels.
 - **No player-typed text shown to other players** (it would need text filtering and per-minute rate limits). Use
   preset choices. Chat stays the default `TextChatService`; no custom messaging, no off-platform links or handles.
-- **Avatars are R15 only** (a Creator Hub setting, see docs/PUBLISHING.md): never write code that assumes R6 parts
+- **Avatars are R15 only** (a Creator Hub setting, see the [[Publishing Checklist]] note): never write code that assumes R6 parts
   (`Torso`, `Left Arm`); use `HumanoidRootPart`, `Humanoid`, `Head`.
 - **Content stays Minimal/Mild:** no violence beyond cartoon bumps, no social-hangout framing, no free-form creation.
 - **DataStore budgets:** per server `60 + players x 40` requests/min per type, queue of 30; `OrderedDataStore`

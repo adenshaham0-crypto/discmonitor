@@ -98,18 +98,15 @@ for _, spec in blueprint.parts do
 		local radius = spec.size[1] / 2
 		track(x - radius, y - radius)
 		track(x + radius, y + radius)
-		table.insert(
-			balls,
-			{
-				x = x,
-				y = y,
-				d = dot(spec.pos, toCamera),
-				radius = radius,
-				color = spec.color,
-				alpha = alpha,
-				glow = glow,
-			}
-		)
+		table.insert(balls, {
+			x = x,
+			y = y,
+			d = dot(spec.pos, toCamera),
+			radius = radius,
+			color = spec.color,
+			alpha = alpha,
+			glow = glow,
+		})
 		continue
 	end
 
