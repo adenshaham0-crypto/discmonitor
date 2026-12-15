@@ -2,6 +2,7 @@
 local TestKit = require("../lib/TestKit")
 local Balance = require("../../src/shared/Config/Balance")
 local Costs = require("../../src/shared/Logic/Costs")
+local Layout = require("../../src/shared/Logic/Layout")
 
 return function(t: TestKit.TestKit)
 	t.describe("Costs.piece", function()
@@ -18,9 +19,17 @@ return function(t: TestKit.TestKit)
 			t.expect(Costs.piece("mirror", 0)).toBe(25)
 		end)
 
-		t.it("prices prisms, lenses and tunnels", function()
+		t.it("prices prisms from the first one past the free one", function()
+			local free = Balance.prism.free
+			t.expect(free).toBe(1)
+			t.expect(Costs.piece("prism", free)).toBe(Balance.prism.baseCost)
+			t.expect(Costs.piece("prism", free + 1)).toBe(Balance.prism.baseCost * Balance.prism.growth)
+			t.expect(Costs.piece("prism", free + 2)).toBe(Balance.prism.baseCost * Balance.prism.growth ^ 2)
 			t.expect(Costs.piece("prism", 0)).toBe(Balance.prism.baseCost)
-			t.expect(Costs.piece("prism", 2)).toBe(Balance.prism.baseCost * Balance.prism.growth ^ 2)
+		end)
+
+		t.it("prices lenses and tunnels", function()
+			t.expect(Costs.piece("lens", 0)).toBe(Balance.lens.baseCost)
 			t.expect(Costs.piece("lens", 1)).toBe(Balance.lens.baseCost * Balance.lens.growth)
 			t.expect(Costs.piece("tunnel", 1)).toBe(Balance.tunnel.baseCost * Balance.tunnel.growth)
 		end)
@@ -64,6 +73,35 @@ return function(t: TestKit.TestKit)
 				t.expect((Costs.expand(size) :: number) > 0).toBe(true)
 			end
 			t.expect(Costs.expand(Balance.MAX_YARD)).toBeNil()
+		end)
+	end)
+
+	t.describe("Balance.unlockGift", function()
+		t.it("gives only pieces the new yard size unlocks and has room for", function()
+			local given: { [string]: number } = {}
+			for size, gift in Balance.unlockGift do
+				t.expect(size > Balance.START_YARD and size <= Balance.MAX_YARD).toBe(true)
+				for code, count in gift do
+					local piece = Layout.fromBagCode(code)
+					t.expect(piece ~= nil).toBe(true)
+					if piece ~= nil then
+						t.expect(piece.kind ~= "tunnel").toBe(true)
+						t.expect(count >= 1 and count % 1 == 0).toBe(true)
+						t.expect(Costs.unlocked(piece.kind, size, 0)).toBe(true)
+						given[piece.kind] = (given[piece.kind] or 0) + count
+						-- Everything given up to this size fits in a yard of this size.
+						t.expect(given[piece.kind] <= Costs.cap(piece.kind, size)).toBe(true)
+					end
+				end
+			end
+			-- The free prisms that shift the price ladder are exactly the ones given away.
+			t.expect(given.prism).toBe(Balance.prism.free)
+		end)
+
+		t.it("gives the first prism with the yard that unlocks prisms", function()
+			t.expect(Balance.unlockGift[7]).toEqual({ p = 1 })
+			t.expect(Costs.unlocked("prism", 6, 0)).toBe(false)
+			t.expect(Costs.unlocked("prism", 7, 0)).toBe(true)
 		end)
 	end)
 

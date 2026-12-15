@@ -1,0 +1,109 @@
+--!strict
+-- Judges, on the build machine, what a task returned from Roblox against what Lune computed.
+-- Usage: lune run tools/cloud/compare.luau <smoke1|smoke2|specs> <task.json> [--version N] [--golden <file>]
+--
+-- <task.json> is the task as Roblox returns it once it has finished (tools/cloud/task.sh saves it under
+-- build/cloud/). The returned table is output.results[1]. The pass rules are the same functions the task
+-- ran inside Roblox (tools/cloud/tasks/kit.luau), applied here to the returned facts, so the verdict does
+-- not rest on the line the engine printed. Exit code 0: no difference. 1: differences, listed. 2: bad input.
+
+local fs = require("@lune/fs")
+local process = require("@lune/process")
+local serde = require("@lune/serde")
+
+local Kit = require("./tasks/kit")
+
+local function fail(message: string): never
+	print("compare: " .. message)
+	process.exit(2)
+	error(message)
+end
+
+local kind: string? = nil
+local taskFile: string? = nil
+local goldenFile = "build/cloud/golden.json"
+local version: number? = nil
+local index = 1
+while index <= #process.args do
+	local arg = process.args[index]
+	if arg == "--golden" then
+		index += 1
+		goldenFile = process.args[index] or fail("--golden needs a file")
+	elseif arg == "--version" then
+		index += 1
+		version = tonumber(process.args[index]) or fail("--version needs a number")
+	elseif kind == nil then
+		kind = arg
+	elseif taskFile == nil then
+		taskFile = arg
+	else
+		fail(`unexpected argument {arg}`)
+	end
+	index += 1
+end
+if kind == nil or taskFile == nil then
+	fail("usage: lune run tools/cloud/compare.luau <smoke1|smoke2|specs> <task.json> [--version N]")
+end
+assert(kind and taskFile)
+for _, file in { taskFile, goldenFile } do
+	if not fs.isFile(file) then
+		fail(`{file} does not exist`)
+	end
+end
+
+local golden = serde.decode("json", fs.readFile(goldenFile))
+local task = serde.decode("json", fs.readFile(taskFile))
+local expected = golden[kind]
+if expected == nil then
+	fail(`unknown check "{kind}": use smoke1, smoke2 or specs`)
+end
+
+local problems: { string } = {}
+local notes: { string } = {}
+local summary = ""
+
+local result = if type(task.output) == "table" and type(task.output.results) == "table"
+	then task.output.results[1]
+	else nil
+if task.state ~= "COMPLETE" then
+	table.insert(problems, `the task state is {tostring(task.state)}, not COMPLETE`)
+elseif type(result) ~= "table" then
+	table.insert(problems, "the task returned no table (output.results[1])")
+elseif kind == "smoke1" then
+	Kit.checkSmoke1(expected, result, problems)
+	summary = `{tostring(result.loaded)} of {expected.moduleCount} modules loaded, probe values within {Kit.TOLERANCE}`
+elseif kind == "smoke2" then
+	Kit.checkSmoke2(expected, result, problems, notes)
+	summary = `{tostring(expected.facts and expected.facts.parts)} parts, second call built nothing`
+elseif kind == "specs" then
+	Kit.checkSpecs(expected, result, problems)
+	summary = `{expected.specCount} specs, {expected.caseCount} cases`
+end
+
+if type(result) == "table" then
+	if result.ok ~= (#problems == 0) then
+		table.insert(
+			notes,
+			`the task itself reported ok={tostring(result.ok)}, the build machine finds {#problems} problems`
+		)
+	end
+	if version ~= nil and result.placeVersion ~= version then
+		table.insert(
+			notes,
+			`the task ran on version {version} and game.PlaceVersion reported {tostring(result.placeVersion)}`
+		)
+	end
+end
+
+for _, note in notes do
+	print(`compare: note: {note}`)
+end
+if #problems == 0 then
+	print(`compare: {kind} is the same as Lune ({summary})`)
+else
+	print(`compare: {kind} DIFFERS from Lune, {#problems} problems`)
+	for _, problem in problems do
+		print("  - " .. problem)
+	end
+	process.exit(1)
+end

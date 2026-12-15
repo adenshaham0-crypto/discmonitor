@@ -5,6 +5,7 @@
 local process = require("@lune/process")
 local Balance = require("../../src/shared/Config/Balance")
 local Bot = require("./Bot")
+local Derive = require("./Derive")
 local Format = require("../../src/shared/Util/Format")
 
 local rounds = tonumber(process.args[1]) or 6
@@ -15,22 +16,9 @@ local seeds = tonumber(process.args[2]) or 2
 local TARGET: { number } = { 0.75, 2, 3.5, 5.5, 8.2, 11.8, 16.6, 23, 32, 43, 59, 80, 108, 145, 196, 263 }
 local HORIZON = 300
 
--- Everything else is priced from the upgrade costs, so one table drives the whole curve.
-local function derive()
-	local c = Balance.crystalUpgradeCost
-	-- A bigger yard costs about four upgrades of the tier the player is on when it should arrive:
-	-- 6x6 in the second minute, then about minutes 5, 12, 22, 58 and 105 (the last one after the
-	-- point where the first Sunrise becomes available).
-	Balance.expandCost[6] = 250
-	Balance.expandCost[7] = 4 * c[3]
-	Balance.expandCost[8] = 4 * c[6]
-	Balance.expandCost[9] = 4 * c[8]
-	Balance.expandCost[10] = 4 * c[11]
-	Balance.expandCost[11] = 4 * c[13]
-	Balance.prism.baseCost = 3 * c[4]
-	Balance.lens.baseCost = 3 * c[6]
-	Balance.tunnel.baseCost = 3 * c[5]
-end
+-- Everything else is priced from the upgrade costs, so one table drives the whole curve. The
+-- rules are in tools/lab/Derive.luau.
+local derive = Derive.apply
 
 local function measure(): { [number]: number }
 	local sum: { [number]: number } = {}

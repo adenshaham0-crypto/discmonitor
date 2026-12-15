@@ -385,6 +385,68 @@ return function(t: TestKit.TestKit)
 			t.expect(Game.place(session, "m", 6, 6, 0).ok).toBe(true)
 		end)
 
+		t.it("hands over a free prism when the yard reaches 7x7", function()
+			local start = Balance.expandCost[6] + Balance.expandCost[7] + Balance.expandCost[8]
+			local session = rich(start)
+			t.expect(Game.expand(session).ok).toBe(true)
+			t.expect(session.data.bag.p).toBeNil()
+			t.expect(Game.owned(session, "prism")).toBe(0)
+
+			local outcome = Game.expand(session)
+			t.expect(outcome.ok).toBe(true)
+			t.expect(outcome.cost).toBe(Balance.expandCost[7])
+			t.expect(session.data.yardSize).toBe(7)
+			t.expect(session.data.bag.p).toBe(1)
+			t.expect(Game.owned(session, "prism")).toBe(1)
+			-- Nothing but the expansions was charged, and the gift can be placed at once.
+			t.expect(session.data.glow).toBe(Balance.expandCost[8])
+			t.expect(Game.place(session, "p", 7, 7, 0).ok).toBe(true)
+			t.expect(Game.check(session)).toBeNil()
+			-- A 7x7 yard holds one prism, so there is none to buy yet.
+			t.expect(Game.buy(session, "prism").reason).toBe(Reason.cap)
+
+			-- The next size gives nothing; the second prism is the first one with a price.
+			t.expect(Game.expand(session).ok).toBe(true)
+			t.expect(Game.owned(session, "prism")).toBe(1)
+			t.expect(Game.price(session, "prism")).toBe(Balance.prism.baseCost)
+			session.data.glow = Balance.prism.baseCost
+			local bought = Game.buy(session, "prism")
+			t.expect(bought.ok).toBe(true)
+			t.expect(bought.cost).toBe(Balance.prism.baseCost)
+			t.expect(session.data.glow).toBe(0)
+			t.expect(Game.owned(session, "prism")).toBe(2)
+			t.expect(Game.check(session)).toBeNil()
+		end)
+
+		t.it("gives the free prism through dispatch too, and again in the run after a Sunrise", function()
+			local session = rich()
+			t.expect(Game.dispatch(session, { type = "expand" }, NOW).ok).toBe(true)
+			t.expect(Game.dispatch(session, { type = "expand" }, NOW).ok).toBe(true)
+			t.expect(session.data.bag.p).toBe(1)
+
+			session.data.runGlow = Balance.sunrise.threshold
+			t.expect(Game.sunrise(session, 1, NOW).ok).toBe(true)
+			t.expect(Game.owned(session, "prism")).toBe(0)
+			session.data.glow = 1e15
+			t.expect(Game.expand(session).ok).toBe(true)
+			t.expect(Game.expand(session).ok).toBe(true)
+			t.expect(session.data.yardSize).toBe(7)
+			t.expect(session.data.bag.p).toBe(1)
+			t.expect(Game.check(session)).toBeNil()
+		end)
+
+		t.it("never gives a piece the yard has no room for", function()
+			-- Not a state play can reach: a prism already in the bag of a 6x6 yard.
+			local data = Game.newData(1, NOW)
+			data.glow = 1e15
+			data.yardSize = 6
+			data.bag.p = 1
+			local session = Game.open(data)
+			t.expect(Game.expand(session).ok).toBe(true)
+			t.expect(Game.owned(session, "prism")).toBe(Costs.cap("prism", 7))
+			t.expect(Game.check(session)).toBeNil()
+		end)
+
 		t.it("refuses when too expensive and at full size", function()
 			t.expect(Game.expand(fresh()).reason).toBe(Reason.cantAfford)
 			local session = rich()
