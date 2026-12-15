@@ -129,3 +129,10 @@ Dated record of what actually happened, including what went wrong.
 **Next**
 - The owner checks the key (see the report to the lead), then the access check is repeated and the publish follows.
 
+### 2026-12-15, second attempt (after the owner changed the key)
+- Deleting the old network secret also removed the allowance for `apis.roblox.com`; I added the host to the environment and the new key then authenticated (200, PRIVATE).
+- Luau Execution permission works (trivial task completed on version 4).
+- Publish refused: the key has no `universe:publish`. Saving without publishing failed because the place is in a Team Create session (`PlaceOngoingTeamCreateSession`).
+- SMOKE-1 and SMOKE-2 not sent: they would run on the baseplate, not on our build. The relative-require question is still open.
+- Needed from the owner: add `universe:publish` for this experience to the key, and close Studio on the place (and any Team Create session).
+
