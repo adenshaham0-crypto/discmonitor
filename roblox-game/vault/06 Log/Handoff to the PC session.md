@@ -1,0 +1,41 @@
+---
+tags: [glowyard, log, handoff]
+updated: 2026-12-15
+---
+# Handoff to the PC session
+
+Written by the cloud session that built Stages 0 to 1-chunk-2. The owner started a Claude Code session on their own Windows PC so the game can be run and tested there (Roblox Studio, a simulated phone, Chrome) without asking the owner each time.
+
+## Rule while both sessions are alive
+- Branch: `claude/gifted-ride-i3jf6d` of `adenshaham0-crypto/discmonitor`. Never force-push. Pull before you start, merge (do not rebase) if a push is refused.
+- **The cloud session is still building chunk 3** (Glow counter, buy a crystal, upgrade, first HUD). Until a commit titled "Yard Toy chunk 3: ..." (not "WIP") is on the branch, do not edit files under `roblox-game/src`, `roblox-game/tests` or `roblox-game/tools/cloud`. Setting up tools on the PC is fine.
+- After that commit, the PC session takes over building. The cloud session stops editing code.
+
+## What to set up on the PC first
+1. Clone the repo, check out the branch, open `roblox-game/`.
+2. Toolchain (pinned versions are in `roblox-game/rokit.toml` or `aftman.toml` if present, otherwise use current releases): Rojo 7.7, Lune, StyLua, luau-lsp. `tools/verify.sh` and everything in `tools/cloud/` are **bash** scripts: use Git Bash or WSL on Windows, with `jq` and `curl` installed.
+3. Run `tools/verify.sh` from `roblox-game/`. It must end with `ALL CHECKS PASSED`.
+4. Roblox Studio is installed. Turn on Studio's built-in MCP server (Studio: Assistant / MCP settings) and connect it to the Claude session, so the session can start a playtest, read the Output, run Luau in the running game and use the Device Simulator. Details in [[Real Engine Testing]] (Route B).
+5. The Open Cloud key: the owner sets it as the environment variable `ROBLOX_API_KEY` on the PC (System settings, Environment Variables). It must never be pasted in chat, written to a file or committed. The scripts refuse to run if they find a key in `tools/cloud/dev.env`.
+6. Close Studio's Team Create on the DEV place before publishing (an open session makes the upload fail with exit 5).
+
+## Where things stand
+- Plan and rules: [[Home]], [[Roadmap]], [[Yard Toy Contract]] (the build spec, chunk by chunk), [[Decisions]] (D1 to D55).
+- Proven in real Roblox: [[Verified in Engine]]. DEV place version 10 holds chunk 2. Ids in `tools/cloud/dev.env` (not secret).
+- Every chunk is done only when its Route A task passes (`tools/cloud/task.sh tools/cloud/tasks/chunkN.luau <version>`) **and** a route with a client passes: Studio playtest (Route B) or the owner's iPhone (C1). Chunks 2 and 6 need the real phone; for the others Route B is enough.
+- Log lines a check reads must use `warn`, not `print`: Roblox keeps only Warning and Error lines in the server and client logs.
+- Owner feedback still open: taps feel "not instant but not slow" (chunk 3 adds a `TAPMS` log line to measure it).
+
+## Commands
+```
+cd roblox-game
+tools/verify.sh
+tools/cloud/check_access.sh
+N=$(tools/cloud/publish.sh)          # add --legacy if the Assets route is refused
+tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk2.luau "$N"
+tools/cloud/specs.sh                 # the whole test suite inside Roblox
+tools/cloud/session.sh restart
+tools/cloud/session.sh logs "$N"     # after someone has played that version
+```
