@@ -11,7 +11,8 @@
 --
 -- Scenarios: ok (default), rate-limited (every first request of a kind answers 429 with retry-after: 1),
 -- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload),
--- bad-key (403 "Invalid authentication data provided" on everything, as seen from Roblox on 2026-12-15).
+-- bad-key (403 "Invalid authentication data provided" on everything, as seen from Roblox on 2026-12-15),
+-- boot-error (session.sh: the client never printed its BOOT-OK line and the server log holds an error).
 
 local fs = require("@lune/fs")
 local net = require("@lune/net")
@@ -191,6 +192,77 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			})
 		end
 		return json(400, { message = "mock: unknown pageToken " .. tostring(request.query.pageToken) })
+	end
+
+	-- session.sh: Cloud_RestartUniverseServers
+	if method == "POST" and string.match(path, "^/cloud/v2/universes/%d+:restartServers$") then
+		return json(200, {})
+	end
+
+	-- session.sh: GameServers_ListGameServers, GameServers_ListGameServerLogs
+	local smUniverse, smPlace, smVersion, smRest =
+		string.match(path, "^/server%-management/v1/universes/(%d+)/places/(%d+)/versions/(%d+)/game%-servers(.*)$")
+	if method == "GET" and smUniverse ~= nil and smRest == "" then
+		return json(200, {
+			gameServers = { { jobId = "job-1", placeId = smPlace, placeVersion = smVersion, status = "active" } },
+		})
+	end
+	if method == "GET" and smUniverse ~= nil and smRest == "/job-1/logs" then
+		local function entry(text: string, severity: number): any
+			return { message = text, severity = severity, jobId = "job-1", placeVersion = smVersion, stackTrace = "" }
+		end
+		if request.query.PageToken == nil then
+			return json(200, {
+				gameServerLogs = { entry("mock: server starting", 0) },
+				nextPageToken = "logs page two",
+			})
+		end
+		local logs = {
+			entry(
+				`[Glowyard] BOOT-OK side=server stage=0 plot=Plot1 parts=45 size=5 layout=c1@3,5 placeVersion={smVersion}`,
+				0
+			),
+		}
+		if scenario == "boot-error" then
+			table.insert(logs, entry("mock: ServerScriptService.Server.Main:3: attempt to index nil", 3))
+		end
+		return json(200, { gameServerLogs = logs })
+	end
+
+	-- session.sh: PlaySession_QueryPlaySessions, GameServers_ListClientLogs
+	if
+		method == "POST"
+		and string.match(path, "^/universe%-session%-metadata%-service/v1/universes/%d+/play%-sessions/query$")
+	then
+		local decodedOk, query = pcall(serde.decode, "json" :: "json", body)
+		if not decodedOk or type(query.placeIds) ~= "table" then
+			return json(400, { message = "mock: expected a query with placeIds" })
+		end
+		return json(200, {
+			playSessions = { { playSessionId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", jobId = "job-1" } },
+			totalCount = 1,
+		})
+	end
+	if
+		method == "GET"
+		and string.match(
+			path,
+			"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/aaaaaaaa%-bbbb%-cccc%-dddd%-eeeeeeeeeeee/logs$"
+		)
+	then
+		local parts = 45
+		if fs.isFile("build/cloud/golden.json") then
+			parts = serde.decode("json", fs.readFile("build/cloud/golden.json")).smoke2.facts.parts
+		end
+		local logs = { { message = "mock: client starting", severity = 0, stackTrace = "" } }
+		if scenario ~= "boot-error" then
+			table.insert(logs, {
+				message = `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts={parts} pivot=0,0,0`,
+				severity = 0,
+				stackTrace = "",
+			})
+		end
+		return json(200, { clientLogs = logs })
 	end
 
 	return json(404, { message = `mock: no such call: {method} {path}` })

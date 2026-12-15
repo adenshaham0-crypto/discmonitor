@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises publish.sh, task.sh and specs.sh against tools/cloud/mock_cloud.luau, a stand-in that runs on
+# Exercises publish.sh, task.sh, specs.sh and session.sh against tools/cloud/mock_cloud.luau, a stand-in that runs on
 # this machine. Run it after changing any of the .sh files:   tools/cloud/mocktest.sh
 #
 # IT TALKS TO NOTHING BUT 127.0.0.1 AND PROVES NOTHING ABOUT ROBLOX. It proves that the scripts send what
@@ -98,6 +98,13 @@ expect 0 "a saved, unpublished upload" tools/cloud/publish.sh --no-verify --save
 check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "$OUT/live.json")" = "true"
 expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
 check "it prints the version too" test "$(cat "$OUT/stdout")" = "7"
+check "the upload record names the bytes that were sent" test "$(jq -r '.sha256' "$OUT/last-upload.json")" = "$(sha256sum build/game.rbxl | cut -d' ' -f1)"
+check "the committed live record was not touched by a stand-in run" sh -c "! grep -q '\"version\": 7' tools/cloud/live.json"
+expect 0 "restart the servers" tools/cloud/session.sh restart
+expect 0 "read the boot lines of the recorded version" tools/cloud/session.sh logs
+check "both BOOT-OK lines are shown" sh -c "grep -q 'BOOT-OK side=server' '$OUT/stderr' && grep -q 'BOOT-OK side=client' '$OUT/stderr'"
+check "the server log was read over two pages" test "$(jq 'length' "$OUT/session.v7.server-logs.json")" = "2"
+check "the client pivot is reported" grep -q "pivot at 0,0,0" "$OUT/stderr"
 
 echo "== the spec run on a saved version, game build put back afterwards"
 start_mock ok
@@ -112,9 +119,16 @@ expect 0 "task waits and retries" tools/cloud/task.sh tools/cloud/tasks/smoke1.l
 
 echo "== failures"
 start_mock publish-rejected
-expect 1 "a rejected place file" tools/cloud/publish.sh --no-verify
+expect 5 "a rejected place file (nothing new on the place)" tools/cloud/publish.sh --no-verify
+check "the operation record is the one from this run" jq -e '.error != null' "$OUT/last-operation.json"
+expect 5 "specs.sh --publish-over-dev when the spec place is not accepted" tools/cloud/specs.sh --publish-over-dev
+check "only one upload was tried: nothing to put back" test "$(grep -c '^mock: PATCH' "$OUT/mock.publish-rejected.log")" = "2"
+check "no false alarm about an empty place" sh -c "! grep -q 'anyone opening the game now gets an empty place' '$OUT/stderr'"
 start_mock forbidden
-expect 4 "a key without the permission (403)" tools/cloud/publish.sh --no-verify
+expect 5 "a key without the permission (403 on the upload)" tools/cloud/publish.sh --no-verify
+start_mock boot-error
+expect 1 "session logs with no client line and an error" tools/cloud/session.sh logs 7
+check "the error is shown" grep -q "attempt to index nil" "$OUT/stderr"
 start_mock bad-key
 expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
 expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose
@@ -135,6 +149,8 @@ start_mock ok
 expect 0 "publish --dry-run" tools/cloud/publish.sh --dry-run
 expect 0 "task --dry-run" tools/cloud/task.sh --dry-run tools/cloud/tasks/smoke1.luau 7
 expect 0 "specs --dry-run" tools/cloud/specs.sh --dry-run
+expect 0 "session restart --dry-run" tools/cloud/session.sh --dry-run restart
+expect 0 "session logs --dry-run" tools/cloud/session.sh --dry-run logs 7
 check "the stand-in saw no request" test "$(grep -c '^mock: [A-Z]* /' "$OUT/mock.ok.log")" = "0"
 stop_mock
 

@@ -1,14 +1,16 @@
 ---
 tags: [glowyard, engineering, contract]
-status: binding for Stage 0 and Stage 1; nothing in it has run in Roblox yet
+status: binding for Stage 0 and Stage 1; the Stage 0 code ran on place version 5, the files have changed since, and Stage 1 has not been built
 updated: 2026-12-15
 ---
 # Yard Toy Contract
 
 The engineering contract for Stage 0 - Engine smoke and Stage 1 - Yard Toy ([[Roadmap]]). It replaces the definition of done of the [[First Playable Contract]] (D26 in [[Decisions]]) and keeps that contract's names, state keys and remotes wherever they still fit. General conventions are in [[Architecture]]. How a build gets run inside real Roblox is in [[Real Engine Testing]].
 
-> [!warning] Nothing on this page has run in Roblox
-> I wrote this on 2026-12-15. No owner step has been done, so there is no test game, no API key, and nothing could be run in Roblox. What I could check, I checked on the build machine: the Stage 0 code in section 2 passed the formatter, the strict type check against Roblox's API definitions, the 521 Lune specs and the place build, in a scratch copy of the repository. That proves it is well formed. It does not prove it works.
+> [!warning] What has run in Roblox, and what has not
+> I wrote this on 2026-12-15, before any engine run. Later the same day the Stage 0 code of section 2 was published as place version 5, SMOKE-1 and SMOKE-2 passed on it, and the owner saw the yard and beam on an iPhone 16. Those results, and the failed attempts before them, are in [[Verified in Engine]], which is the record; this page is the plan.
+>
+> The files have changed since version 5 (the D28 refit in `Balance`, the pivot in the client boot line, the cloud tools), so what is in the repository now has not run. Still unverified in Roblox: the client `BOOT-OK` line and "no errors" from a real boot (section 3.4: `tools/cloud/session.sh logs` has not run, or a Route B console); the in-engine spec run (section 3.3), which is also the first test of `../../` requires; whether a task can run on a saved, unpublished version; DataStores (SMOKE-3); every Stage 1 chunk.
 >
 > The word **unconfirmed** marks a statement about how Roblox behaves that I could not find in Roblox's documentation (local copy, commit of 2026-12-12) or in the API type definitions. Each one is something the first engine runs have to settle.
 
@@ -20,7 +22,7 @@ The engineering contract for Stage 0 - Engine smoke and Stage 1 - Yard Toy ([[Ro
 - **Staged boot (D54 item 14).** `Main.server.luau` and `Main.client.luau` start only what the current stage or chunk has built, and list it in the file. The full boot order stays in the [[First Playable Contract]] for Stage 2.
 - **Rules live in pure modules.** Glue never computes a price, a reward or a rate. A pure addition comes with a Lune spec and is also run in the engine by the spec run of section 3.3.
 - **Log lines.** Every line the game prints for a log reader starts with `[Glowyard] `, then a word in capitals, then `key=value` pairs. A reader searches for the capital word.
-- **No secret in any file.** The driver scripts send no API key. The key is added to requests by the secure form described in [[Owner Track]].
+- **No secret in any file.** The driver scripts never write the key to a file or print it. Normally they send a placeholder and the network proxy adds the real key, saved through the secure form described in [[Owner Track]]. If `ROBLOX_API_KEY` is set in the environment, they send that instead, through a pipe so it is not on a command line (`tools/cloud/README.md`).
 
 ## 2. Stage 0 - Engine smoke
 
@@ -34,13 +36,13 @@ Needs the owner: O3 and O4 for Route A, O5 for the phone ([[Owner Track]], D54 i
 |---|---|---|
 | `src/server/Services/ToyWorld.luau` | new, glue, server | about 190 lines: about 55 build the yard, the rest describe it for tests |
 | `src/server/Main.server.luau` | replaced | 16 lines, section 2.4 |
-| `src/client/Main.client.luau` | replaced | 28 lines, section 2.4 |
+| `src/client/Main.client.luau` | replaced | 33 lines, section 2.4 |
 | `default.project.json` | one block added | section 2.2 |
-| `tests.project.json` | new | the spec place, section 3.3 |
-| `tests/lib/SpecRunner.luau` | new, pure | section 3.3 |
-| `tests/run.luau` | changed | uses `SpecRunner`, gains `--json` |
-| `tools/verify.sh` | one step added | `rojo build tests.project.json -o build/specs.rbxl`, so the spec place cannot rot |
-| `tools/cloud/*` | new | task scripts and the driver, section 3. Written now, first used when the owner steps are done |
+| `specs.project.json` | new | the spec place, section 3.3 (named `tests.project.json` in my first draft) |
+| `tests/lib/SpecRunner.luau` | **not built** | `tools/cloud/tasks/run_specs.luau` carries its own loop, section 3.3 |
+| `tests/run.luau` | unchanged | no `--json` mode was needed |
+| `tools/verify.sh` | one step added | builds `specs.project.json` to `build/specs.rbxl`, checks the cloud scripts' syntax, type-checks `tools/cloud/tasks` and runs the stand-in selftest, so none of it can rot |
+| `tools/cloud/*` | new | task scripts and the driver, section 3. Used for version 5 on 2026-12-15 |
 
 Untouched and not required by anything that runs: the 16 skeletons (`WorldGen`, `Stars`, `Goals`, `WorldService`, `YardService`, `EventsService`, `SessionController`, `YardRenderer`, `BuildController`, `FxController`, `Kit`, `Toast`, `Hud`, `ShopPanel`, `AwayPanel`, `SunrisePanel`) and every finished service (`Net`, `DataService`, `MonetizationService`, `StateService`, `StoreService`, `Telemetry`, `StateController`). They stay in the place file. A skeleton only throws when one of its functions is called.
 
@@ -215,7 +217,12 @@ else
 			parts += 1
 		end
 	end
-	print(`[Glowyard] BOOT-OK side=client stage=0 plot={plot.Name} parts={parts}`)
+	-- The server set the plot's WorldPivot to (0, 0, 0). The engine reference tags Model.WorldPivot
+	-- NotReplicated, so this line reports what the client actually sees (Yard Toy Contract 2.6). "+ 0"
+	-- turns a negative zero into "0".
+	local pivot = if plot:IsA("Model") then plot:GetPivot().Position else Vector3.zero
+	local where = string.format("%g,%g,%g", pivot.X + 0, pivot.Y + 0, pivot.Z + 0)
+	print(`[Glowyard] BOOT-OK side=client stage=0 plot={plot.Name} parts={parts} pivot={where}`)
 end
 ```
 
@@ -223,7 +230,7 @@ The client line is not UI and not networking. It is there because it proves thre
 
 **Expected log lines today:**
 - server: `[Glowyard] BOOT-OK side=server stage=0 plot=Plot1 parts=45 size=5 layout=c1@3,5 placeVersion=<N>`
-- client: `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts=45`
+- client: `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts=45 pivot=0,0,0` (the pivot was added after version 5, see section 2.6)
 
 ### 2.5 What a Luau Execution task calls
 
@@ -244,14 +251,15 @@ return ToyWorld.buildStage0()
 | With `GlobalShadows` off, `Ambient` lights everything | stated in the `Lighting` reference |
 | `Model:GetBoundingBox()` is aligned with the model's pivot, and `WorldPivot` can be set from a script | stated in the `Model` reference; both are in the type definitions |
 | `Workspace.StreamingEnabled` cannot be set from a script, so it stays in the project file | stated in the `Workspace` reference |
-| Relative string requires (`require("./Sibling")`, `require("../Util/Rng")`) resolve between ModuleScripts as they do under Lune | **unconfirmed**. The largest open assumption. SMOKE-1 settles it |
-| A Script inside a Folder under ServerScriptService runs at server start, and a LocalScript inside a Folder under PlayerScripts runs | **unconfirmed** for the nested Folder |
+| Relative string requires (`require("./Sibling")`, `require("../Util/Rng")`) resolve between ModuleScripts as they do under Lune | **confirmed** for `./` and `../` by SMOKE-1 on place version 5 ([[Verified in Engine]]). `../../`, which only the specs use, is first tested by the spec run (section 3.3) |
+| A Script inside a Folder under ServerScriptService runs at server start, and a LocalScript inside a Folder under PlayerScripts runs | Script: stated in the `Script` reference (it runs as any descendant of ServerScriptService), and the yard the owner saw on version 5 can only have been built by it. LocalScript: **unconfirmed** until the client `BOOT-OK` line is read (section 3.4) |
 | The server Script finishes building before the first player's character is spawned | **unconfirmed**. The build does not yield, which is the most I can do |
 | Publishing a Rojo-built file over the Baseplate place leaves no Baseplate and no old SpawnLocation behind, and services missing from the file get their defaults | **unconfirmed** |
 | Where a character appears when a place has no SpawnLocation | **unconfirmed**, which is why Stage 0 makes one |
 | A character spawns on top of a SpawnLocation that is sunk into another part, faces the way the pad faces, and the default camera starts behind it | **unconfirmed**. If the yard is behind the camera, the owner drags to look round and tells me |
 | A character that walks off the island falls, is removed at `FallenPartsDestroyHeight` and reappears on the pad after `Players.RespawnTime` (5 s by default) | the two properties are documented; the default height is **unconfirmed** |
-| `print` and `warn` from a live server and a live client can be read back through Open Cloud for a private game with one player | **unconfirmed** (see [[Real Engine Testing]], Route C1) |
+| `print` and `warn` from a live server and a live client can be read back through Open Cloud for a private game with one player | **unconfirmed**. `tools/cloud/session.sh logs` is written for it and has not run; it needs the `universe:read` permission on the key (see [[Real Engine Testing]], Route C1) |
+| `Model.WorldPivot` set on the server is what `GetPivot()` returns on a client | **unconfirmed**. The `Model` reference tags `WorldPivot` NotReplicated, and a model whose pivot was never set uses the centre of its bounding box, which here would be about (-21, -2.9, -21). The client boot line prints the pivot it sees (expected 0,0,0). If it is wrong, chunk 2 computes the origin from the `Index` attribute with the same formula as `ToyWorld.origin` instead of calling `GetPivot` |
 | Rojo's property syntax for `Lighting` | checked on the build machine by building and reading the file back; not yet loaded by Roblox |
 
 ## 3. Stage 0 engine checks
@@ -262,17 +270,22 @@ Order: SMOKE-1, SMOKE-2, the spec run, then SMOKE-4. SMOKE-1, SMOKE-2 and SMOKE-
 
 | File | What it is |
 |---|---|
-| `run_task.sh <place.rbxl> <task.luau> [--saved]` | Publishes the place file (or only saves a version with `--saved`), creates a task on that version, waits, writes the returned JSON and the log to `build/cloud/`. Reads `ROBLOX_UNIVERSE_ID` and `ROBLOX_PLACE_ID` from the environment. Sends no key |
-| `probe.luau` | `return function(req) ... end`: computes the golden values from modules it gets through `req(name)`. One source for both sides |
-| `golden.luau` | Lune script: runs `probe.luau` and the Stage 0 blueprint counts against `src/`, prints the expected JSON |
-| `compare.luau` | Lune script: deep-compares expected and actual JSON. Strings and counts exact, numbers within 1e-6. Exit code 1 on any difference |
-| `smoke1.task.luau`, `smoke2.task.luau`, `specs.task.luau` | the three task scripts below |
+| `publish.sh` | Verifies, uploads `build/game.rbxl` (or only saves a version with `--saved`), waits, prints the version number N, and records the published game build in `tools/cloud/live.json` |
+| `task.sh <task.luau> [N]` | Bundles a task script with the kit and the expected values, creates a task on version N, waits, prints the returned JSON and the log, and judges the result. Warns when the files differ from what was published as N |
+| `specs.sh` | The spec run of section 3.3: uploads the spec place, runs the specs in it, puts the game build back |
+| `session.sh restart`, `session.sh logs [N]` | Restarts the servers, and reads the `[Glowyard]` lines and errors of the live server and client logs of version N (section 3.4) |
+| `tasks/kit.luau` | The probe that computes the golden values from the real modules, and the pass rules. One source for both sides |
+| `make_golden.luau` | Lune script: runs the probe, the Stage 0 blueprint counts and the specs against the files, writes `build/cloud/golden.json` |
+| `compare.luau` | Lune script: applies the pass rules to what Roblox returned. Strings and counts exact, numbers within 1e-6 |
+| `tasks/smoke1.luau`, `tasks/smoke2.luau`, `tasks/run_specs.luau` | the three task scripts below (`tasks/smoke3.luau` belongs to chunk 6) |
 
-A task only returns facts. The comparison with Lune happens on the build machine, so a task needs nothing beyond `require` and plain Luau.
+`tools/cloud/README.md` has the first-run order, the exit codes and what each script does and does not prove. My first draft of this section named the files `run_task.sh`, `probe.luau`, `golden.luau` and `*.task.luau`; the jobs are the same.
+
+A task returns the facts and also judges them with the rules in `tasks/kit.luau`, so its own log line (`SMOKE-1 OK` or `SMOKE-1 FAIL` with the reasons) means something. The build machine then judges the returned facts again with `compare.luau`, so the verdict does not rest on the line the engine printed.
 
 ### 3.1 SMOKE-1: the modules load and compute what Lune computes
 
-Route A. The task sweeps `require` in a `pcall` over every ModuleScript under `ReplicatedStorage.Shared.Util`, `Shared.Config`, `Shared.Logic` and `ServerScriptService.Server.Logic` (23 today), then over `Shared.World.YardBlueprint` and `Shared.World.WorldGen` (pure, 2 more). It then runs `probe.luau` and returns:
+Route A. The task sweeps `require` in a `pcall` over every ModuleScript under `ReplicatedStorage.Shared.Util`, `Shared.Config`, `Shared.Logic` and `ServerScriptService.Server.Logic` (23 today), then over `Shared.World.YardBlueprint` and `Shared.World.WorldGen` (pure, 2 more). It then runs the probe (`Kit.probe`) and returns:
 
 ```lua
 { placeVersion: number, isServer: boolean, isStudio: boolean, isRunning: boolean, streaming: boolean,
@@ -297,7 +310,7 @@ The probe values, with today's Lune answers:
 
 Route A, same version N. The task calls `ToyWorld.buildStage0()` (section 2.5), calls it a second time, and returns `{ first = Facts, second = Facts, lighting = { clockTime, globalShadows, ambient = { r, g, b } } }`. It does not call `WorldService` (D54 item 13).
 
-Expected values come from `golden.luau` at run time. Today they are:
+Expected values come from `make_golden.luau` at run time. Today they are:
 
 | Fact | Expected today | Tolerance |
 |---|---|---|
@@ -319,7 +332,7 @@ Expected values come from `golden.luau` at run time. Today they are:
 
 Route A. Decided by D54 item 12.
 
-**The spec place.** `tests.project.json` builds `build/specs.rbxl`, a place that mirrors the repository layout so that a spec's `require("../../src/shared/Util/Rng")` and `require("../lib/TestKit")` resolve unchanged:
+**The spec place.** `specs.project.json` builds `build/specs.rbxl`, a place that mirrors the repository layout so that a spec's `require("../../src/shared/Util/Rng")` and `require("../lib/TestKit")` resolve unchanged:
 
 ```
 ReplicatedStorage
@@ -335,35 +348,25 @@ ReplicatedStorage
 
 I built this file on the build machine (157 KB) and checked the tree in its sourcemap. The glue modules under `src/shared` (`Net`, `BlueprintBuilder`) come along and are never required there.
 
-**The runner.** New pure module, used by Lune and by the task:
+**The runner, as built.** My first draft asked for a new pure module `tests/lib/SpecRunner.luau` and a `--json` mode for `tests/run.luau`. Neither was built, because nothing needs them: `tools/cloud/tasks/run_specs.luau` walks `ReplicatedStorage.Repo.tests.specs:GetChildren()` (name = the ModuleScript's name without `.spec`), runs each spec with `TestKit` and returns, per spec, its status (`ok`, `failed` or `skipped`), the passed and failed counts and the failure messages. `make_golden.luau` runs the same specs under Lune for the expected counts.
 
-```lua
--- tests/lib/SpecRunner          requires "./TestKit"
-export type Entry = { name: string, load: () -> any }        -- load returns the spec function; it may throw
-export type SpecResult = { name: string, status: "ok" | "failed" | "skipped", passed: number, failed: number, failures: { string }, reason: string? }
-export type Report = { specs: { SpecResult }, passed: number, failed: number, skipped: number }
-SpecRunner.run(entries: { Entry }, skip: { [string]: string }?): Report     -- a skipped spec is never loaded
-```
-
-- `tests/run.luau` builds its entries from the files in `tests/specs` and prints what it prints today. With `--json` it prints the `Report` as one JSON line.
-- `specs.task.luau` builds its entries from `ReplicatedStorage.Repo.tests.specs:GetChildren()` (name = the ModuleScript's name without `.spec`, load = `require` of that instance) and returns the `Report`.
 - Skipped in the engine, listed with a reason and not counted as failed: `Pacing` (drives the economy bot in `tools/lab`, D54 item 12) and `Signal` (loads its subject through Lune's own libraries).
 
-**Which version it runs on.** First choice: save the spec place as a version of the DEV place without publishing it (`--saved`) and run the task on that version number. Whether a saved, unpublished version can be the target of a task is **unconfirmed**. Fallback: publish the spec place, run the task, publish the game build again straight after. The game build is always the last thing published, and the owner is never asked to open the game while the spec place is live.
+**Which version it runs on.** `tools/cloud/specs.sh` decides. First choice: save the spec place as a version of the DEV place without publishing it and run the task on that version number. Whether a saved, unpublished version can be the target of a task is **unconfirmed**. Fallback: publish the spec place, run the task, publish the game build again straight after. The game build is always the last thing published, and the owner is never asked to open the game while the spec place is live.
 
-**Pass:** for every spec that is not skipped, `passed` equals the Lune count and `failed` is 0 on both sides. Today that is 20 specs and 485 cases in the engine, out of 22 specs and 521 cases under Lune.
+**Pass:** for every spec that is not skipped, `passed` equals the Lune count and `failed` is 0 on both sides. The counts are computed by `make_golden.luau` at run time; on 2026-12-15 they were 20 specs and 491 cases in the engine, out of 22 specs and 537 cases under Lune. Only `Pacing` and `Signal` may be skipped: any other skip, or a run in which no spec ran at all, is a failure (`Kit.ALLOWED_SKIPS` in `tools/cloud/tasks/kit.luau`).
 **Known gap:** `Signal` is not checked in the engine by this run. It first runs for real in chunk 1.
 
 ### 3.4 SMOKE-4: the owner opens the place on a phone
 
-Route C1, version N, after SMOKE-1 and SMOKE-2 passed on N. I restart the servers so the next join gets version N, then tell the owner "version N is live".
+Route C1, version N, after SMOKE-1 and SMOKE-2 passed on N. I restart the servers (`tools/cloud/session.sh restart`) so the next join gets version N, then tell the owner "version N is live".
 
 **The owner (one minute):** open DEV - Glowyard in the Roblox app. Wait until the avatar is standing. Look. Walk a few steps onto the tiles. Take one screenshot. Leave.
 **Send back:** the time you opened it, one sentence on what you saw, the screenshot.
 
 **What the owner should see:** a night sky. A dark square island with thin bright cyan edges. Your avatar standing on the left edge of the island. A golden ball in a small cage near you, with a golden beam going straight across a 5 by 5 grid of dark tiles and stopping at the far edge. A dull bluish crystal two tiles to one side of the beam. One dark ball (a geode). No buttons of ours, no text. If you walk off the edge you fall and come back on the island after a few seconds. That is expected.
 
-**What I look for:** in that session's server log, the line `[Glowyard] BOOT-OK side=server stage=0` once, with `parts=45`. In its client log, `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts=45`. No error-level entry that names `Server.` or `Client.` scripts. I also record the session's platform, lowest frame rate and memory.
+**What I look for:** `tools/cloud/session.sh logs N` reads it for me. In that session's server log, the line `[Glowyard] BOOT-OK side=server stage=0` once, with `parts=45`. In its client log, `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts=45 pivot=0,0,0`. No error-level entry. The script exits 0 only when all three hold. I also record the session's platform, lowest frame rate and memory. The script needs the `universe:read` permission on the key and `restart` needs `universe:write`; neither is on the key today, so each is one owner request (D54 item 17).
 **If the logs cannot be read** (those endpoints are beta): the screenshot and the sentence still answer "the yard is visible", and the "no errors" item waits for a Route B playtest.
 
 Route B gives the same proof without a phone once O6 is done: open `build/game.rbxl`, start a playtest, the console must hold both `BOOT-OK` lines and no error, and a screenshot must show the yard.
@@ -377,6 +380,8 @@ Route B gives the same proof without a phone once O6 is done: open `build/game.r
 | The in-engine spec run matches the Lune run | section 3.3 passes |
 
 SMOKE-3 (a DataStore round trip) is not part of this gate. It moves to chunk 6, where the recorder needs it.
+
+**Where the gate stands on 2026-12-15** (from [[Verified in Engine]]): SMOKE-1 and SMOKE-2 passed on version 5. The yard is visible: the owner said so for version 5, with no screenshot yet. Not met: no real boot's log has been read, so neither `BOOT-OK` line from a live server or client and "no errors" are confirmed; the spec run has not run.
 
 ## 4. Stage 1 - Yard Toy: what all six chunks share
 
@@ -666,7 +671,7 @@ Each Route A task for a chunk runs a short script of `open`, `act`, `tick` calls
 
 | Builds | |
 |---|---|
-| `Balance`, `Pacing.spec` (D28) | Targets: the casual bot reaches 7x7 at about minute 3 to 4 and places its first prism at about minute 5 to 6; in the first 10 minutes no stretch of about 3 minutes passes without a new thing. A new thing is: an expansion, the first placement of a new kind of piece, the first star caught, a goal reward that unlocks something. A new crystal tier does not count (D54 item 24). I read "about" as: 7x7 between 150 and 270 s, prism by 390 s, longest stretch 200 s |
+| `Balance`, `Pacing.spec` (D28) | Targets: the casual bot reaches 7x7 at about minute 3 to 4 and places its first prism at about minute 5 to 6; in the first 10 minutes no stretch of about 3 minutes passes without a new thing. A new thing is: an expansion, the first placement of a new kind of piece, the first star caught, a goal reward that unlocks something. A new crystal tier does not count (D54 item 24). I read "about" as: 7x7 between 150 and 270 s, prism by 390 s, longest stretch 200 s. **Open for the lead:** the pacing spec as built asserts a looser reading: the longest quiet stretch at most 210 s on the middle of seeds 1 to 5 and at most 270 s on the worst, for casual and engaged, nothing for expert (`QUIET_MIDDLE`, `QUIET_WORST`). Casual seed 1 is 215 s. Until the lead rules which reading counts, "the pacing spec meets the D28 targets" below means the spec's reading |
 | `Balance`, `Costs`, `Game` | The free prism: `Balance.unlockGift = { [7] = { p = 1 } }`, and `Game.expand` puts those bag pieces in the bag when the yard reaches that size. `Balance.prism.free = 1`, and `Costs.piece("prism", owned)` discounts it the way mirrors are discounted, so the next prism costs the base price |
 | `Onboarding` (pure, new) | `Onboarding.tray(session: Game.Session, lifetimeGlow: number): { mirror: boolean, crystal: boolean, prism: boolean, lens: boolean, expand: boolean }`. Mirror: always. Crystal: lifetime Glow at or above `Balance.firstMinute.crystalAtGlow` (10), or two crystals owned. Expand: a star was caught, or lifetime Glow reached the first expansion's price, or the yard has grown. Prism, lens: `Costs.unlocked`. Every rule only ever turns on |
 | `YardService` | `act` calls `ToyWorld.rebuildBase` when the size changed |
@@ -682,6 +687,8 @@ Each Route A task for a chunk runs a short script of `open`, `act`, `tick` calls
 
 **Acceptance:** buttons appear in the order Mirror, Crystal, Expand, Prism and never disappear; after each expansion every old piece is where it was and every new tile can be tapped; the pacing spec meets the D28 targets.
 **Leaves out:** tuning of the lens and of sizes above 7 (both are reachable through the same code and are part of no check), "upgrade all" (D31), goal chip.
+
+**Open for the lead (after the D28 refit):** the refit makes the 8x8 yard (casual bot about minute 6 to 7) and the first lens (about minute 11) two of the three new things that keep the three-minute rule, but this chunk checks nothing above 7x7, 8x8 tiles are about 40 x 37 px on a small phone (section 4.5), zoom and pan are Stage 2, and the goal chip (chunk 5) stops at `prism`. One of two choices is needed before this chunk is built. (a) Keep the refit: 8x8 and the lens join this chunk's checks (a tap and corner check at 8x8 on a small phone, tiles at least 40 px or a zoom), a goal row `grow8 | Grow to 8x8: unlocks Lenses | yardSize >= 8` goes before `rate`, and the Roadmap's Stage 1 list says "7x7 and 8x8, first prism, first lens". (b) Revert the 8x8 rule in `tools/lab/Derive.luau` (`[8] = 4 * c[6]`, `lens = 3 * c[6]`), refit, and accept that the three-minute rule is missed for the casual player.
 
 ### Chunk 5. First-minute script, star, goal chip
 
@@ -752,7 +759,7 @@ Cue rules, first match wins: (1) no crystal has ever been lit: the ghost mirror,
 | `YardService` | `open`, `ready`, `act`, the star events and `close` each add one entry to `slot.rec`. Refused actions are recorded too. The `ACT` lines go |
 | `Recorder` (server) | `init()`, `start()`, `key(slot): string`, `saveAsync(slot): boolean`. Saves on `onClosing`, every 60 s when the record changed, and in `game:BindToClose`. Every DataStore call is in a `pcall`; a failure prints `[Glowyard] REC-SKIP reason=<text>` and the game carries on |
 | `tools/lab/replay.luau` | Lune: replays every file in `tools/lab/recordings/` and prints one row per session |
-| `tools/cloud/smoke3.task.luau`, `recordings.task.luau` | the DataStore round trip, and the task that brings records back |
+| `tools/cloud/tasks/smoke3.luau` (written), `tools/cloud/tasks/recordings.luau` (not yet) | the DataStore round trip, and the task that brings records back |
 
 ```lua
 -- Shared/Logic/Recording (pure)
@@ -775,7 +782,7 @@ Recording.replay(stream: Stream): { session: Game.Session, milestones: Milestone
 
 **Where the stream is stored (D33).** While the player is in the game: in the server's memory, in `slot.rec`. Then in a DataStore of the DEV game named `GlowyardToyRec_v1`, one key per session: `<openedAt>_<first 8 characters of game.JobId>_<plot index>`. The record holds no user id and no name, so it holds no personal data. A session is told apart by its start time, which the owner notes for each tester.
 
-**How it gets back to me.** A Route A task (`recordings.task.luau`) lists the keys with `ListKeysAsync`, reads each with `GetAsync` and returns them. The driver writes one JSON file per session into `tools/lab/recordings/`, which is committed. `lune run tools/lab/replay.luau` then prints each session's milestones. That a task reads the same DataStore the live servers write is what the Open Cloud description says ("engine APIs that read and/or modify data stored in the cloud, such as those for DataStores"); it is **unconfirmed** until SMOKE-3 and one real record have come back.
+**How it gets back to me.** A Route A task (`tasks/recordings.luau`) lists the keys with `ListKeysAsync`, reads each with `GetAsync` and returns them. The driver writes one JSON file per session into `tools/lab/recordings/`, which is committed. `lune run tools/lab/replay.luau` then prints each session's milestones. That a task reads the same DataStore the live servers write is what the Open Cloud description says ("engine APIs that read and/or modify data stored in the cloud, such as those for DataStores"); it is **unconfirmed** until SMOKE-3 and one real record have come back.
 **Fallbacks.** At close the server also prints `[Glowyard] REC key=<key> entries=<n> saved=<bool> firstMirror=<s> firstBuy=<s> firstFlip=<s> lastAct=<s>`, which carries the gate numbers through the log route. Behind that is the owner's stopwatch.
 
 | Route | Check | Pass |
@@ -851,7 +858,7 @@ The lead or the owner can overrule any of these; each is cheap to change before 
 3. Night with a strong flat ambient light for Stage 0, instead of Roblox's default daylight.
 4. The spawn pad on the west porch at tile (0, 1), invisible, sunk into the slab, facing east. This keeps the avatar inside the Yard View frame.
 5. A client boot line in Stage 0, although Stage 0 has "no UI".
-6. Tasks return facts and the comparison runs under Lune on the build machine.
+6. Tasks return facts and judge them; the same judgement runs again under Lune on the build machine.
 7. The spec place is saved as an unpublished version of the DEV place when possible.
 8. Plots in a row 120 studs apart, lowest free index, Plot1 built at boot, each client drawing only its own pieces.
 9. The Toy never leaves Yard View, so controls are switched off in the project file, and the screen is pinned to landscape.
@@ -866,10 +873,10 @@ The lead or the owner can overrule any of these; each is cheap to change before 
 
 ## 10. What I could not verify
 
-- Anything inside Roblox. No request has been sent, and no line of this contract has run there.
+- Anything inside Roblox beyond what [[Verified in Engine]] records for place version 5 (SMOKE-1, SMOKE-2, the owner's look on a phone). The repository has changed since, and no Stage 1 line has run.
 - Every item marked **unconfirmed** above. The ones that could change the design, not just a detail: relative string requires in Roblox; where and when a character spawns in a Rojo-built place; whether a saved, unpublished version can run a task; whether live logs of a private game can be read back; whether a task and a live server share a DataStore; the delivery order of an `Act` answer and its `StateSync`; whether Scriptable movement hides the touch controls.
 - How any of it looks. The lighting values, the three marker parts, the ghost and the HUD layout are guesses until a screenshot or the owner's eyes say otherwise.
 - The tile sizes in section 4.5. They come from my own arithmetic, not from a spec that exists yet.
 - The crossing pattern beyond the two cases I ran under Lune (rate 2.475 with the starter crystal moved, 3.8 with a second crystal).
-- Whether the D28 refit can meet its targets. It has not been run.
+- Whether people match the D28 refit. It has run under Lune only (the pacing spec and `tools/lab`), and the three-minute rule holds there only in the reading marked open in chunk 4.
 - Stage 1 code. Only the Stage 0 code was type-checked. Every Stage 1 signature here is a design, not a file.

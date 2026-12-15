@@ -17,6 +17,11 @@ if [ "${1:-}" = "--fix" ]; then
 	stylua src tests tools
 fi
 
+# Private files for the type-check output: other agents may run this script at the same time.
+ANALYZE_LOG="$(mktemp "${TMPDIR:-/tmp}/roblox-game-analyze.XXXXXX")"
+ANALYZE_CLOUD_LOG="$(mktemp "${TMPDIR:-/tmp}/roblox-game-analyze-cloud.XXXXXX")"
+trap 'rm -f "$ANALYZE_LOG" "$ANALYZE_CLOUD_LOG"' EXIT
+
 echo "== format"
 stylua --check src tests tools
 
@@ -25,8 +30,8 @@ rojo sourcemap default.project.json -o sourcemap.json >/dev/null
 
 echo "== typecheck (strict, Roblox API definitions)"
 luau-lsp analyze --definitions="@roblox=$DEFS" --sourcemap=sourcemap.json --base-luaurc=.luaurc src 2>&1 \
-	| grep -v -E '^\[(INFO|WARN)\]' | tee /tmp/roblox-game-analyze.log || true
-if [ -s /tmp/roblox-game-analyze.log ]; then
+	| grep -v -E '^\[(INFO|WARN)\]' | tee "$ANALYZE_LOG" || true
+if [ -s "$ANALYZE_LOG" ]; then
 	echo "typecheck FAILED"
 	exit 1
 fi
@@ -49,8 +54,8 @@ for script in tools/cloud/*.sh; do
 	bash -n "$script"
 done
 luau-lsp analyze --definitions="@roblox=$DEFS" --base-luaurc=.luaurc tools/cloud/tasks 2>&1 \
-	| grep -v -E '^\[(INFO|WARN)\]' | tee /tmp/roblox-game-analyze-cloud.log || true
-if [ -s /tmp/roblox-game-analyze-cloud.log ]; then
+	| grep -v -E '^\[(INFO|WARN)\]' | tee "$ANALYZE_CLOUD_LOG" || true
+if [ -s "$ANALYZE_CLOUD_LOG" ]; then
 	echo "typecheck of tools/cloud/tasks FAILED"
 	exit 1
 fi

@@ -11,7 +11,8 @@
 #   GET /cloud/v2/universes/{universeId}                    Cloud_GetUniverse
 #   GET /cloud/v2/universes/{universeId}/places/{placeId}   Cloud_GetPlace
 #
-# NOT YET RUN AGAINST ROBLOX.
+# The two reads it makes answered 200 from Roblox on 2026-12-15 (vault note "Verified in Engine"). --diagnose
+# has only been run against tools/cloud/mock_cloud.luau.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=tools/cloud/lib.sh

@@ -24,5 +24,10 @@ else
 			parts += 1
 		end
 	end
-	print(`[Glowyard] BOOT-OK side=client stage=0 plot={plot.Name} parts={parts}`)
+	-- The server set the plot's WorldPivot to (0, 0, 0). The engine reference tags Model.WorldPivot
+	-- NotReplicated, so this line reports what the client actually sees (Yard Toy Contract 2.6). "+ 0"
+	-- turns a negative zero into "0".
+	local pivot = if plot:IsA("Model") then plot:GetPivot().Position else Vector3.zero
+	local where = string.format("%g,%g,%g", pivot.X + 0, pivot.Y + 0, pivot.Z + 0)
+	print(`[Glowyard] BOOT-OK side=client stage=0 plot={plot.Name} parts={parts} pivot={where}`)
 end

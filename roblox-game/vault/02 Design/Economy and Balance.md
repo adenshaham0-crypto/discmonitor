@@ -63,10 +63,10 @@ Casual bot, two 15-minute sessions a day, `tools/lab/days.luau casual 15 2 7`, a
 | Sunrises, before the D28 refit | 0 | 1 | 2 | 4 | 5 | 6 | 8 |
 | Rays, before | 0 | 5 | 33 | 68 | 93 | 153 | 365 |
 | Sunrises, after | 0 | 1 | 2 | 4 | 6 | 8 | 10 |
-| Rays, after | 0 | 6 | 21 | 114 | 226 | 713 | 1,190 |
+| Rays, after | 0 | 6 | 21 | 114 | 241 | 746 | 1,032 |
 
-- The refit did not cause this problem and did not fix it. In this one run it comes out worse: 1,190 Rays is a permanent x120 on income. The curve snowballs, so one earlier Sunrise compounds, and each rebuild is a little quicker now (a free prism, cheaper 7x7 and 8x8). I did not tune anything after the first Sunrise (D29).
-- The engaged bot (one 30-minute session a day) has 383 Rays on day 6. Before the refit it had 209.
+- The refit did not cause this problem and did not fix it. In this one run it comes out worse: 1,032 Rays is a permanent x104 on income. (Figures after the tunnel price was put back to 360K; with 330K it was 1,190.) The curve snowballs, so one earlier Sunrise compounds, and each rebuild is a little quicker now (a free prism, cheaper 7x7 and 8x8). I did not tune anything after the first Sunrise (D29).
+- The engaged bot (one 30-minute session a day) has 217 Rays on day 6 (383 with the 330K tunnel). Before the refit it had 209.
 - A casual player in four 5-minute sessions a day gets a first Sunrise at the start of day 2, after 20 minutes of play, worth 20 Rays instead of the designed 5. The overnight Lantern (about 310B) overshoots the 20B threshold fifteen times, and the square-root formula pays for the overshoot.
 - Run 1 takes three sessions and run 2 takes two. After that, runs collapse to one per session or faster. There is no hour 5 and no hour 20.
 
@@ -108,7 +108,7 @@ Simulated values are seed 1, as casual / engaged / expert. Where five seeds diff
 | Second expansion (7x7), with the free prism | casual: about minute 3-4 | 3:18 / 3:10 / 2:39 (five seeds: 3:57 / 3:04 / 2:32) |
 | First prism placed | casual: by about minute 5-6 | 3:26 / 3:14 / 2:40 |
 | Third expansion (8x8) | about three minutes after 7x7 | 6:25 / 5:36 / 4:29 (five seeds: 7:02 / 5:20 / 4:07) |
-| First lens placed | about three minutes after 8x8 | 11:19 / 8:29 / 5:30 |
+| First lens placed | about three minutes after 8x8 | 11:19 / 8:29 / 5:30 (casual: about 5 minutes after 8x8 on seed 1, 4:16 on five seeds; missed) |
 | Longest stretch with nothing new, first 10 min | about 3 min | 3:35 / 2:53 / 4:30 (middle of five seeds: 3:19 / 2:48 / 4:39) |
 | Wait between purchases, first 10 min | under 15 s on average | 6-10 s / 5-8 s |
 | First Aurora, playing alone | 5-15 min | 9:33 / 8:29 / 6:30 |
@@ -146,7 +146,7 @@ The original targets "3 / 80 / 4,000 Glow per second at minute 1 / 5 / 15" came 
 | Mirror | 3 free, then 25 | x1.6 | start |
 | Prism | 1 free with the 7x7 yard, then 600K | x8 | 7x7 yard |
 | Lens | 75K | x10 | 8x8 yard |
-| Tunnel pair | 330K | x20 | first Sunrise, 6x6 yard |
+| Tunnel pair | 360K | x20 | first Sunrise, 6x6 yard |
 
 ### Yard sizes
 

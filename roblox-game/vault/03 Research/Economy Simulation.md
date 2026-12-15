@@ -133,7 +133,7 @@ Engaged, one 30-minute session a day: ends day 1 at 944K/s on a 9x9 yard, comes 
 - The bot's rule for later Sunrises is crude, so the numbers after day 2 only show that the loop keeps turning.
 
 ## Regression guard
-`tests/specs/Pacing.spec.luau` plays the casual bot for 30 minutes and the engaged bot for 45 on every run of `tools/verify.sh`. It fails if the opening drags, a long dead wait opens up, the Aurora becomes permanent, stars dominate income, or a Sunrise is offered within half an hour.
+`tests/specs/Pacing.spec.luau` plays the casual bot for 30 minutes and the engaged bot for 45 on every run of `tools/verify.sh`. It fails if the opening drags, a long dead wait opens up, the Aurora becomes permanent, stars dominate income, or a Sunrise is offered within half an hour. Since D28 it also checks the first-ten-minutes targets, that derived prices match `tools/lab/Derive.luau`, and that the five upgrade prices frozen by D29 are unchanged (see "What the pacing spec asserts now" below).
 
 ## Reproduce
 ```
@@ -141,7 +141,7 @@ lune run tools/lab/pacing.luau casual engaged expert --minutes=120 --sunrises=0
 lune run tools/lab/cadence.luau engaged 90
 lune run tools/lab/days.luau casual 15 2 3
 lune run tools/lab/log.luau engaged 10        # every purchase, to read by eye
-lune run tools/lab/fit.luau 7 1               # refit the cost curve (about 10 minutes)
+lune run tools/lab/fit.luau 8 8               # refit (about 4 minutes; see the D28 section)
 lune run tools/lab/tables.luau                # the tables in Economy and Balance
 ```
 
@@ -187,7 +187,7 @@ The result, pasted into Balance:
 | Yard 10x10 / 11x11 | 3B / 56B | the same |
 | First prism / second prism | 82.5K / 660K | free / 600K |
 | First lens | 1.5M | 75K |
-| Tunnel pair | 360K | 330K |
+| Tunnel pair | 360K | 360K (the refit moved it to 330K; put back after review, see below) |
 
 Tiers 4 and 5 still arrive later than their targets (6.2 against 5.5 and 9.3 against 8.2), and tiers 7 to 10 a little earlier than theirs. The fit draws one smooth curve through all the prices and cannot bend it enough to close both. I left it.
 
@@ -346,9 +346,9 @@ Why it cannot be better with what the rules have today: after the first minute t
 
 ### What the refit cost
 - The 8x8 yard now comes at about minute 7 for the casual bot (was 22), 5 for the engaged one (was 16) and 4 for the expert (was 12). 9x9 was not moved by a rule; in these runs it comes about 5 minutes earlier for all three, which is within the noise described above. So the stretch with nothing new after the first lens is long: about minute 11 to 35 for the casual bot, 8 to 22 for the engaged one, 5 to 15 for the expert.
-- In the day-by-day run (`days.luau casual 15 2 7`) the casual bot ends day 7 with 10 Sunrises and 1,190 Rays; before the refit it was 8 and 365. That curve was already broken and is to be replaced by the Sunrise ladder (D30). The first Sunrise still arrives at the start of day 2.
+- In the day-by-day run (`days.luau casual 15 2 7`) the casual bot ends day 7 with 10 Sunrises and 1,032 Rays (1,190 before the tunnel price was put back); before the refit it was 8 and 365. That curve was already broken and is to be replaced by the Sunrise ladder (D30). The first Sunrise still arrives at the start of day 2.
 - The second and third lens are far cheaper than before (750K and 7.5M, were 15M and 150M), because the ladder starts from a cheaper first lens.
-- Tunnel pairs cost 330K instead of 360K, because their rule follows an upgrade price that the fit lowered. Tunnels belong to the time after the first Sunrise, which I did not tune.
+- The refit moved tunnel pairs to 330K, because their rule followed an upgrade price that the fit lowered. Tunnels belong to the time after the first Sunrise, which D29 leaves untuned, so after review the rule in `tools/lab/Derive.luau` became a fixed 360K, the price before the refit. The first ten minutes do not change (checked with `curve.luau`).
 
 ### What the pacing spec asserts now
 `tests/specs/Pacing.spec.luau`, on every run of `tools/verify.sh`:

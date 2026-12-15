@@ -72,7 +72,7 @@ Balance.mirror = { free = 3, baseCost = 25, growth = 1.6 }
 -- counting after them, the same way it does for the free mirrors.
 Balance.prism = { free = 1, baseCost = 600000, growth = 8 }
 Balance.lens = { baseCost = 75000, growth = 10 }
-Balance.tunnel = { baseCost = 330000, growth = 20, unlockSunrises = 1 }
+Balance.tunnel = { baseCost = 360000, growth = 20, unlockSunrises = 1 }
 
 -- How many of each piece a yard of a given size may hold.
 export type Caps = { mirror: number, crystal: number, prism: number, lens: number, tunnel: number }

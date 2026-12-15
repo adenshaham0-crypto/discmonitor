@@ -7,8 +7,8 @@ updated: 2026-12-15
 
 How a piece of Glowyard gets run inside real Roblox. Since 2026-12-15 a piece of work is "done" only when it has run there (D23 in [[Decisions]]). The checks that run on the build machine are the fast guard before each run and are described in [[Testing Without Studio]].
 
-> [!warning] Nothing on this page has been tried yet
-> I wrote this from Roblox's documentation (the local copy, commit of 2026-12-12) on 2026-12-15. No request has been sent to Roblox. The one thing known to work is the build itself: `rojo build` produces `build/game.rbxl` on the build machine (Rojo 7.7.0, 114,547 bytes). Where a line says "inference", the documentation does not state it and I am reasoning from what it does state. What has actually run is recorded in [[Verified in Engine]], and today that list is empty.
+> [!warning] Written before the first run; what has run since is in Verified in Engine
+> I wrote this from Roblox's documentation (the local copy, commit of 2026-12-12) on 2026-12-15, before any request had been sent to Roblox. Later that day Route A was used (place version 5 published, SMOKE-1 and SMOKE-2 passed) and the owner opened version 5 on an iPhone 16 (Route C1). Route B has not been tried. Reading a live session's logs (`tools/cloud/session.sh`) and the in-engine spec run have not run either. [[Verified in Engine]] is the record; where it and this page disagree, it is right. Where a line says "inference", the documentation does not state it and I am reasoning from what it does state.
 
 The owner's part of Routes A, C1 and B is written out step by step in [[Owner Track]] and is not repeated here. This page says what each route needs, what I do, and what the result can and cannot prove.
 

@@ -52,7 +52,7 @@ The test is five people on phones, sound off, no help, while the owner watches s
 ## Minutes 2 to 10
 This is where the old plan had a hole (D28).
 
-- **Today:** the casual bot expands to 6x6 at 1:19, then gets nothing new until 7x7 at 7:26, and places its first prism at 19:12 (checked 2026-12-15 with `tools/lab/log.luau`). Between 1:19 and 7:26 the player only adds crystals, mirrors and tiers to the same yard. That stretch contains the 5-minute mark, and the prism arrives after a median Roblox session (about 9.8 minutes) has ended.
+- **Before the refit (D28):** the casual bot expanded to 6x6 at 1:19, then got nothing new until 7x7 at 7:26, and placed its first prism at 19:12 (checked 2026-12-15 with `tools/lab/log.luau`). **After the refit (2026-12-15, seed 1):** 6x6 at 0:57, 7x7 with the free prism at 3:18, prism placed at 3:26, 8x8 at 6:25 ([[Economy and Balance]]). The rest of this point describes the state before the refit. Between 1:19 and 7:26 the player only adds crystals, mirrors and tiers to the same yard. That stretch contains the 5-minute mark, and the prism arrives after a median Roblox session (about 9.8 minutes) has ended.
 - **Target:** the casual persona reaches 7x7 by about minute 3-4 and places a first prism by about minute 5-6.
 - **The first prism is free.** It is a goal reward: "Grow to 7x7: unlocks Prisms". The prism is the first piece that changes how a player thinks about the route.
 - **The guard:** the pacing spec asserts that in the first 10 minutes no stretch longer than about 3 minutes passes without a new thing. A new thing is one of four: a yard expansion; the first placement of a new kind of piece; the first star caught; or a goal reward that unlocks something. A new crystal tier does not count (D54 item 24).

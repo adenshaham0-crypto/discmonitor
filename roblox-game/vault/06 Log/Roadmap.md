@@ -9,7 +9,7 @@ The plan changed on 2026-12-15. Milestones M2 to M4 are replaced by four stages,
 
 From now on a box is ticked only when the thing has run inside real Roblox (D23). What has actually run is listed in [[Verified in Engine]]. Per-module status is in [[Systems Map]].
 
-**Where things stand today:** the pure modules and the Stage 0 starter yard have run in real Roblox, and the owner has seen the yard on a phone. Two Stage 0 gate items are still open (see Stage 0 below and [[Verified in Engine]]). Nothing of the game beyond that has run there. `tools/verify.sh` passes here with 521 specs and builds the place file.
+**Where things stand today:** the pure modules and the Stage 0 starter yard have run in real Roblox, and the owner has seen the yard on a phone. Two Stage 0 gate items are still open (see Stage 0 below and [[Verified in Engine]]). Nothing of the game beyond that has run there. `tools/verify.sh` passes here with 537 specs and builds the place file. The files have changed since version 5, so the current build has not run.
 
 ## History
 
@@ -92,7 +92,7 @@ Built in chunks, each one run in the engine before the next starts (D46):
 - [ ] 3. Glow ticking, buy a crystal, upgrade
 - [ ] 4. Expand, prism, progressive tray
 - [ ] 5. First-minute script, star, goals chip. The acceptance test is the first-minute beat table, a list of seconds and the event due at each (D54 item 31). The stall-hint delays are new Balance keys added in this chunk (D54 item 26).
-- [ ] 6. Recorder and phone pass
+- [ ] 6. Recorder and phone pass (includes SMOKE-3, the DataStore round trip the recorder needs; [[Yard Toy Contract]] 3.5)
 
 The Toy stays greybox on purpose. Camera, input and UI follow D50. Glim, the mascot, says nothing in the Toy: hints are highlights and ghost pieces, not text (D54 item 23).
 
@@ -206,6 +206,5 @@ Decided in outline by D54, with a detail that is fixed later. Each line says whe
 - Whether Glim returns: in Stage 2, with the art pass (item 23).
 - How the overrides in `live` are applied on the client: when D32 is built (item 30).
 
-Two smaller points that D54 does not cover are still marked open in their own notes:
+One smaller point that D54 does not cover is still marked open in its own note (tap-to-tile, the other one, is settled by the [[Yard Toy Contract]]: a pure module `YardView`):
 - Whether beam strength is drawn as brightness, width or both. It gets settled in the engine while Toy chunk 1 is built ([[World and Visual Language]]).
-- Whether tap-to-tile gets a pure module of its own ([[Systems Map]]). The [[Yard Toy Contract]] is where that is settled.

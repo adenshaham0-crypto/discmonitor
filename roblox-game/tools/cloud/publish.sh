@@ -8,13 +8,18 @@
 #   --saved             save a new version without publishing it (the live game does not change)
 #   --place-file FILE   upload FILE as it is, instead of building build/game.rbxl
 #   --place-id ID       upload to this place instead of ROBLOX_PLACE_ID
+#   --as-game           the --place-file is a copy of the game build (specs.sh uses this to put the game back),
+#                       so a publish of it is recorded as the live game build
 #   --no-verify         skip tools/verify.sh (specs.sh uses this after it has verified once)
 #   --legacy            use the older publish endpoint (see below) if the Assets one is refused
 #   --wait SECONDS      how long to wait for Roblox to finish the upload (default 300)
 #
 # Output: progress goes to stderr. The only thing on stdout is the version number, so
-#   N=$(tools/cloud/publish.sh)   works. Exit codes are in tools/cloud/lib.sh.
-# It also writes build/cloud/last-upload.json, and build/cloud/live.json when the game build was published.
+#   N=$(tools/cloud/publish.sh)   works. Exit codes are in tools/cloud/lib.sh; 5 means Roblox refused the
+#   upload or did not accept it, so nothing new is on the place.
+# It also writes build/cloud/last-upload.json, and tools/cloud/live.json (committed) when the game build was
+# published. The file is copied once, right after the verify, and only that copy is hashed and uploaded, so a
+# build by another session in the meantime cannot change what is sent.
 #
 # Requests (openapi.json operationId, scope, documented limit, stability):
 #   PATCH /assets/v1/assets/{placeId}           Assets_UpdateAsset    universe:publish, or universe-places:write
@@ -24,7 +29,9 @@
 #                                               Places_CreatePlaceVersionApiKey   universe-places:write   30/min   BETA
 # The form fields are the ones in cloud/guides/usage-place-publishing.md ("Publish a place").
 #
-# NOT YET RUN AGAINST ROBLOX.
+# Used against Roblox on 2026-12-15: place version 5 was published with it (vault note "Verified in Engine").
+# The snapshot, --as-game, exit code 5 and the committed live record came afterwards and have only been run
+# against tools/cloud/mock_cloud.luau.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=tools/cloud/lib.sh
@@ -35,6 +42,7 @@ PLACE_ID_OVERRIDE=""
 PUBLISHED=true
 VERIFY=1
 LEGACY=0
+AS_GAME=0
 WAIT_SECONDS=300
 
 while [ "$#" -gt 0 ]; do
@@ -43,6 +51,7 @@ while [ "$#" -gt 0 ]; do
 		--saved) PUBLISHED=false ;;
 		--no-verify) VERIFY=0 ;;
 		--legacy) LEGACY=1 ;;
+		--as-game) AS_GAME=1 ;;
 		--place-file)
 			PLACE_FILE="${2:-}"
 			shift
@@ -67,6 +76,8 @@ case "$WAIT_SECONDS" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "--wait needs a n
 
 cloud_init
 cloud_load_config
+# A record from an earlier run must never be mistaken for this one.
+rm -f "$CLOUD_OUT/last-operation.json"
 if [ -n "$PLACE_ID_OVERRIDE" ]; then
 	ROBLOX_PLACE_ID="$PLACE_ID_OVERRIDE"
 fi
@@ -93,11 +104,16 @@ esac
 if [ "$CLOUD_DRY_RUN" = 0 ] && [ ! -s "$PLACE_FILE" ]; then
 	die "$CLOUD_EXIT_USAGE" "$PLACE_FILE does not exist or is empty"
 fi
+# Other sessions rebuild build/game.rbxl whenever they run tools/verify.sh. Take a private copy now and use
+# only the copy from here on: what is hashed is exactly what is sent.
+UPLOAD_FILE="$PLACE_FILE"
 SHA="unknown"
 BYTES=0
 if [ -f "$PLACE_FILE" ]; then
-	SHA="$(cloud_sha256 "$PLACE_FILE")"
-	BYTES="$(wc -c <"$PLACE_FILE" | tr -d ' ')"
+	UPLOAD_FILE="$CLOUD_TMP/upload.rbxl"
+	cp "$PLACE_FILE" "$UPLOAD_FILE"
+	SHA="$(cloud_sha256 "$UPLOAD_FILE")"
+	BYTES="$(wc -c <"$UPLOAD_FILE" | tr -d ' ')"
 fi
 if [ "$PUBLISHED" = true ]; then
 	log "== publish $PLACE_FILE ($BYTES bytes, sha256 $SHA) to place $ROBLOX_PLACE_ID"
@@ -114,9 +130,11 @@ if [ "$LEGACY" = 1 ]; then
 	VERSION_TYPE="Published"
 	[ "$PUBLISHED" = true ] || VERSION_TYPE="Saved"
 	CLOUD_SCOPE_HINT="universe-places:write"
+	CLOUD_REFUSED_EXIT="$CLOUD_EXIT_NOT_UPLOADED"
 	cloud_request 300 POST "$CLOUD_API/universes/v1/$ROBLOX_UNIVERSE_ID/places/$ROBLOX_PLACE_ID/versions?versionType=$VERSION_TYPE" \
 		--header "Content-Type: application/octet-stream" \
-		--data-binary "@$PLACE_FILE"
+		--data-binary "@$UPLOAD_FILE"
+	CLOUD_REFUSED_EXIT=""
 	if [ "$CLOUD_DRY_RUN" = 1 ]; then
 		log "[dry-run] the answer would be {\"versionNumber\": N}"
 		exit 0
@@ -130,9 +148,11 @@ else
 		'{assetId: $id, assetType: "Place", published: $published}')"
 	CLOUD_SCOPE_HINT="universe:publish"
 	[ "$PUBLISHED" = true ] || CLOUD_SCOPE_HINT="universe-places:write"
+	CLOUD_REFUSED_EXIT="$CLOUD_EXIT_NOT_UPLOADED"
 	cloud_request 300 PATCH "$CLOUD_API/assets/v1/assets/$ROBLOX_PLACE_ID" \
 		--form-string "request=$REQUEST_FIELD" \
-		--form "fileContent=@\"$PLACE_FILE\";type=application/octet-stream"
+		--form "fileContent=@\"$UPLOAD_FILE\";type=application/octet-stream"
+	CLOUD_REFUSED_EXIT=""
 
 	if [ "$CLOUD_DRY_RUN" = 1 ]; then
 		log "[dry-run] the answer would be {\"path\": \"operations/{operationId}\"}, then, every 2 s for up to $WAIT_SECONDS s:"
@@ -157,7 +177,10 @@ else
 	cp "$CLOUD_BODY" "$CLOUD_OUT/last-operation.json"
 	if [ "$(jq -r 'has("error")' "$CLOUD_BODY")" = "true" ]; then
 		log "$(jq -c '.error' "$CLOUD_BODY")"
-		die "$CLOUD_EXIT_FAILED" "Roblox rejected the place file: $(jq -r '.error | "\(.code // "no code"): \(.message // "no message")"' "$CLOUD_BODY")"
+		if grep -q -i -E 'TeamCreate|Server is busy' "$CLOUD_BODY"; then
+			log "Close Roblox Studio on this place (a Team Create session is open on it) and run again."
+		fi
+		die "$CLOUD_EXIT_NOT_UPLOADED" "Roblox did not accept the upload, so no new version exists: $(jq -r '.error | "\(.code // "no code"): \(.message // "no message")"' "$CLOUD_BODY")"
 	fi
 	VERSION="$(jq -r '.response.revisionId // empty' "$CLOUD_BODY")"
 	IS_PUBLISHED="$(jq -r '.response.isPublished // false' "$CLOUD_BODY")"
@@ -168,19 +191,25 @@ case "$VERSION" in
 esac
 
 # 4. Record and report --------------------------------------------------------------------------------------
+RECORD_FILE="$PLACE_FILE"
+[ "$AS_GAME" = 0 ] || RECORD_FILE="$GAME_FILE"
+HEAD_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
 jq -n --arg place "$ROBLOX_PLACE_ID" --arg universe "${ROBLOX_UNIVERSE_ID:-}" --arg version "$VERSION" \
-	--arg file "$PLACE_FILE" --arg sha "$SHA" --arg bytes "$BYTES" --arg operation "$OPERATION" \
+	--arg file "$RECORD_FILE" --arg sha "$SHA" --arg bytes "$BYTES" --arg operation "$OPERATION" \
 	--argjson asked "$PUBLISHED" --arg published "$IS_PUBLISHED" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+	--arg head "$HEAD_COMMIT" \
 	'{placeId: $place, universeId: $universe, version: ($version | tonumber), askedToPublish: $asked,
 	  isPublished: ($published == "true"), file: $file, sha256: $sha, bytes: ($bytes | tonumber),
-	  operation: $operation, at: $at}' >"$CLOUD_OUT/last-upload.json"
+	  operation: $operation, at: $at, headCommit: $head,
+	  note: "headCommit is the commit checked out when this was uploaded; the files may have held uncommitted changes. sha256 identifies the bytes."}' \
+	>"$CLOUD_OUT/last-upload.json"
 
 if [ "$PUBLISHED" = true ] && [ "$IS_PUBLISHED" != "true" ]; then
 	die "$CLOUD_EXIT_FAILED" "version $VERSION was saved but Roblox reports it is NOT published (isPublished is $IS_PUBLISHED). The live game did not change."
 fi
-if [ "$PUBLISHED" = true ] && [ "$PLACE_FILE" = "$GAME_FILE" ]; then
-	cp "$CLOUD_OUT/last-upload.json" "$CLOUD_OUT/live.json"
-	log "== version $VERSION is published. Recorded in $CLOUD_OUT/live.json; task.sh uses it by default."
+if [ "$PUBLISHED" = true ] && { [ "$PLACE_FILE" = "$GAME_FILE" ] || [ "$AS_GAME" = 1 ]; }; then
+	cp "$CLOUD_OUT/last-upload.json" "$CLOUD_LIVE_RECORD"
+	log "== version $VERSION is published. Recorded in $CLOUD_LIVE_RECORD (commit it); task.sh uses it by default."
 elif [ "$PUBLISHED" = true ]; then
 	log "== version $VERSION is published, and it is NOT the game build ($PLACE_FILE)."
 else

@@ -9,7 +9,7 @@ The checklist for the public launch at the end of Stage 2 - Thin public build. I
 
 This note used to say that only the account owner could do any of this. That is out of date. With the owner's API key I can publish the place, set the server size, create the passes and products and write their ids into the code ([[Real Engine Testing]]). The decisions behind this page are D23 to D54 in [[Decisions]]. Platform rules behind the account items are in [[Monetization and Policy (Dec 2026)]].
 
-**Where this stands today (2026-12-15):** nothing on this page has been done. Nothing has run in Roblox yet.
+**Where this stands today (2026-12-15):** nothing on this page has been done. The private DEV experience has run the Stage 0 build (place version 5, see [[Verified in Engine]]), but nothing public exists.
 
 ## Who does what
 Every box starts with who does it.

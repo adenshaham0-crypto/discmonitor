@@ -2,7 +2,7 @@
 # Runs one Luau script inside a version of the place on Roblox's servers (a Luau Execution task), waits
 # for it, and prints what it returned and what it logged.
 #
-#   tools/cloud/task.sh tools/cloud/tasks/smoke1.luau          on the version publish.sh last published
+#   tools/cloud/task.sh tools/cloud/tasks/smoke1.luau          on the version recorded in tools/cloud/live.json
 #   tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 12       on version 12
 #   tools/cloud/task.sh --dry-run tools/cloud/tasks/smoke1.luau   print the exact requests, send nothing
 #
@@ -32,7 +32,9 @@
 #                                              Cloud_ListLuauExecutionSessionTaskLogs   :read or :write   45/min
 # The body is LuauExecutionSessionTask: { "script": <text, up to 4 MB>, "timeout": "<seconds>s" }.
 #
-# NOT YET RUN AGAINST ROBLOX.
+# Used against Roblox on 2026-12-15: SMOKE-1 and SMOKE-2 passed on place version 5 (vault note "Verified in
+# Engine"). The warning about changed files now also covers a version with no record; that change has only
+# been run against tools/cloud/mock_cloud.luau.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=tools/cloud/lib.sh
@@ -95,11 +97,11 @@ NAME="$(basename "$SCRIPT")"
 NAME="${NAME%.luau}"
 
 # Which version. Always a named one: what the unversioned endpoint runs is not documented.
-LIVE="$CLOUD_OUT/live.json"
+LIVE="$CLOUD_LIVE_RECORD"
 if [ -z "$VERSION" ]; then
 	if [ -f "$LIVE" ] && [ "$(jq -r '.placeId' "$LIVE")" = "$ROBLOX_PLACE_ID" ]; then
 		VERSION="$(jq -r '.version' "$LIVE")"
-		log "== no version given: using $VERSION, the last game build published from here ($LIVE)"
+		log "== no version given: using $VERSION, the game build recorded in $LIVE"
 	elif [ "$CLOUD_DRY_RUN" = 1 ]; then
 		VERSION="{version}"
 	else
@@ -136,12 +138,17 @@ if [ "$RAW" = 0 ]; then
 
 	# The expected values come from the files as they are now. If the game build is no longer the one
 	# that was published as this version, a difference might be an edit and not Roblox.
-	if [ -f "$LIVE" ] && [ "$(jq -r '.version' "$LIVE")" = "$VERSION" ] && [ "$(jq -r '.placeId' "$LIVE")" = "$ROBLOX_PLACE_ID" ]; then
+	if [ -n "$PLACE_ID_OVERRIDE" ]; then
+		: # another place (the spec run): specs.sh uploaded it from these files a moment ago
+	elif [ -f "$LIVE" ] && [ "$(jq -r '.version' "$LIVE")" = "$VERSION" ] && [ "$(jq -r '.placeId' "$LIVE")" = "$ROBLOX_PLACE_ID" ]; then
 		rojo build default.project.json -o "$CLOUD_TMP/now.rbxl" >/dev/null 2>&1 || true
 		if [ -f "$CLOUD_TMP/now.rbxl" ] && [ "$(cloud_sha256 "$CLOUD_TMP/now.rbxl")" != "$(jq -r '.sha256' "$LIVE")" ]; then
 			log "WARNING: the source files have changed since version $VERSION was published."
 			log "WARNING: expected values are computed from the files as they are now. Publish again before trusting a difference."
 		fi
+	elif [ "$NAME" != "run_specs" ]; then
+		log "WARNING: no record that version $VERSION was published from these files ($LIVE names another version or is missing)."
+		log "WARNING: expected values come from the files as they are now; a difference may be an edit, not Roblox."
 	fi
 fi
 SCRIPT_BYTES="$(wc -c <"$SEND" | tr -d ' ')"

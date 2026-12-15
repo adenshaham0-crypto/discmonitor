@@ -334,6 +334,10 @@ local function specs(place: { [string]: Node }, quick: boolean): { [string]: any
 		caseCount += results.passed + results.failed
 	end
 
+	if not quick and specCount == 0 then
+		fail(`every spec under {folder} would be skipped in the engine, so the spec run would prove nothing`)
+	end
+
 	return {
 		folder = folder,
 		testKit = Kit.TEST_KIT,

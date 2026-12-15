@@ -143,3 +143,35 @@ Dated record of what actually happened, including what went wrong.
 - `tools/cloud/task.sh` worked unchanged on its first run. It needs `ROBLOX_UNIVERSE_ID` and `ROBLOX_PLACE_ID` (set from `dev.env`, which I did not use; I exported them). The key came from `ROBLOX_API_KEY`.
 - Not done: SMOKE-3 (DataStore), SMOKE-4 (owner's phone), any client check.
 
+## 2026-12-15 - Yard Toy contract, Stage 0 code and tools, D28 refit, D54, and a review
+
+**What was written today, by several agents at once**
+- [[Yard Toy Contract]]: the engineering contract for Stage 0 and Stage 1, with the six Toy chunks, the first-minute beat table and each gate.
+- Stage 0 code: `ToyWorld` builds the one starter yard; `Main.server` and `Main.client` boot only that (D54 item 14). This is what ran as place version 5 above.
+- Route A tools in `tools/cloud/`: publish, run a task, the spec run, an access check, and a stand-in for Roblox to test them against. Publish and task are the ones that ran for version 5.
+- The D28 refit of the first ten minutes. Casual bot, seed 1, before and after: first star 3:09 to 0:49, 7x7 7:26 to 3:18, first prism placed 25:46 to 3:26 (it is now free at 7x7), 8x8 22:48 to 6:25, first lens 25:46 to 11:19, longest stretch with nothing new 4:17 to 3:35. On the middle of five seeds the longest stretch is 3:19. Details in [[Economy and Balance]] and [[Economy Simulation]].
+- D54 in [[Decisions]]: 31 open points settled by the lead, and the notes that said "not decided yet" about them.
+
+**Review, and what I changed because of it**
+- `task.sh` now warns when it has no record that the version under test was published from the files on disk. The record is `tools/cloud/live.json`, which `publish.sh` writes and which is committed so every session sees it. For version 5 I rebuilt it from commit 71da360: the same 118,054 bytes as the upload.
+- New `tools/cloud/session.sh`: `restart` restarts the servers; `logs N` reads the `[Glowyard]` lines and errors from the live server and client logs of version N and passes only with both `BOOT-OK` lines and no error. It needs two key permissions the key does not have (`universe:read`, `universe:write`).
+- `publish.sh` uploads a private copy of the place file, so another session's build cannot change what is sent. It exits with a new code 5 when Roblox refuses or does not accept the upload, and says to close Studio when the cause is an open Team Create session. `specs.sh` then knows nothing needs putting back, and no longer prints a false alarm.
+- The spec run fails if any spec other than `Pacing` and `Signal` is skipped, or if no spec ran.
+- `dev.env` lines other than the three ids now stop the scripts (a key under another name was accepted before).
+- `tools/verify.sh` writes its type-check output to private files, so two agents running it at once cannot read each other's result.
+- The client boot line now also prints the plot pivot the client sees. The engine reference says `Model.WorldPivot` does not replicate; chunk 2 depends on it.
+- The tunnel price is back to 360K: tunnels come only after a Sunrise, which D29 leaves untuned. The pacing spec now also guards the five upgrade prices D29 froze.
+- Vault: the notes that still said nothing had run, or that no owner step was done, now point to [[Verified in Engine]]; the contract's file names match the files; stale "today" pacing figures are dated.
+
+**Left for the lead**
+- Whether the 8x8 yard and the first lens join Toy chunk 4, or the 8x8 rule is reverted (the refit leans on both).
+- Which reading of the three-minute rule counts: one seed at 200 s (the contract) or the middle of five seeds at 210 s (the spec). Casual seed 1 is 215 s.
+- The second and third lens became about 20 times cheaper in the refit (750K and 7.5M). That is post-Sunrise territory for most players and D29 freezes it; I did not change it, because undoing it means changing how lens prices are worked out.
+
+**State of the tree at the end of this entry**
+- `tools/verify.sh` passes: formatting, strict type-check, 537 specs, both place files build, the cloud tools' stand-in selftest.
+- Nothing built from today's later changes has run in Roblox. The current build is not what version 5 holds.
+
+**Next**
+- Publish the current tree, run SMOKE-1 and SMOKE-2 on the new version, then the spec run. Ask the owner for `universe:read` and `universe:write` on the key, restart the servers, and read a real boot's logs after the owner opens the game on the phone.
+

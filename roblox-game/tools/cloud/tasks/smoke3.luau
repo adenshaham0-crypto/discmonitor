@@ -4,6 +4,8 @@
 -- Not part of the Stage 0 gate: the Yard Toy Contract moves it to chunk 6. It is ready so that it can run
 -- the day saving is looked at.
 --
+-- NOT YET RUN AGAINST ROBLOX.
+--
 -- Runs as a Luau Execution task on any published version of the game place, sent by tools/cloud/task.sh.
 -- It needs nothing from the place and nothing from the kit, so it can also be pasted into Studio.
 --

@@ -39,7 +39,10 @@ function Derive.prices(c: { number }): Prices
 		-- About three times the price of the 8x8 yard that unlocks it, so the first lens comes
 		-- two to three minutes after that yard and not in the same breath.
 		lens = 3 * c[4],
-		tunnel = 3 * c[5],
+		-- Tunnels unlock only after the first Sunrise, which D29 leaves untuned until the Sunrise
+		-- ladder (D30). So the tunnel price does not follow the refitted upgrade prices: it stays at
+		-- what it was before the D28 refit.
+		tunnel = 360000,
 	}
 end
 

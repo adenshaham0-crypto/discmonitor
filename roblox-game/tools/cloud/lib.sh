@@ -6,7 +6,8 @@
 # anything else. Endpoints, field names, scopes and limits were taken from the Open Cloud description
 # (creator-docs, reference/cloud/openapi.json, commit of 2026-12-12) and are quoted next to each call.
 #
-# NOTHING HERE HAS BEEN RUN AGAINST ROBLOX. See tools/cloud/README.md.
+# Used against Roblox on 2026-12-15 (publish of place version 5, SMOKE-1, SMOKE-2; vault note "Verified in
+# Engine"). Changed since then; the changes are checked only against tools/cloud/mock_cloud.luau.
 
 CLOUD_API="https://apis.roblox.com" # openapi.json: servers[0].url
 CLOUD_DIR="tools/cloud"
@@ -18,6 +19,8 @@ CLOUD_EXIT_FAILED=1  # Roblox ran it and the answer is "no": a failed publish, a
 CLOUD_EXIT_USAGE=2   # a missing id, a missing file, a bad argument
 CLOUD_EXIT_TIMEOUT=3 # gave up waiting
 CLOUD_EXIT_HTTP=4    # the request could not be made or was refused (network, 401, 403, 404, 5xx)
+# shellcheck disable=SC2034  # used by publish.sh and specs.sh
+CLOUD_EXIT_NOT_UPLOADED=5 # publish.sh only: Roblox refused the upload or did not accept it, so nothing new is on the place
 
 CLOUD_DRY_RUN="${CLOUD_DRY_RUN:-0}"
 CLOUD_MAX_RETRIES="${CLOUD_MAX_RETRIES:-6}" # per request, for 429 and for 5xx on requests that are safe to repeat
@@ -30,6 +33,13 @@ CLOUD_TMP=""
 CLOUD_KEY_MODE="auto"
 # 1: a refused request (4xx, or 5xx after the retries) makes cloud_request return 1 instead of ending the script.
 CLOUD_SOFT=0
+# The exit code for a request Roblox answered with a refusal (4xx other than 429). publish.sh sets it to
+# CLOUD_EXIT_NOT_UPLOADED for the upload itself, so that specs.sh knows nothing reached the place.
+CLOUD_REFUSED_EXIT=""
+# The record of the last game build published to the DEV place: {placeId, version, sha256, bytes, at, ...}.
+# It is committed (ids, a version number and a hash are not secrets) so that every session can see which
+# files are live. task.sh uses it to warn when the files have changed since that version.
+CLOUD_LIVE_RECORD="tools/cloud/live.json"
 
 log() { printf '%s\n' "$*" >&2; }
 
@@ -62,6 +72,8 @@ cloud_init() {
 			CLOUD_PROTO="=http"
 			CLOUD_MOCK=1
 			CLOUD_OUT="build/cloud/mock"
+			# shellcheck disable=SC2034  # used by publish.sh and task.sh
+			CLOUD_LIVE_RECORD="$CLOUD_OUT/live.json"
 			log "NOTE: talking to a local stand-in at $CLOUD_API, not to Roblox. Records go to $CLOUD_OUT."
 		else
 			die "$CLOUD_EXIT_USAGE" "ROBLOX_API_BASE may only be http://127.0.0.1:<port>, the local stand-in used to test these scripts"
@@ -79,7 +91,10 @@ cloud_load_config() {
 	while IFS= read -r line || [ -n "$line" ]; do
 		line="${line%%#*}"
 		case "$line" in *=*) ;; *) continue ;; esac
-		key="$(printf '%s' "${line%%=*}" | tr -d '[:space:]')"
+		key="${line%%=*}"
+		key="${key#"${key%%[![:space:]]*}"}" # leading blanks
+		key="${key#export }"                 # "export NAME=value" is read as "NAME=value"
+		key="$(printf '%s' "$key" | tr -d '[:space:]')"
 		value="$(printf '%s' "${line#*=}" | tr -d '[:space:]"'"'")"
 		case "$key" in
 			ROBLOX_UNIVERSE_ID | ROBLOX_PLACE_ID | ROBLOX_SPECS_PLACE_ID)
@@ -89,6 +104,10 @@ cloud_load_config() {
 				;;
 			ROBLOX_API_KEY)
 				[ -z "$value" ] || die "$CLOUD_EXIT_USAGE" "$file holds an API key. Remove it now: a key must never be in a file. See tools/cloud/README.md."
+				;;
+			*)
+				# Only the name is printed, never the value: an unknown line might be a key under another name.
+				die "$CLOUD_EXIT_USAGE" "$file has a line this tool does not know (${key:-an empty name}). Only ROBLOX_UNIVERSE_ID, ROBLOX_PLACE_ID and ROBLOX_SPECS_PLACE_ID belong there. A key must never be in a file."
 				;;
 		esac
 	done <"$file"
@@ -268,11 +287,12 @@ cloud_request() {
 			*)
 				[ "$CLOUD_SOFT" = 0 ] || return 1
 				log "Roblox answered: $(head -c 1000 "$CLOUD_BODY")"
+				local refused="${CLOUD_REFUSED_EXIT:-$CLOUD_EXIT_HTTP}"
 				case "$CLOUD_STATUS" in
-					401) die "$CLOUD_EXIT_HTTP" "HTTP 401 for $method $url: no usable credentials arrived at Roblox. Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
-					403) die "$CLOUD_EXIT_HTTP" "HTTP 403 for $method $url. Roblox answers 403 both for a key it does not accept (\"Invalid authentication data provided\") and for a good key without the permission for this call (needed: ${CLOUD_SCOPE_HINT:-see the README}). Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
-					404) die "$CLOUD_EXIT_HTTP" "HTTP 404 for $method $url: check the Universe ID, the Place ID and the version number." ;;
-					*) die "$CLOUD_EXIT_HTTP" "$method $url answered HTTP $CLOUD_STATUS." ;;
+					401) die "$refused" "HTTP 401 for $method $url: no usable credentials arrived at Roblox. Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
+					403) die "$refused" "HTTP 403 for $method $url. Roblox answers 403 both for a key it does not accept (\"Invalid authentication data provided\") and for a good key without the permission for this call (needed: ${CLOUD_SCOPE_HINT:-see the README}). Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
+					404) die "$refused" "HTTP 404 for $method $url: check the Universe ID, the Place ID and the version number." ;;
+					*) die "$refused" "$method $url answered HTTP $CLOUD_STATUS." ;;
 				esac
 				;;
 		esac

@@ -158,6 +158,15 @@ return function(t: TestKit.TestKit)
 			t.expect(Balance.prism.baseCost).toBe(prices.prism)
 			t.expect(Balance.lens.baseCost).toBe(prices.lens)
 			t.expect(Balance.tunnel.baseCost).toBe(prices.tunnel)
+			-- Frozen by D29 until the Sunrise ladder (D30): the fit leaves these five alone, and they
+			-- also set the 10x10 and 11x11 prices through Derive, so a hand edit must fail here.
+			t.expect({ table.unpack(Balance.crystalUpgradeCost, 11, 15) }).toEqual({
+				750000000,
+				3250000000,
+				14000000000,
+				60000000000,
+				275000000000,
+			})
 		end)
 
 		t.it("lets the first star pay for the first expansion", function()

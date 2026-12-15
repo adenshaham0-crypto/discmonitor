@@ -22,8 +22,11 @@
 #      to be run again on that number before the phone test. Never use this while someone is testing.
 # In modes 2 and 3 the game build is put back even when the run fails.
 #
+# Both place files are copied right after the verify and only the copies are uploaded, because other
+# sessions rebuild build/game.rbxl and build/specs.rbxl whenever they run tools/verify.sh.
+#
 # Output: as task.sh (log lines on stderr, the report as JSON on stdout). Exit codes are in lib.sh.
-# NOT YET RUN AGAINST ROBLOX.
+# NOT YET RUN AGAINST ROBLOX (only against tools/cloud/mock_cloud.luau).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # shellcheck source=tools/cloud/lib.sh
@@ -59,6 +62,8 @@ fi
 
 SPEC_FILE="build/specs.rbxl"
 GAME_FILE="build/game.rbxl"
+SPEC_COPY="$SPEC_FILE"
+GAME_COPY="$GAME_FILE"
 UPLOADED=0
 RESTORED=0
 
@@ -68,7 +73,7 @@ restore_game() {
 	local status=$?
 	if [ "$UPLOADED" != 0 ] && [ "$RESTORED" = 0 ] && [ "$MODE" != "second-place" ]; then
 		RESTORED=1
-		local flags=(--no-verify --place-file "$GAME_FILE")
+		local flags=(--no-verify --as-game --place-file "$GAME_COPY")
 		[ "$MODE" = "published" ] || flags+=(--saved)
 		log "== put the game build back on the DEV place"
 		local version
@@ -88,8 +93,12 @@ restore_game() {
 				log "# If the first error above was a refused request (HTTP 401, 403 or 404), nothing was uploaded and"
 				log "# nothing needs fixing. If it was a timeout, the DEV place may hold the SPEC PLACE as its newest version."
 			fi
-			[ "$MODE" != "published" ] || log "# In this mode that version is PUBLISHED: anyone opening the game now gets an empty place."
-			log "# To fix it by hand:  tools/cloud/publish.sh ${flags[*]}"
+			if [ "$MODE" = "published" ] && [ "$UPLOADED" = 1 ]; then
+				log "# In this mode that version is PUBLISHED: anyone opening the game now gets an empty place."
+			elif [ "$MODE" = "published" ]; then
+				log "# If the spec place did get published, anyone opening the game now gets an empty place."
+			fi
+			log "# To fix it by hand:  tools/cloud/publish.sh --no-verify$([ "$MODE" = "published" ] || printf ' --saved')"
 			log "############################################################################################"
 			[ "$status" -ne 0 ] || status="$CLOUD_EXIT_FAILED"
 		fi
@@ -107,6 +116,13 @@ else
 	tools/verify.sh >&2 || die "$CLOUD_EXIT_USAGE" "tools/verify.sh failed. Nothing was uploaded."
 	log "== selftest of the spec run on the build machine"
 	lune run tools/cloud/selftest.luau --full >&2 || die "$CLOUD_EXIT_USAGE" "the selftest failed. Nothing was uploaded."
+fi
+# The copies that are uploaded: what was just verified, whatever another session builds meanwhile.
+if [ -f "$SPEC_FILE" ] && [ -f "$GAME_FILE" ]; then
+	SPEC_COPY="$CLOUD_TMP/specs.rbxl"
+	GAME_COPY="$CLOUD_TMP/game.rbxl"
+	cp "$SPEC_FILE" "$SPEC_COPY"
+	cp "$GAME_FILE" "$GAME_COPY"
 fi
 
 # 2. Upload the spec place ----------------------------------------------------------------------------------
@@ -128,11 +144,13 @@ case "$MODE" in
 esac
 # "maybe" until publish.sh says how it went: a timeout can leave the spec place uploaded.
 UPLOADED=maybe
-if SPEC_VERSION="$(tools/cloud/publish.sh ${PASS[@]+"${PASS[@]}"} --no-verify --place-file "$SPEC_FILE" ${UPLOAD_FLAGS[@]+"${UPLOAD_FLAGS[@]}"})"; then
+if SPEC_VERSION="$(tools/cloud/publish.sh ${PASS[@]+"${PASS[@]}"} --no-verify --place-file "$SPEC_COPY" ${UPLOAD_FLAGS[@]+"${UPLOAD_FLAGS[@]}"})"; then
 	UPLOADED=1
 else
 	UPLOAD_STATUS=$?
-	[ "$UPLOAD_STATUS" != "$CLOUD_EXIT_USAGE" ] || UPLOADED=0
+	# 2: stopped before sending. 5: Roblox refused the upload or did not accept it. Either way nothing new is
+	# on the place, so there is nothing to put back.
+	case "$UPLOAD_STATUS" in "$CLOUD_EXIT_USAGE" | "$CLOUD_EXIT_NOT_UPLOADED") UPLOADED=0 ;; esac
 	exit "$UPLOAD_STATUS"
 fi
 [ "$CLOUD_DRY_RUN" = 0 ] || SPEC_VERSION="{version}"

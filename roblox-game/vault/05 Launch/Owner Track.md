@@ -7,7 +7,7 @@ updated: 2026-12-15
 
 Some things only the account owner can do, and under the new plan they run alongside the build instead of waiting at the end (D43 in [[Decisions]]). The game cannot be tested inside real Roblox until the first steps are done (O3 and O4 at the least), so those come first.
 
-**Where this stands today (2026-12-15):** no step has been done yet. Nothing has run in Roblox yet.
+**Where this stands today (2026-12-15):** the boxes below are not ticked, because the owner has not confirmed them here. But [[Verified in Engine]] records that on 2026-12-15 the DEV experience existed (O3), a key with the publish and Luau Execution permissions worked after two fixes (O4), and the owner opened the game on an iPhone 16 (O5). Place version 5 ran in Roblox. I tick O3, O4 and O5 when the owner confirms them.
 
 ## How to use this page
 - Each step fits in 15 minutes or less and ends with exactly what to send back to me.

@@ -42,13 +42,13 @@ This script is part of Stage 1 - Yard Toy, not a polish pass for later (D27).
 - Written out second by second, this script is the first-minute beat table. It is the acceptance test for Toy chunk 5 and later gives the onboarding funnel its step timing (D54 item 31). The table is in [[Yard Toy Contract]].
 
 ### Minutes 2 to 10
-The costs here are being refitted (D28). In the simulator today the casual player reaches 6x6 at 1:19, then gets nothing new until 7x7 at 7:26, and places a first prism at 19:12. The new targets:
+The costs here were refitted on 2026-12-15 (D28). Before the refit the casual bot reached 7x7 at 7:26 and its first prism at 19:12. After it (seed 1): 6x6 at 0:57, 7x7 at 3:18 with the free prism, prism placed at 3:26, 8x8 at 6:25. Figures and what is still missed are in [[Economy and Balance]]. The targets:
 
 - 7x7 by about minute 3-4 for the casual player;
 - a first prism placed by about minute 5-6, given free as a goal reward ("Grow to 7x7: unlocks Prisms");
 - in the first 10 minutes, no stretch longer than about 3 minutes without a new thing. A new thing is a yard expansion, the first placement of a new kind of piece, the first star caught, or a goal reward that unlocks something. A new crystal tier does not count (D54 item 24).
 
-The refit happens before the Toy is built. The new costs are not known until it has run, so I give no numbers here. See [[Economy and Balance]].
+The refit was done before the Toy is built. Whether the three-minute rule is met depends on how it is read (one seed or the middle of five), which the lead has not ruled on yet; see [[Economy and Balance]] and [[Yard Toy Contract]] chunk 4.
 
 ## 4. Loops
 **Core (10-40 s):** route → light → earn → buy → re-route. Every purchase changes which route is best.

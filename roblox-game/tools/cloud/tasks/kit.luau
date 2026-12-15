@@ -369,6 +369,11 @@ end
 
 local MAX_FAILURES_SHOWN = 5
 
+-- The only specs that may be skipped in the engine (Yard Toy Contract 3.3): Pacing needs tools/lab/Bot and
+-- Signal needs @lune/fs. Any other skip is reported, so that a new Lune-only require somewhere cannot quietly
+-- empty the spec run and still let it pass.
+Kit.ALLOWED_SKIPS = { Pacing = true, Signal = true } :: { [string]: boolean }
+
 function Kit.checkSpecs(expected: any, report: any, problems: { string })
 	if report.error ~= nil then
 		table.insert(problems, tostring(report.error))
@@ -383,9 +388,24 @@ function Kit.checkSpecs(expected: any, report: any, problems: { string })
 	Kit.diff(expected.names, names, 0, "specNames", nameDifferences)
 	addAll(problems, "the place does not hold the specs Lune has: ", nameDifferences)
 
+	local skippedNames: { string } = {}
+	for name in expected.skip do
+		table.insert(skippedNames, name)
+	end
+	table.sort(skippedNames)
+	for _, name in skippedNames do
+		if not Kit.ALLOWED_SKIPS[name] then
+			table.insert(problems, `{name}: skipped for a new reason: {tostring(expected.skip[name])}`)
+		end
+	end
+
+	local ran = 0
 	for _, spec in report.specs or {} do
 		local name: string = spec.name
 		local skipReason = expected.skip[name]
+		if spec.status ~= "skipped" then
+			ran += 1
+		end
 		if spec.status == "skipped" then
 			if skipReason == nil then
 				table.insert(problems, `{name}: skipped, but nothing says it cannot run in Roblox`)
@@ -415,6 +435,9 @@ function Kit.checkSpecs(expected: any, report: any, problems: { string })
 				`{name}: {tostring(spec.passed)} passed and {tostring(spec.failed)} failed in Roblox, {lune.passed} passed and {lune.failed} failed under Lune`
 			)
 		end
+	end
+	if ran == 0 then
+		table.insert(problems, "no spec ran in Roblox")
 	end
 end
 
