@@ -1,7 +1,7 @@
 --!strict
 -- Every tuning number of the game lives here so balance changes are data changes.
 -- Design intent and pacing targets: vault/02 Design/Economy and Balance.md and Beam Rules.md.
--- All values are first guesses until the economy bot and layout solver have confirmed them.
+-- The costs are fitted with scripted players (tools/lab); nothing here has been tuned on people.
 
 local Balance = {}
 
@@ -42,18 +42,19 @@ Balance.MAX_TIER = 16
 Balance.crystalRate =
 	{ 1, 3, 9, 28, 80, 250, 750, 2250, 6500, 20000, 60000, 180000, 550000, 1600000, 4750000, 14000000 }
 -- crystalUpgradeCost[t] is the price of taking one crystal from tier t to tier t + 1.
--- Fitted by tools/lab/fit.luau.
+-- Fitted by tools/lab/fit.luau; never edited by hand (D16). Last refit: 2026-12-15, for the
+-- first-ten-minutes targets of D28. The last five were left as they were (frozen by D29).
 Balance.crystalUpgradeCost = {
-	350,
-	1500,
-	6500,
-	27500,
-	120000,
+	250,
+	1200,
+	5500,
+	25000,
+	110000,
 	500000,
 	2250000,
-	9250000,
-	40000000,
-	170000000,
+	9750000,
+	42500000,
+	175000000,
 	750000000,
 	3250000000,
 	14000000000,
@@ -63,12 +64,15 @@ Balance.crystalUpgradeCost = {
 Balance.crystal = { baseCost = 10, growth = 1.18 }
 
 -- Other pieces ---------------------------------------------------------------------------------
+-- The base costs of prisms, lenses and tunnels, and every expandCost below, are worked out from
+-- the upgrade costs by the rules in tools/lab/Derive.luau and printed by tools/lab/fit.luau. The
+-- pacing spec fails if they stop agreeing, so change the rule and refit instead of editing them.
 Balance.mirror = { free = 3, baseCost = 25, growth = 1.6 }
 -- `free` prisms are handed over, not bought (see unlockGift), and the price ladder starts
 -- counting after them, the same way it does for the free mirrors.
-Balance.prism = { free = 1, baseCost = 82500, growth = 8 }
-Balance.lens = { baseCost = 1500000, growth = 10 }
-Balance.tunnel = { baseCost = 360000, growth = 20, unlockSunrises = 1 }
+Balance.prism = { free = 1, baseCost = 600000, growth = 8 }
+Balance.lens = { baseCost = 75000, growth = 10 }
+Balance.tunnel = { baseCost = 330000, growth = 20, unlockSunrises = 1 }
 
 -- How many of each piece a yard of a given size may hold.
 export type Caps = { mirror: number, crystal: number, prism: number, lens: number, tunnel: number }
@@ -86,9 +90,9 @@ Balance.caps = {
 -- expandCost[n] is the price of growing the yard to n x n.
 Balance.expandCost = {
 	[6] = 250,
-	[7] = 26000,
-	[8] = 2000000,
-	[9] = 37000000,
+	[7] = 3600,
+	[8] = 22000,
+	[9] = 39000000,
 	[10] = 3000000000,
 	[11] = 56000000000,
 } :: { [number]: number }

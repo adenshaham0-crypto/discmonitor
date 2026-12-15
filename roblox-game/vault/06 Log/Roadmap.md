@@ -60,12 +60,12 @@ The first thing. It only shows that the pipeline works and that a yard appears. 
 
 Needs the owner: the "Now" steps above. The first engine run uses the DEV experience (O3) and the API key (O4).
 
-- [ ] A place holding one hard-coded starter yard, drawn by the existing `YardBlueprint` and `BlueprintBuilder` from a boot script of about 50 lines. No saving, networking or UI.
+- [x] A place holding one hard-coded starter yard, drawn by the existing `YardBlueprint` and `BlueprintBuilder` from a boot script of about 50 lines. No saving, networking or UI. (Published as place version 5 on 2026-12-15, see [[Verified in Engine]].)
 - [ ] The existing Lune spec suite also run inside the real Luau VM in Roblox, where the engine route allows it.
 
-**Gate:**
-- [ ] The place loads with no errors in the Output or log.
-- [ ] The yard is visible (a screenshot or the owner's eyes).
+**Gate** (two of three met on 2026-12-15):
+- [ ] The place loads with no errors in the Output or log. (Server side: the real boot ran and the owner saw no error on screen; the log lines of that phone session have not been read back yet.)
+- [x] The yard is visible (a screenshot or the owner's eyes). The owner saw the yard and its beam on an iPhone 16 on 2026-12-15.
 - [ ] The in-engine spec run matches the Lune run.
 
 ## Stage 1 - Yard Toy

@@ -4,7 +4,7 @@
 #
 # IT TALKS TO NOTHING BUT 127.0.0.1 AND PROVES NOTHING ABOUT ROBLOX. It proves that the scripts send what
 # they claim to send, follow the polling loops, wait out a 429, page through a log, put the game build back
-# after a spec run, and exit with the documented codes when things go wrong. Takes about a minute.
+# after a spec run, and exit with the documented codes when things go wrong. Takes about two minutes.
 # Everything it writes goes to build/cloud/mock/.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
@@ -65,7 +65,7 @@ expect() {
 check() {
 	local label="$1"
 	shift
-	if "$@"; then
+	if "$@" >/dev/null; then
 		echo "ok    $label"
 	else
 		echo "FAIL  $label"
