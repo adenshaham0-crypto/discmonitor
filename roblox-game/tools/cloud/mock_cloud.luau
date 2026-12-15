@@ -10,7 +10,8 @@
 -- the same task script (build/cloud/selftest/<name>.task.json), found through the script's --@check line.
 --
 -- Scenarios: ok (default), rate-limited (every first request of a kind answers 429 with retry-after: 1),
--- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload).
+-- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload),
+-- bad-key (403 "Invalid authentication data provided" on everything, as seen from Roblox on 2026-12-15).
 
 local fs = require("@lune/fs")
 local net = require("@lune/net")
@@ -51,10 +52,31 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 
 	local key = request.headers["x-api-key"]
 	if key == nil or key == "" then
-		return json(401, { code = "UNAUTHENTICATED", message = "mock: no x-api-key header" })
+		return json(401, { errors = { { code = 0, message = "mock: Invalid Token Scheme" } } })
+	elseif scenario == "bad-key" then
+		return json(403, { errors = { { code = 0, message = "mock: Invalid authentication data provided" } } })
 	end
 	if scenario == "rate-limited" and count(method .. " " .. string.gsub(path, "%d+", "N")) == 1 then
 		return json(429, { message = "mock: slow down" }, { ["retry-after"] = "1" })
+	end
+
+	-- Cloud_GetUniverse and Cloud_GetPlace
+	local readUniverse = string.match(path, "^/cloud/v2/universes/(%d+)$")
+	if method == "GET" and readUniverse ~= nil then
+		return json(200, {
+			path = `universes/{readUniverse}`,
+			displayName = "DEV - Glowyard (mock)",
+			visibility = "PRIVATE",
+			rootPlace = `universes/{readUniverse}/places/2222`,
+		})
+	end
+	local placeUniverse, readPlace = string.match(path, "^/cloud/v2/universes/(%d+)/places/(%d+)$")
+	if method == "GET" and placeUniverse ~= nil then
+		return json(200, {
+			path = `universes/{placeUniverse}/places/{readPlace}`,
+			displayName = "DEV - Glowyard (mock)",
+			serverSize = 8,
+		})
 	end
 
 	-- Assets_UpdateAsset

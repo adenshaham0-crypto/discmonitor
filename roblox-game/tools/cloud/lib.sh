@@ -13,6 +13,7 @@ CLOUD_DIR="tools/cloud"
 CLOUD_OUT="build/cloud"
 
 # Exit codes used by every script in this folder.
+# shellcheck disable=SC2034  # the scripts that source this file use them
 CLOUD_EXIT_FAILED=1  # Roblox ran it and the answer is "no": a failed publish, a FAILED task, a result that is not ok
 CLOUD_EXIT_USAGE=2   # a missing id, a missing file, a bad argument
 CLOUD_EXIT_TIMEOUT=3 # gave up waiting
@@ -24,6 +25,11 @@ CLOUD_STATUS=""
 CLOUD_BODY=""
 CLOUD_SCOPE_HINT=""
 CLOUD_TMP=""
+# "auto": the key from ROBLOX_API_KEY when it is set, else a placeholder for the proxy to replace.
+# "placeholder": always the placeholder. "none": no x-api-key header at all. check_access.sh uses the last two.
+CLOUD_KEY_MODE="auto"
+# 1: a refused request (4xx, or 5xx after the retries) makes cloud_request return 1 instead of ending the script.
+CLOUD_SOFT=0
 
 log() { printf '%s\n' "$*" >&2; }
 
@@ -106,16 +112,25 @@ cloud_need_id() {
 
 # The key never appears in a file, on a command line or in output. In this container the network proxy
 # adds the real x-api-key header for apis.roblox.com, so a placeholder is sent unless ROBLOX_API_KEY is set.
+cloud_key_from_env() {
+	[ "$CLOUD_KEY_MODE" = auto ] && [ -n "${ROBLOX_API_KEY:-}" ] && [ "$CLOUD_MOCK" = 0 ]
+}
+
+# Written to a pipe that curl reads (--header @file), so the key is not on curl's command line either.
 cloud_key_header() {
-	if [ "$CLOUD_MOCK" = 1 ]; then
-		printf 'x-api-key: PLACEHOLDER_THE_NETWORK_PROXY_ADDS_THE_KEY\n'
+	if [ "$CLOUD_KEY_MODE" = none ]; then
+		return 0
+	elif cloud_key_from_env; then
+		printf 'x-api-key: %s\n' "$ROBLOX_API_KEY"
 	else
-		printf 'x-api-key: %s\n' "${ROBLOX_API_KEY:-PLACEHOLDER_THE_NETWORK_PROXY_ADDS_THE_KEY}"
+		printf 'x-api-key: PLACEHOLDER_THE_NETWORK_PROXY_ADDS_THE_KEY\n'
 	fi
 }
 
 cloud_key_description() {
-	if [ -n "${ROBLOX_API_KEY:-}" ] && [ "$CLOUD_MOCK" = 0 ]; then
+	if [ "$CLOUD_KEY_MODE" = none ]; then
+		printf '(no x-api-key header is sent)'
+	elif cloud_key_from_env; then
 		printf 'x-api-key: ******** (from ROBLOX_API_KEY in the environment, %s characters, not shown)' "${#ROBLOX_API_KEY}"
 	else
 		printf 'x-api-key: PLACEHOLDER_THE_NETWORK_PROXY_ADDS_THE_KEY (no key is sent from here)'
@@ -192,6 +207,7 @@ cloud_retry_delay() {
 # Success (HTTP 2xx): returns 0, CLOUD_STATUS holds the status and CLOUD_BODY names a file with the body.
 # In a dry run it prints the request and returns 0 with an empty JSON object as the body.
 # Everything else ends the script: 429 is retried first, so is 503, and so are 5xx and network errors on GET.
+# With CLOUD_SOFT=1 a refused request returns 1 instead, with CLOUD_STATUS and CLOUD_BODY set.
 cloud_request() {
 	local max_time="$1" method="$2" url="$3"
 	shift 3
@@ -245,23 +261,19 @@ cloud_request() {
 					log "  HTTP $CLOUD_STATUS from Roblox. Waiting $delay s, try $attempt of $CLOUD_MAX_RETRIES."
 					sleep "$delay"
 				else
+					[ "$CLOUD_SOFT" = 0 ] || return 1
 					die "$CLOUD_EXIT_HTTP" "$method $url answered HTTP $CLOUD_STATUS: $(head -c 1000 "$CLOUD_BODY")"
 				fi
 				;;
-			401)
-				log "$(head -c 1000 "$CLOUD_BODY")"
-				die "$CLOUD_EXIT_HTTP" "HTTP 401: Roblox did not accept the API key. Check that the key was saved in the secure form for apis.roblox.com (header x-api-key), that it is enabled, and that it has not expired (an unused key expires after 60 days)."
-				;;
-			403)
-				log "$(head -c 1000 "$CLOUD_BODY")"
-				die "$CLOUD_EXIT_HTTP" "HTTP 403: the key lacks a permission for this call. Needed: ${CLOUD_SCOPE_HINT:-see the README}, granted for the DEV experience."
-				;;
-			404)
-				log "$(head -c 1000 "$CLOUD_BODY")"
-				die "$CLOUD_EXIT_HTTP" "HTTP 404 for $method $url: check the Universe ID, the Place ID and the version number."
-				;;
 			*)
-				die "$CLOUD_EXIT_HTTP" "$method $url answered HTTP $CLOUD_STATUS: $(head -c 1000 "$CLOUD_BODY")"
+				[ "$CLOUD_SOFT" = 0 ] || return 1
+				log "Roblox answered: $(head -c 1000 "$CLOUD_BODY")"
+				case "$CLOUD_STATUS" in
+					401) die "$CLOUD_EXIT_HTTP" "HTTP 401 for $method $url: no usable credentials arrived at Roblox. Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
+					403) die "$CLOUD_EXIT_HTTP" "HTTP 403 for $method $url. Roblox answers 403 both for a key it does not accept (\"Invalid authentication data provided\") and for a good key without the permission for this call (needed: ${CLOUD_SCOPE_HINT:-see the README}). Run tools/cloud/check_access.sh --diagnose. (README, \"If Roblox refuses the key\".)" ;;
+					404) die "$CLOUD_EXIT_HTTP" "HTTP 404 for $method $url: check the Universe ID, the Place ID and the version number." ;;
+					*) die "$CLOUD_EXIT_HTTP" "$method $url answered HTTP $CLOUD_STATUS." ;;
+				esac
 				;;
 		esac
 		attempt=$((attempt + 1))

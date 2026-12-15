@@ -7,7 +7,7 @@
 # after a spec run, and exit with the documented codes when things go wrong. Takes about a minute.
 # Everything it writes goes to build/cloud/mock/.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 1
 
 PORT="${MOCK_PORT:-18089}"
 OUT="build/cloud/mock"
@@ -85,6 +85,8 @@ lune run tools/cloud/selftest.luau --full >"$OUT/selftest.log" 2>&1 || {
 
 echo "== everything answers normally"
 start_mock ok
+expect 0 "check_access reads the experience and the place" tools/cloud/check_access.sh
+check "it prints both as JSON" jq -e '.universe.visibility == "PRIVATE" and .place.serverSize == 8' "$OUT/stdout"
 expect 0 "publish the game build" tools/cloud/publish.sh --no-verify
 check "publish prints the version and nothing else" test "$(cat "$OUT/stdout")" = "7"
 check "live.json records version 7" test "$(jq -r '.version' "$OUT/live.json")" = "7"
@@ -113,6 +115,10 @@ start_mock publish-rejected
 expect 1 "a rejected place file" tools/cloud/publish.sh --no-verify
 start_mock forbidden
 expect 4 "a key without the permission (403)" tools/cloud/publish.sh --no-verify
+start_mock bad-key
+expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
+expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose
+check "it reports the no-header try as 401" grep -q "1\. no x-api-key header.*HTTP 401" "$OUT/stderr"
 start_mock task-failed
 expect 1 "a task that ends FAILED" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 7
 check "the error is printed" grep -q "SCRIPT_ERROR" "$OUT/stderr"

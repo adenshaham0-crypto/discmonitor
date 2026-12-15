@@ -63,6 +63,7 @@ UPLOADED=0
 RESTORED=0
 
 # Puts the game build back on the DEV place. Runs on every exit once the spec place has been uploaded.
+# shellcheck disable=SC2329  # called by the EXIT trap below
 restore_game() {
 	local status=$?
 	if [ "$UPLOADED" != 0 ] && [ "$RESTORED" = 0 ] && [ "$MODE" != "second-place" ]; then
