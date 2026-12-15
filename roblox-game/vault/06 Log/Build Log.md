@@ -136,3 +136,10 @@ Dated record of what actually happened, including what went wrong.
 - SMOKE-1 and SMOKE-2 not sent: they would run on the baseplate, not on our build. The relative-require question is still open.
 - Needed from the owner: add `universe:publish` for this experience to the key, and close Studio on the place (and any Team Create session).
 
+### 2026-12-15, third attempt: first real engine pass
+- Key had `universe:publish` added and Studio was closed. Publish succeeded: **place version 5**.
+- SMOKE-1 passed: 25 of 25 modules load, values equal Lune. Relative string requires work in the real engine.
+- SMOKE-2 passed: the starter yard builds 45 parts under `Workspace.Glowyard.Plots.Plot1`, idempotent.
+- `tools/cloud/task.sh` worked unchanged on its first run. It needs `ROBLOX_UNIVERSE_ID` and `ROBLOX_PLACE_ID` (set from `dev.env`, which I did not use; I exported them). The key came from `ROBLOX_API_KEY`.
+- Not done: SMOKE-3 (DataStore), SMOKE-4 (owner's phone), any client check.
+
