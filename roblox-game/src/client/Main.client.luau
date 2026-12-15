@@ -35,7 +35,9 @@ local function boot(plot: Model, pieces: number, beam: number)
 	local pivot = plot:GetPivot().Position
 	-- "+ 0" turns a negative zero into "0".
 	local where = string.format("%g,%g,%g", pivot.X + 0, pivot.Y + 0, pivot.Z + 0)
-	print(`[Glowyard] BOOT-OK side=client stage=1 chunk=1 plot={plot.Name} pieces={pieces} beam={beam} pivot={where}`)
+	-- warn, not print: Roblox keeps only Warning and Error lines in the client and server logs that
+	-- tools/cloud/session.sh reads (Observability guide, "Read client logs"; seen on version 7, where print lines were absent).
+	warn(`[Glowyard] BOOT-OK side=client stage=1 chunk=1 plot={plot.Name} pieces={pieces} beam={beam} pivot={where}`)
 end
 
 local first = YardRenderer.lastDraw()

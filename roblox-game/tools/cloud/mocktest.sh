@@ -85,6 +85,8 @@ lune run tools/cloud/selftest.luau --full >"$OUT/selftest.log" 2>&1 || {
 
 echo "== everything answers normally"
 start_mock ok
+# The real publish record, as committed, before any stand-in run (compared again further down).
+LIVE_BEFORE="$(sha256sum tools/cloud/live.json | cut -d' ' -f1)"
 expect 0 "check_access reads the experience and the place" tools/cloud/check_access.sh
 check "it prints both as JSON" jq -e '.universe.visibility == "PRIVATE" and .place.serverSize == 8' "$OUT/stdout"
 expect 0 "publish the game build" tools/cloud/publish.sh --no-verify
@@ -99,7 +101,7 @@ check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "
 expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
 check "it prints the version too" test "$(cat "$OUT/stdout")" = "7"
 check "the upload record names the bytes that were sent" test "$(jq -r '.sha256' "$OUT/last-upload.json")" = "$(sha256sum build/game.rbxl | cut -d' ' -f1)"
-check "the committed live record was not touched by a stand-in run" sh -c "! grep -q '\"version\": 7' tools/cloud/live.json"
+check "the committed live record was not touched by a stand-in run" test "$(sha256sum tools/cloud/live.json | cut -d' ' -f1)" = "$LIVE_BEFORE"
 expect 0 "restart the servers" tools/cloud/session.sh restart
 expect 0 "read the boot lines of the recorded version" tools/cloud/session.sh logs
 check "both BOOT-OK lines are shown" sh -c "grep -q 'BOOT-OK side=server' '$OUT/stderr' && grep -q 'BOOT-OK side=client' '$OUT/stderr'"

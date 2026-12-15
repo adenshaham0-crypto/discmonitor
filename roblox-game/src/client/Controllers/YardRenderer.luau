@@ -63,7 +63,9 @@ local function checkPivot(plot: Model, expected: Vector3)
 		return string.format("%g,%g,%g", v.X + 0, v.Y + 0, v.Z + 0)
 	end
 	local match = (seen - expected).Magnitude <= PIVOT_TOLERANCE
-	print(`[Glowyard] PIVOT plot={plot.Name} client={xyz(seen)} expected={xyz(expected)} match={match}`)
+	-- warn, not print: Roblox keeps only Warning and Error lines in the client and server logs that
+	-- tools/cloud/session.sh reads (Observability guide, "Read client logs"; seen on version 7, where print lines were absent).
+	warn(`[Glowyard] PIVOT plot={plot.Name} client={xyz(seen)} expected={xyz(expected)} match={match}`)
 end
 
 -- The plot's origin: worked out from its `Index` attribute, as ToyWorld.origin places it on the server. Only a

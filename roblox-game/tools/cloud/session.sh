@@ -132,13 +132,13 @@ log "== game servers of place $ROBLOX_PLACE_ID version $VERSION"
 get_pages "$SM/versions/$VERSION/game-servers?MaxPageSize=100" gameServers "$CLOUD_TMP/servers.json"
 if [ "$CLOUD_DRY_RUN" = 1 ]; then
 	log "[dry-run] then, for each server's jobId:"
-	cloud_request 60 GET "$SM/versions/$VERSION/game-servers/{jobId}/logs?MaxPageSize=1000"
+	cloud_request 60 GET "$SM/versions/$VERSION/game-servers/{jobId}/logs?MaxPageSize=100"
 	log "[dry-run] then the play sessions of this version:"
 	printf '{"placeIds": [%s], "placeVersions": [%s]}' "$ROBLOX_PLACE_ID" "$VERSION" >"$CLOUD_TMP/query.json"
 	cloud_request 60 POST "$CLOUD_API/universe-session-metadata-service/v1/universes/$ROBLOX_UNIVERSE_ID/play-sessions/query" \
 		--header "Content-Type: application/json" --data-binary "@$CLOUD_TMP/query.json"
 	log "[dry-run] then, for each session (playSessionId and its jobId):"
-	cloud_request 60 GET "$SM/game-servers/{jobId}/client-sessions/{playSessionId}/logs?MaxPageSize=1000"
+	cloud_request 60 GET "$SM/game-servers/{jobId}/client-sessions/{playSessionId}/logs?MaxPageSize=100"
 	exit 0
 fi
 
@@ -148,7 +148,7 @@ log "   ${#JOBS[@]} server(s)"
 printf '[]' >"$SERVER_LOGS"
 for job in "${JOBS[@]}"; do
 	case "$job" in *[!A-Za-z0-9-]*) die "$CLOUD_EXIT_HTTP" "a server id does not look like one: $job" ;; esac
-	get_pages "$SM/versions/$VERSION/game-servers/$job/logs?MaxPageSize=1000" gameServerLogs "$CLOUD_TMP/one.json"
+	get_pages "$SM/versions/$VERSION/game-servers/$job/logs?MaxPageSize=100" gameServerLogs "$CLOUD_TMP/one.json"
 	jq -s '.[0] + .[1]' "$SERVER_LOGS" "$CLOUD_TMP/one.json" >"$CLOUD_TMP/all.json"
 	mv "$CLOUD_TMP/all.json" "$SERVER_LOGS"
 done
@@ -170,7 +170,7 @@ for pair in "${SESSIONS[@]}"; do
 		continue
 	fi
 	case "$job$session" in *[!A-Za-z0-9-]*) die "$CLOUD_EXIT_HTTP" "a play session id does not look like one: $pair" ;; esac
-	get_pages "$SM/game-servers/$job/client-sessions/$session/logs?MaxPageSize=1000" clientLogs "$CLOUD_TMP/one.json"
+	get_pages "$SM/game-servers/$job/client-sessions/$session/logs?MaxPageSize=100" clientLogs "$CLOUD_TMP/one.json"
 	jq -s '.[0] + .[1]' "$CLIENT_LOGS" "$CLOUD_TMP/one.json" >"$CLOUD_TMP/all.json"
 	mv "$CLOUD_TMP/all.json" "$CLIENT_LOGS"
 done

@@ -350,7 +350,12 @@ function Standin.vm(w: World, side: string): Vm
 			end
 			local line = prefix .. table.concat(parts, " ")
 			table.insert(w.printed, `{side}: {line}`)
-			if prefix ~= "" then
+			-- The boot and PIVOT lines use warn on purpose (Roblox logs keep only Warning and Error), so they are not failures.
+			if
+				prefix ~= ""
+				and not string.find(line, "[Glowyard] BOOT-OK", 1, true)
+				and not string.find(line, "[Glowyard] PIVOT", 1, true)
+			then
 				table.insert(w.errors, `{side}: {line}`)
 			end
 		end

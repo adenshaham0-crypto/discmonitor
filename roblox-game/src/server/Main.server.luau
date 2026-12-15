@@ -27,6 +27,8 @@ YardService.start()
 -- The one line a log reader looks for. If any step above throws, the engine logs the error and this never
 -- prints. The facts are those of Plot1 as the boot left it: free, unless a player was already present.
 local facts = ToyWorld.describe(ToyWorld.plot(1))
-print(
+-- warn, not print: Roblox keeps only Warning and Error lines in the client and server logs that
+-- tools/cloud/session.sh reads (Observability guide, "Read client logs"; seen on version 7, where print lines were absent).
+warn(
 	`[Glowyard] BOOT-OK side=server stage=1 chunk=1 plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
 )
