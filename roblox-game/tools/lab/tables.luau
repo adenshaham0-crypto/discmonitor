@@ -26,7 +26,17 @@ print(
 print(
 	`| Mirror | {Balance.mirror.free} free, then {short(Balance.mirror.baseCost)} | x{Balance.mirror.growth} | start |`
 )
-print(`| Prism | {short(Balance.prism.baseCost)} | x{Balance.prism.growth} | 7x7 yard |`)
+local prismGiftSize = 0
+for size, gift in Balance.unlockGift do
+	if gift.p ~= nil then
+		prismGiftSize = size
+	end
+end
+print(
+	`| Prism | {Balance.prism.free} free with the {prismGiftSize}x{prismGiftSize} yard, then {short(
+		Balance.prism.baseCost
+	)} | x{Balance.prism.growth} | 7x7 yard |`
+)
 print(`| Lens | {short(Balance.lens.baseCost)} | x{Balance.lens.growth} | 8x8 yard |`)
 print(`| Tunnel pair | {short(Balance.tunnel.baseCost)} | x{Balance.tunnel.growth} | first Sunrise, 6x6 yard |`)
 

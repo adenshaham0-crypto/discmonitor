@@ -5,26 +5,37 @@
 local TestKit = require("../lib/TestKit")
 local Balance = require("../../src/shared/Config/Balance")
 local Bot = require("../../tools/lab/Bot")
+local Derive = require("../../tools/lab/Derive")
 local Game = require("../../src/shared/Logic/Game")
 
-local function markTime(run: Bot.Run, label: string): number?
-	for _, mark in run.marks do
-		if mark.label == label then
-			return mark.time
-		end
-	end
-	return nil
-end
+local markTime = Bot.markTime
+local longestWait = Bot.longestWait
 
-local function longestWait(run: Bot.Run, from: number, to: number): number
-	local longest, previous = 0, from
-	for _, time in run.purchaseTimes do
-		if time > from and time <= to then
-			longest = math.max(longest, time - previous)
-			previous = time
-		end
+-- D28: in the first ten minutes no stretch of about three minutes passes without a new thing (a
+-- yard expansion, the first placement of a new kind of piece, the first star caught, a reward
+-- that unlocks something; a new crystal tier does not count). The bot is played on five seeds
+-- and "about" is read as:
+--   the middle seed of the five: 3 minutes plus a tolerance of 30 seconds;
+--   the worst seed of the five: 4 minutes 30 seconds.
+-- The rule cannot hold on every seed. After the first minute the rules have only three new
+-- things to give before the 9x9 yard (7x7 with its free prism, 8x8, the first lens), and they
+-- have nine minutes to cover, so any player who is a little faster or slower than planned gets
+-- one stretch longer than three minutes. Before D28 the middle seed was about 5 minutes.
+local QUIET_SEEDS = 5
+local QUIET_MIDDLE = 3 * 60 + 30
+local QUIET_WORST = 4 * 60 + 30
+
+-- The longest stretch with nothing new in the first ten minutes, for seeds 1 to QUIET_SEEDS,
+-- shortest first.
+local function quietStretches(player: Bot.Player): { number }
+	local stretches: { number } = {}
+	for seed = 1, QUIET_SEEDS do
+		local run = Bot.play(player, { seed = seed, seconds = 10 * 60, sunrises = 0 })
+		local longest = Bot.longestQuiet(run, 0, 10 * 60)
+		table.insert(stretches, longest)
 	end
-	return math.max(longest, to - previous)
+	table.sort(stretches)
+	return stretches
 end
 
 return function(t: TestKit.TestKit)
@@ -36,9 +47,26 @@ return function(t: TestKit.TestKit)
 			t.expect(run.purchaseTimes[1] <= 30).toBe(true)
 		end)
 
-		t.it("grows the yard within two and a half minutes, and again within twelve", function()
-			t.expect((markTime(run, "expand to 6") :: number) <= 150).toBe(true)
-			t.expect((markTime(run, "expand to 7") :: number) <= 12 * 60).toBe(true)
+		t.it("catches the scripted first star in the first minute and grows the yard within two", function()
+			local star = markTime(run, "first star") :: number
+			t.expect(star >= Balance.firstMinute.starAt and star <= 60).toBe(true)
+			t.expect((markTime(run, "expand to 6") :: number) <= 120).toBe(true)
+		end)
+
+		-- D28 targets, with "about" read the way the Yard Toy Contract reads it.
+		t.it("reaches 7x7 at about minute 3 to 4 (between 2:30 and 4:30)", function()
+			local at = markTime(run, "expand to 7") :: number
+			t.expect(at >= 150 and at <= 270).toBe(true)
+		end)
+
+		t.it("places the free prism by about minute 5 to 6 (by 6:30), without paying for it", function()
+			t.expect(markTime(run, "first prism")).toBe(markTime(run, "expand to 7"))
+			t.expect((markTime(run, "first prism placed") :: number) <= 390).toBe(true)
+		end)
+
+		t.it("reaches 8x8 within ten minutes and its first lens within fifteen", function()
+			t.expect((markTime(run, "expand to 8") :: number) <= 10 * 60).toBe(true)
+			t.expect((markTime(run, "first lens placed") :: number) <= 15 * 60).toBe(true)
 		end)
 
 		t.it("always has something to buy soon", function()
@@ -79,6 +107,61 @@ return function(t: TestKit.TestKit)
 		t.it("has not run out of things to buy", function()
 			t.expect(run.session.data.yardSize < Balance.MAX_YARD).toBe(true)
 			t.expect(longestWait(run, 30 * 60, 45 * 60) <= 420).toBe(true)
+		end)
+	end)
+
+	t.describe("Pacing: something new about every three minutes in the first ten (D28)", function()
+		for _, name in { "casual", "engaged" } do
+			local stretches = quietStretches(Bot.PLAYERS[name])
+
+			t.it(`holds for the {name} player on the middle seed, within the tolerance`, function()
+				t.expect(stretches[(QUIET_SEEDS + 1) // 2] <= QUIET_MIDDLE).toBe(true)
+			end)
+
+			t.it(`never leaves the {name} player longer than four and a half minutes`, function()
+				t.expect(stretches[QUIET_SEEDS] <= QUIET_WORST).toBe(true)
+			end)
+		end
+
+		t.it("records the new things it counts, in order", function()
+			local run = Bot.play(Bot.PLAYERS.casual, { seed = 1, seconds = 10 * 60, sunrises = 0 })
+			local labels: { string } = {}
+			local previous = 0
+			for _, item in run.news do
+				table.insert(labels, item.label)
+				t.expect(item.time >= previous).toBe(true)
+				previous = item.time
+			end
+			t.expect(labels).toEqual({
+				"first mirror placed",
+				"first star caught",
+				"yard 6x6",
+				"yard 7x7",
+				"reward: free prism",
+				"first prism placed",
+				"yard 8x8",
+			})
+			-- A stretch is measured between new things, and to both ends of the window.
+			t.expect(Bot.longestQuiet(run, 0, 10 * 60) >= 10 * 60 - previous).toBe(true)
+			t.expect((Bot.longestQuiet(run, 0, 30))).toBe(22)
+		end)
+	end)
+
+	t.describe("Pacing: prices come from the fit", function()
+		-- D16: nobody edits an expansion or piece price by hand. Change the rule in
+		-- tools/lab/Derive.luau, run tools/lab/fit.luau and paste what it prints.
+		t.it("keeps every derived price in Balance equal to its rule", function()
+			local prices = Derive.prices(Balance.crystalUpgradeCost)
+			for size = Balance.START_YARD + 1, Balance.MAX_YARD do
+				t.expect(Balance.expandCost[size]).toBe(prices.expand[size])
+			end
+			t.expect(Balance.prism.baseCost).toBe(prices.prism)
+			t.expect(Balance.lens.baseCost).toBe(prices.lens)
+			t.expect(Balance.tunnel.baseCost).toBe(prices.tunnel)
+		end)
+
+		t.it("lets the first star pay for the first expansion", function()
+			t.expect(Balance.star.firstReward >= Balance.expandCost[Balance.START_YARD + 1]).toBe(true)
 		end)
 	end)
 
