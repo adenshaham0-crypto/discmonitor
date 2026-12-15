@@ -22,6 +22,12 @@ elseif variant == "B" then
 	e[8] = 4 * c[4]
 	Balance.prism.baseCost = 24 * c[4]
 	Balance.lens.baseCost = 3 * c[5]
+elseif variant == "fit2" then
+	local t = { 250, 1100, 5000, 22500, 100000, 450000, 2000000, 9000000, 40000000, 170000000 }
+	for i, v in t do
+		c[i] = v
+	end
+	require("./Derive").apply()
 elseif variant == "A" then
 	e[7] = 3 * c[2]
 	e[8] = 4 * c[3]
@@ -54,6 +60,16 @@ for seed = 1, seeds do
 	local waits = {}
 	for from = 0, minutes - 10, 10 do
 		table.insert(waits, tostring(Bot.longestWait(run, from * 60, from * 60 + 600)))
+	end
+	if a[5] == "news" then
+		local list = {}
+		for _, item in run.news do
+			if item.time <= 900 then
+				table.insert(list, `{string.sub(item.label, 1, 14)} {item.time // 60}:{string.format("%02d", item.time % 60)}`)
+			end
+		end
+		local q, b = Bot.longestQuiet(run, 0, 600)
+		print(`   s{seed} quiet {q} from {b // 60}:{string.format("%02d", b % 60)} | {table.concat(list, ", ")}`)
 	end
 	print(`s{seed}: {table.concat(line, " ")} | quiet {quiet} | n={run.purchases} lit={run.session.result.rate > 0} waits {table.concat(waits, " ")}`)
 end

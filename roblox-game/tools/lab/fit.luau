@@ -1,6 +1,6 @@
 --!strict
--- Fits the cost tables to target timings by playing the engaged bot and adjusting.
---   lune run tools/lab/fit.luau [rounds=6] [seeds=2]
+-- Fits the upgrade costs to target timings by playing the engaged bot and adjusting.
+--   lune run tools/lab/fit.luau [rounds=6] [seeds=4]
 -- Prints the tables to paste into Balance. It changes Balance in memory only.
 local process = require("@lune/process")
 local Balance = require("../../src/shared/Config/Balance")
@@ -9,22 +9,30 @@ local Derive = require("./Derive")
 local Format = require("../../src/shared/Util/Format")
 
 local rounds = tonumber(process.args[1]) or 6
-local seeds = tonumber(process.args[2]) or 2
+local seeds = tonumber(process.args[2]) or 4
 
 -- Minute at which half of the placed crystals should have reached each tier, in one run with
--- no Sunrise, for the engaged player.
+-- no Sunrise, for the engaged player. D28 did not change these: it changed when the yard grows
+-- (tools/lab/Derive.luau), and the upgrade costs are refitted so the tiers still arrive on time.
 local TARGET: { number } = { 0.75, 2, 3.5, 5.5, 8.2, 11.8, 16.6, 23, 32, 43, 59, 80, 108, 145, 196, 263 }
+-- Everything past the first Sunrise is frozen until people have played (D29). The engaged bot is
+-- offered its first Sunrise at about minute 65 to 70, so the costs of reaching tiers 12 to 16
+-- (targets from minute 80 on) are left exactly as they are. They still take part in the smooth
+-- curve as fixed points, so the fitted part joins them without a step.
+local FROZEN_FROM = 11 -- crystalUpgradeCost[11] and above are not changed
+-- Long enough to see every fitted tier arrive, and to print the frozen ones at the end.
+local FIT_HORIZON = 150
 local HORIZON = 300
 
 -- Everything else is priced from the upgrade costs, so one table drives the whole curve. The
 -- rules are in tools/lab/Derive.luau.
 local derive = Derive.apply
 
-local function measure(): { [number]: number }
+local function measure(horizon: number): { [number]: number }
 	local sum: { [number]: number } = {}
 	local count: { [number]: number } = {}
 	for seed = 1, seeds do
-		local run = Bot.play(Bot.PLAYERS.engaged, { seed = seed, seconds = HORIZON * 60, sunrises = 0 })
+		local run = Bot.play(Bot.PLAYERS.engaged, { seed = seed, seconds = horizon * 60, sunrises = 0 })
 		for _, mark in run.marks do
 			local tier = tonumber(string.match(mark.label, "^half at tier (%d+)$"))
 			if tier ~= nil then
@@ -84,21 +92,33 @@ end
 
 derive()
 for round = 1, rounds do
-	local reached = measure()
+	local reached = measure(FIT_HORIZON)
 	local line: { string } = {}
 	local wanted: { number } = {}
 	for tier = 2, Balance.MAX_TIER do
-		local at = reached[tier]
-		table.insert(line, if at then string.format("%.0f", at) else "-")
-		-- Reached too early: dearer. Too late or never: cheaper.
-		local ratio = TARGET[tier] / (at or HORIZON * 2)
-		wanted[tier - 1] = math.log(Balance.crystalUpgradeCost[tier - 1]) + 0.7 * math.log(ratio)
+		local index = tier - 1
+		local current = math.log(Balance.crystalUpgradeCost[index])
+		if index >= FROZEN_FROM then
+			wanted[index] = current
+		else
+			local at = reached[tier]
+			table.insert(line, if at then string.format("%.1f", at) else "-")
+			-- Reached too early: dearer. Too late: cheaper. Not reached in every seed: it is at
+			-- least as late as the end of the run, so cheaper by that much and no more. (Counting
+			-- a missing tier as far later than that made the fit run away: cheaper costs grow the
+			-- yard sooner, a big yard holds many crystals the bot never upgrades, the "half at
+			-- tier" mark is then never reached, and the next round cuts the costs again.)
+			local ratio = TARGET[tier] / (at or FIT_HORIZON)
+			wanted[index] = current + 0.7 * math.log(ratio)
+		end
 	end
 	for index, value in smooth(wanted) do
-		Balance.crystalUpgradeCost[index] = math.exp(value)
+		if index < FROZEN_FROM then
+			Balance.crystalUpgradeCost[index] = math.exp(value)
+		end
 	end
 	derive()
-	print(`round {round}: minutes to reach tiers 2-{Balance.MAX_TIER}: {table.concat(line, " ")}`)
+	print(`round {round}: minutes to reach tiers 2-{FROZEN_FROM}: {table.concat(line, " ")}`)
 end
 
 local function nice(value: number): number
@@ -110,7 +130,9 @@ end
 
 local costs: { string } = {}
 for tier = 1, Balance.MAX_TIER - 1 do
-	Balance.crystalUpgradeCost[tier] = nice(Balance.crystalUpgradeCost[tier])
+	if tier < FROZEN_FROM then
+		Balance.crystalUpgradeCost[tier] = nice(Balance.crystalUpgradeCost[tier])
+	end
 	table.insert(costs, string.format("%d", Balance.crystalUpgradeCost[tier]))
 end
 derive()
@@ -126,7 +148,7 @@ print(
 	)}`
 )
 
-local final = measure()
+local final = measure(HORIZON)
 local check: { string } = {}
 for tier = 2, Balance.MAX_TIER do
 	table.insert(check, if final[tier] then string.format("%.0f/%d", final[tier], TARGET[tier]) else `-/{TARGET[tier]}`)
