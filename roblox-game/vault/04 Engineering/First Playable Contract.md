@@ -227,6 +227,18 @@ BuildController.yardViewChanged: Signal
 - The tray shows, for each kind, the price of the next one and `owned / cap`, greyed out when locked or at the cap. All of it comes from `Game.price`, `Game.owned` and `Costs` on the mirror session.
 - Editing is only possible on your own plot. Yard View is a fixed angled top-down camera over your yard; leaving it returns to the normal character camera.
 
+## Clarifications settled while scaffolding (2026-12-15)
+The skeleton pass turned this note into typed module files and had to settle what the prose left open. These are now part of the contract; the skeletons in `src/` are the exact signatures.
+- **Pure modules under `src/server/Logic` require nothing from `src/shared`.** In the DataModel, ServerScriptService and ReplicatedStorage share no parent folder, so a relative string require between them would pass every check here and fail in Roblox. `ProfileEnvelope`, `Migrations` and `ReceiptLedger` keep the small helpers they need (a deep copy, a reconcile) private to the file.
+- **Client modules require each other through `script.Parent`,** never through `game.StarterPlayer`: the running copies live in PlayerScripts, and requiring the originals would load a second set of modules.
+- **Signals carry typed payloads:** `DataService.onLoaded / onReleasing (player, profile)`, `MonetizationService.onPassOwned (player, key)`, `YardService.onOpened / onClosing (player, session)`, `SessionController.changed (session)`, `BuildController.toolChanged (kind?)`, `selectionChanged (x?, y?)` with nil, nil when cleared, `yardViewChanged (on)`.
+- **Panels:** `ShopPanel`, `AwayPanel` and `SunrisePanel` each have `init()`, `open()`, `close()` and `isOpen()`; `AwayPanel.close()` also fires `DismissAway`. `Hud` and `Toast` have `init()` only. `FxController` has `init()` and `start()`.
+- **Kit** props for label, button and progress bar take an optional `name`, because every interactive element needs a stable Name.
+- **Boot:** `Main.client` runs every controller `init()` in contract order, then the UI `init()`s (Toast, ShopPanel, AwayPanel, SunrisePanel, Hud), then every controller `start()`. `Main.server` holds the DataService config inline (store name, the save template above, no migrations yet); `WorldService` has no `start()`.
+- **`default.project.json`** pins `Workspace.StreamingEnabled = false`: every client must see every plot and its attributes.
+- **`WorldService.plots()`** returns plots in index order.
+- **`Shared/Logic/ShopRules`** (pure, added by the store work): what a Time Skip is worth right now, the daily Time Skip guard, the bought-Aurora queue cap, and the Starter Kit allowance. The server enforces it and the shop greys out buttons with the same functions. Its records are saved under `profile.store`.
+
 ## Rules for everyone building this
 - Never compute a price, a reward or a rate outside `Shared/Logic`. If a rule is missing, add it to a pure module with a spec.
 - The server validates; the client only asks. Nothing a client sends is trusted beyond what `Game.dispatch` checks.
