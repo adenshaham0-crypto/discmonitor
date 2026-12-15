@@ -266,3 +266,8 @@ It passes with the server `BOOT-OK ... chunk=2` line, the client `BOOT-OK ... ch
 5. Is there a joystick or a jump button anywhere on screen? Try to make the character walk or jump. It should not move.
 6. Write one sentence about how fast a tap feels (instant, a short pause, slow). Take one screenshot with the mirror on the middle tile.
 Then tell the lead you are done, so the logs can be read.
+
+## 2026-12-15 — Chunk 2 passes on the owner's iPhone
+- Version 10: Route A tasks (SMOKE-1, CHUNK-1, CHUNK-2) equal Lune; the phone check and the logs pass. See [[Verified in Engine]].
+- Owner feedback: taps feel "not instant but not slow". To look at in chunk 3: the tap acts on release (InputEnded), and the redraw rebuilds every piece. Options: act on press for flips and keep release only for holds, and redraw only the pieces that changed.
+- The owner's chunk 1 "big ball" was the Sunseed and its cage, not the beam-end marker; the marker was shrunk anyway.
