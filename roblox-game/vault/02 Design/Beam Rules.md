@@ -6,7 +6,7 @@ updated: 2026-12-15
 # Beam Rules
 
 > [!note] 2026-12-15
-> The rules below are unchanged by the replan. Two sources of variety named under "Why these rules" do not exist yet. Yard traits are not built: a trait family is one unlock on the Sunrise ladder (D30), and when it arrives is not decided yet. Today's modifier is deferred to an update after launch (D40). See [[Replan (Dec 2026)]].
+> The rules below are unchanged by the replan. Two sources of variety named under "Why these rules" do not exist yet. Yard traits are not built: a trait family is a later rung of the Sunrise ladder (D30), not part of the first Sunrise, which offers three plain yards that differ in rock and geode layout only (D54 item 5 in [[Decisions]]). Today's modifier is deferred to an update after launch (D40). See [[Replan (Dec 2026)]].
 
 The exact rule set implemented by the pure module `Shared/Logic/BeamSim`. The server uses it as the authority for income; the client uses the same function to draw the beam and preview edits. Part of [[Game Design Document]].
 

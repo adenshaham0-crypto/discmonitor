@@ -24,7 +24,7 @@ This vault is the single source of truth for the project: the ideas I considered
 | **01 Ideas** | [[Ideas Overview]] · [[Glowyard (chosen concept)]] · [[Tiny Suns (runner-up)]] · [[Glowswarm (runner-up)]] · [[Chainbloom (runner-up)]] · [[Judges' Verdicts]] · [[Idea Backlog]] |
 | **02 Design** | [[Game Design Document]] · [[Beam Rules]] · [[Economy and Balance]] · [[Monetization]] · [[Retention and Social]] · [[World and Visual Language]] |
 | **03 Research** | [[Game-Building Research (Dec 2026)]] · [[Plan Critiques (Dec 2026)]] · [[Research Sources (Dec 2026)]] · [[Market Landscape (Dec 2026)]] · [[Monetization and Policy (Dec 2026)]] · [[Layout Solver Results]] · [[Economy Simulation]] |
-| **04 Engineering** | [[Architecture]] · [[Real Engine Testing]] · [[Verified in Engine]] · [[Testing Without Studio]] · [[Systems Map]] · [[First Playable Contract]] |
+| **04 Engineering** | [[Architecture]] · [[Real Engine Testing]] · [[Verified in Engine]] · [[Testing Without Studio]] · [[Systems Map]] · [[First Playable Contract]] · [[Yard Toy Contract]] |
 | **05 Launch** | [[Owner Track]] · [[Publishing Checklist]] · [[Risks]] |
 | **06 Log** | [[Replan (Dec 2026)]] · [[Roadmap]] · [[Decisions]] · [[Build Log]] |
 

@@ -19,7 +19,7 @@ Everything is created by code, and by default from primitive parts. Part of [[Ga
 
 Why the look is a gate: an honest post-mortem of a Claude-built game, [6 Mistakes That Killed My Roblox Game (I Built It With Claude)](https://www.youtube.com/watch?v=ccZnA-t0JDc), reports that the first player comment was "just AI slop" because the menus looked undesigned, and that the phone layout was broken.
 
-The style, palette and pieces below are my starting proposal, written before any of this. They become the art spec only after the owner has picked or approved references. When the art pass happens is not decided yet.
+The style, palette and pieces below are my starting proposal, written before any of this. They become the art spec only after the owner has picked or approved references. The art pass happens inside Stage 2: after the Stage 1 gate passes, and before the device gate and the store page (D54 item 6 in [[Decisions]]).
 
 ## Style: neon on midnight
 Dark surfaces let Neon parts and one Bloom effect do the work. That is what blocks, balls, wedges and cylinders are best at, so the constraint becomes the look.
@@ -42,7 +42,7 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 - **Beacon:** a tall tapering tower of stacked cylinders at the centre, dark until charged.
 - **Plaza:** a ring walkway round the Beacon with the leaderboards, joined to each yard by a glass bridge.
 
-Not all of this is built at once. Stage 1 - Yard Toy draws one yard. Stage 2 - Thin public build draws eight plots in a minimal ring with no plaza features. Where the plaza and bridges land is not decided yet (D26). The boards are deferred to updates after launch (D40).
+Not all of this is built at once. Stage 1 - Yard Toy draws one yard. Stage 2 - Thin public build draws eight plots in a minimal ring with no plaza features. The plaza, the bridges and walk mode come after launch (D54 item 3). In Stage 2 the avatar spawns at its own yard, and nothing is built for walking around. The boards are deferred to updates after launch (D40).
 
 ## Pieces
 - **Sunseed:** a neon ball in a slowly turning cage of thin gold cylinders, with the yard's one point light.
@@ -51,8 +51,8 @@ Not all of this is built at once. Stage 1 - Yard Toy draws one yard. Stage 2 - T
 - **Crystal:** a cluster of 3-5 stretched blocks capped with wedges, shape seeded per crystal so no two match. Dull glass when unlit, Neon when lit, coloured by tier.
 - **Geode:** a rough dark shell of wedges with a glowing seam; opens when its species wakes.
 - **Prism:** two wedges forming a triangular glass prism. **Lens:** an upright glass disc with a neon rim. **Tunnel:** two small gates. **Rock:** dark wedge clusters.
-- **Light column:** a translucent neon cylinder above each yard; its height shows the yard's rate.
-- **Glim:** a small neon ball with two wedge wings and a dot eye.
+- **Light column:** a translucent neon cylinder above each yard; its height shows the yard's rate. Built in Stage 2, as the cheap ambient sign that other people are there (D54 item 22).
+- **Glim:** a small neon ball with two wedge wings and a dot eye. Glim says nothing in the Toy. Whether Glim returns is decided in Stage 2, with the art pass (D54 item 23).
 
 ### The beam has to explain itself
 These are part of the Yard Toy, because a player who cannot read the beam cannot play (D27):

@@ -5,7 +5,7 @@ updated: 2026-12-15
 ---
 # Idea Backlog
 
-Ideas that are good but not in the first release. Since the replan of 2026-12-15 this note has two jobs: it holds everything that was cut from launch (D40, D34 in [[Decisions]]), and it holds the older ideas from the runner-up concepts and the judges ([[Judges' Verdicts]]).
+Ideas that are good but not in the first release. Since the replan of 2026-12-15 this note has two jobs: it holds everything that was cut from launch (D40, D34 and D54 in [[Decisions]]), and it holds the older ideas from the runner-up concepts and the judges ([[Judges' Verdicts]]).
 
 ## How an item gets picked
 Nothing here is built before the public build has been measured. In Stage 3 - Data-chosen updates the weakest measured window picks the next item, one or two weeks per update ([[Roadmap]]). So each item below says which number it would serve.
@@ -34,7 +34,17 @@ The order is the order of the decision, not a ranking. The one fixed point: **Da
 | 10 | **Plaza boards.** Leaderboards on the walkway round the Beacon. | Days 8-28: mastery, something with no ceiling. | Needs the plaza. Brightest Yard is not purchase-proof until the Sunrise ladder caps Rays (D37, D30). |
 | 11 | **Longest Beam.** A board for the longest single beam. | Days 8-28: mastery. | Purchase-proof (D37). |
 | 12 | **Calendar.** A 28-day track of small gifts, shown in full, where a missed day pauses and nothing resets. | Days 2-7. | As designed its gifts are about 1% of one night's Lantern, so it would need new rewards to matter (D39). |
-| 13 | **Rewarded video hook.** Opt-in, 13+ only, reward one 15-minute Time Skip. | Revenue: income from players who do not buy. | Should be ready to switch on when the game reaches 2,000 monthly visitors. Needs an ID-verified owner with 2-step verification ([[Owner Track]]). Earnings per view on Roblox are unknown. |
+| 13 | **Rewarded video hook.** Opt-in, 13+ only, reward one 15-minute Time Skip. | Revenue: income from players who do not buy. | Not in the launch build. Built as a post-launch update when monthly visitors approach 2,000 (D54 item 27). Needs an ID-verified owner with 2-step verification ([[Owner Track]]). Earnings per view on Roblox are unknown. |
+
+### Added to this list by D54
+These were in the older design and in no stage. "Would serve" is my reading for all four.
+
+| # | Item | Would serve | What it needs, and cautions |
+|---|---|---|---|
+| 14 | **Plaza features, bridges and walk mode.** A ring walkway round the Beacon, a glass bridge to each yard, and normal Roblox movement for visiting other yards (D54 item 3). | Session length and the social layer. | Needs populated servers. Spark Posts (item 8) and the plaza boards (item 10) need it first. In Stage 2 the avatar spawns at its own yard and nothing is built for walking around. |
+| 15 | **Dawn sweep.** When someone takes a Sunrise, dawn sweeps across the map and everyone on the server gets a short +10% (D54 item 22). *(from Tiny Suns)* | Session length; it makes another player's Sunrise good news. | Needs other players on the server at the moment of a Sunrise, which a new game rarely has. |
+| 16 | **Photo button.** Hides the UI for a few seconds so a yard or an Aurora can be captured cleanly (D54 item 22). *(from Chainbloom)* | Sharing, which may bring new players. | Players who arrive through a shared picture or link do not count toward Home ranking (D47). |
+| 17 | **The cosmetics ladder.** A free palette pick for everyone, tap-to-preview, the native pass trial, and single palettes as products (D54 item 29). | Revenue: a cosmetic line with a low first step. | Waits with the Spectrum Pack below. At launch the only cosmetic choice is the Starter Kit's palette, one of three. |
 
 ## Deferred from the launch shop (D34)
 Both wait until their feature exists and players ask.

@@ -19,7 +19,7 @@ Some things only the account owner can do, and under the new plan they run along
 Why each step exists is in [[Replan (Dec 2026)]]. What I do with the results is in [[Real Engine Testing]].
 
 ## Now
-These unblock Stage 0 - Engine smoke.
+Stage 0 - Engine smoke needs two of these: O3 and O4. O1, O2 and O5 are wanted at the same time but do not block it (D54 item 1 in [[Decisions]]).
 
 - [ ] **O1. Check the name (2 min).**
   Open Roblox (app or roblox.com) and search for `Glowyard`.
@@ -55,6 +55,7 @@ These unblock Stage 0 - Engine smoke.
 
   **Send back:** the words "key ready", and the name of any permission the form would not let you add. The permission names on the form may not match my list exactly; I have not seen the form.
   Good to know: a key that goes unused for 60 days switches itself off. If I report a "401" error, open the key and switch **Enable Key** off and on again (1 minute).
+  This key is for the DEV experience only, for good. The public game later gets a key of its own (O8e), and this one is never given access to it (D54 item 16).
 
 - [ ] **O5. Put Roblox on a phone (2 min).**
   Install the Roblox app on a phone and sign in with the same account.
@@ -77,7 +78,7 @@ These unblock Stage 0 - Engine smoke.
 Stage 1 - Yard Toy ends with five people playing on a phone. These two can be started any time.
 
 - [ ] **O7a. Reference images.**
-  Pick 5 to 10 images that show how the game should look, or ask me for my pick and approve or reject it. They can be screenshots of other games, photos or drawings. The Toy itself stays plain on purpose; the images are for the art pass that comes after it (D52).
+  Pick 5 to 10 images that show how the game should look, or ask me for my pick and approve or reject it. They can be screenshots of other games, photos or drawings. The Toy itself stays plain on purpose; the images are for the art pass. That happens in Stage 2: after the Stage 1 test has passed, and before the phone test and the store page (D52, D54 item 6).
   **Send back:** the images, or "use your pick".
   Time: not fixed in the plan.
 
@@ -102,12 +103,15 @@ Stage 2 - Thin public build ends with the public launch. The full list, with who
 - [ ] **O8b. Avatar type R15 only.** The old checklist gave the path as Game Settings > Avatar; I have not re-checked it. **Send back:** "R15 set".
 - [ ] **O8c. Store page.** Approve the icon and at least three thumbnails, made from real screenshots of the game. If O6 is done an agent takes the screenshots; if not, they come from you. Record a 15 to 30 second video of real play, with nothing drawn over it. **Send back:** the video file, and "approved" or what to change.
 - [ ] **O8d. Test purchases.** On a second Roblox account, buy each launch item once. **Send back:** the time of each purchase and what you saw. Whether a test purchase in a private game spends real Robux is not answered in the documents I read; I will find out before asking you to buy anything.
-- [ ] **O8e. A separate production experience.** The same clicks as O3, with the real name. **Send back:** its Universe ID and Place ID. It also needs key access, as in O4. Whether that is a second key or the first key widened is not decided yet.
+- [ ] **O8e. A separate production experience, with its own key.** Two parts:
+  1. The experience: the same clicks as O3, with the real name. **Send back:** its Universe ID and Place ID.
+  2. A second API key, made the same way as in O4 but restricted to the production experience only (D54 item 16). It gets the smallest set of permissions the work needs; I will give the exact list and a name for it when we get there. The DEV key is never given access to the production experience. **Send back:** "production key ready", and paste the key only into the secure form, as in O4.
 - [ ] **O8f. Younger players: a decision, not a task yet.** A new game is shown only to age-checked players of 16 and over. Reaching under-16s needs either two months of Roblox Plus or a refundable 1,000 Robux fee, on top of a verified account, 2-step verification and the questionnaire. Decide between the two only after the retention numbers from the 16+ players are in. The prerequisites (O2, O8a) can be done earlier.
+- [ ] **O8g. Prices.** You set every price, in Creator Hub. The shop reads each player's live price from Roblox, so no price is written into the game. My proposals are in [[Monetization]]. Two of them are new and have no data behind them: the Starter Kit at 49 Robux and a paid private server at 50 Robux a month (D54 item 9). If I create the shop items through the API, I enter the prices you send back, and you can change any of them in Creator Hub afterwards. **Send back:** "use your proposals", or the prices you want.
 
 ## Small things I will ask for along the way
 - **Play a short checklist on the phone (5 to 10 minutes per test).** When I say "version N is live", open the game and do what the checklist says, for example "tap three tiles, place a mirror, leave, rejoin". The first time, get the link from **Creator Dashboard > hover the experience thumbnail > ... > Copy URL**, send it to your phone, open it and press Play. After that it should sit under "Continue" in the app. **Send back:** the time you started, what felt wrong in one or two sentences, and a screenshot or recording of anything odd. I can read the logs of your session, but I cannot see your screen.
-- **Add a permission to the key (5 minutes each time).** Reading phone-session logs, reading analytics and creating shop items each need a permission that the O4 list does not include. I will name the exact one when it is needed. **Send back:** "key updated".
+- **Add a permission to the key (5 minutes each time).** Reading phone-session logs, reading analytics and creating shop items each need a permission that the O4 list does not include. I ask for each one when it is first needed, one request at a time, and name the exact permission then (D54 item 17). **Send back:** "key updated".
 - **Invite early testers (10 minutes, later).** Up to 10 people: **Studio > File > Invite early testers**, pick friends, click **Invite**. You may be asked for an age check. **Send back:** how many accepted.
 - **When save testing starts (10 minutes, on the DEV game only).** Open the DEV place in Studio, then **File > Experience Settings > Security > Enable Studio Access to API Services > Save**. This must never be switched on for the live game.
 

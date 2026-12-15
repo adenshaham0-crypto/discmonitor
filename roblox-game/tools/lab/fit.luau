@@ -1,15 +1,16 @@
 --!strict
 -- Fits the upgrade costs to target timings by playing the engaged bot and adjusting.
---   lune run tools/lab/fit.luau [rounds=6] [seeds=4]
+--   lune run tools/lab/fit.luau [rounds=8] [seeds=8]      (about 4 minutes)
 -- Prints the tables to paste into Balance. It changes Balance in memory only.
+-- Fewer than about 8 seeds is too noisy: the late tiers then swing by 20% from round to round.
 local process = require("@lune/process")
 local Balance = require("../../src/shared/Config/Balance")
 local Bot = require("./Bot")
 local Derive = require("./Derive")
 local Format = require("../../src/shared/Util/Format")
 
-local rounds = tonumber(process.args[1]) or 6
-local seeds = tonumber(process.args[2]) or 4
+local rounds = tonumber(process.args[1]) or 8
+local seeds = tonumber(process.args[2]) or 8
 
 -- Minute at which half of the placed crystals should have reached each tier, in one run with
 -- no Sunrise, for the engaged player. D28 did not change these: it changed when the yard grows

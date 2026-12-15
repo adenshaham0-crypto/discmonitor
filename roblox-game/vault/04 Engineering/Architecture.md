@@ -353,6 +353,9 @@ A local checkout of the official docs lives at `/home/user/roblox/creator-docs` 
 - **Two experiences (D51).** A private "DEV - Glowyard" now, and a separate production experience at launch.
   Data stores belong to one experience, so test saves and live saves can never mix. "Enable Studio Access to
   API Services" is turned on for DEV only, never for the live game. Every engine test targets DEV.
+  The production experience gets its own API key with the least access it needs; the DEV key never gains
+  access to it. `Catalog` ids are held per environment and chosen by the running experience's id; the
+  shape is fixed in Stage 2 (D54 item 16).
 
 ## 7. Client technique (D50)
 

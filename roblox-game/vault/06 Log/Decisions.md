@@ -90,6 +90,7 @@ The stages are Stage 0 - Engine smoke, Stage 1 - Yard Toy, Stage 2 - Thin public
 
 ### D26 — The first playable is the "Yard Toy" (2026-12-15)
 One yard, no saving, no other players, no shop. [[First Playable Contract]] stays as the reference for names, state keys and remotes. Its definition of done (ring of eight yards, plaza, Beacon, Lantern, shop panel, Sunrise panel, walk mode) is superseded and moves to Stage 2 or later. **Why:** the game rests on one bet: a person can tap a tile on a phone, read the beam and want to keep going. Nothing built so far tests that bet, and the full contract needed all 16 unwritten modules before anyone could find out.
+*D54 item 3 says where "or later" lands: the plaza, the bridges and walk mode come after launch. Stage 2 has a minimal ring only.*
 
 ### D27 — The scripted first minute is part of the Toy (2026-12-15)
 It is not a later polish pass. In the Toy:
@@ -115,7 +116,8 @@ Built and fitted during Stage 2, using playtest replays (D33) to recalibrate the
 - The first run tops out around 9x9 and tier 12.
 - Each of the first five or six Sunrises unlocks one named thing, shown in advance: tunnels, 10x10, a trait family, 11x11, tiers 13-16.
 - Targets: run 2 takes at most 60-70% of the time of run 1, and an engaged player does not reach full content before about day 14-21.
-- A new yard after a Sunrise must not come back to an empty Lantern. Either an "afterglow" floor is added, or Sunrise is only offered at the start of a session. Which one is not decided yet; the simulator will decide.
+- A new yard after a Sunrise must not come back to an empty Lantern. Either an "afterglow" floor is added, or Sunrise is only offered at the start of a session. Which one is not decided yet; the simulator will decide. (D54 item 10 leaves this open on purpose.)
+- *D54 item 5:* the trait family is a later rung. The first Sunrise offers three plain yards that differ in rock and geode layout only.
 
 **Why:** the project's own simulator shows the long curve is broken. A five-minute session returns to 300 minutes of income, and a casual player has 8 Sunrises by day 7.
 
@@ -129,7 +131,7 @@ What is recorded: the onboarding funnel with step timing; one event per goal com
 Each session is recorded as an action stream: a timestamp plus the action table already passed to `Game.dispatch`. The stream is replayed offline through the same reducer and solver. That gives, per tester, the time to each milestone, the wait between purchases and the layout efficiency. The bots are recalibrated from these, replacing the invented personas. **Why:** the game is one deterministic reducer (D2, D21), so a list of actions reproduces a session exactly. A handful of playtests then yields real pacing tables.
 
 ### D34 — The shop is on at public launch: small, flag-gated, and late in the session (2026-12-15)
-It is never shown in the first 10 minutes or before the first expansion. It is not held back behind a retention gate. It is held back behind a correctness gate: every item has been bought once on a test account and granted exactly once, including after rejoining, and the first-session funnel is instrumented.
+It is never shown in the first 10 minutes or before the first expansion. ("The first 10 minutes" means the player's first 10 minutes of play ever, not of each session: D54 item 18.) It is not held back behind a retention gate. It is held back behind a correctness gate: every item has been bought once on a test account and granted exactly once, including after rejoining, and the first-session funnel is instrumented.
 - Launch catalogue: the passes Double Glow and Long Night Lantern; the products Light the Beacon, Time Skip 15 min, 1 h and 8 h, and a reworked Starter Kit (D36).
 - Deferred until their features exist and players ask: Spectrum Pack (cosmetics need to be visible from a distance first) and Blueprint Book (a Sunrise invalidates saved layouts, and one free slot for everyone covers the use).
 
@@ -144,13 +146,13 @@ New: until now nothing said when an offer appears. At most one offer surface per
 **Why:** [[Monetization]] listed items and rules but no moment at which any item is offered. The Lantern is the largest source of Glow ([[Economy Simulation]]), which makes the return screen the natural place for an exact-value offer.
 
 ### D36 — The Starter Kit is reworked (2026-12-15)
-It becomes the cheapest durable purchase in the shop. Its contents are things a new player can read at that moment: one permanent beam palette of their choice, an immediate 1-hour Time Skip with the exact Glow shown, and three mirrors per run. The lens and the 5,000 Glow are dropped. The new price is not decided yet. **Why:** 5,000 Glow is about two minutes of play before minute 5 and nothing after minute 10, and the lens cannot be placed until the yard is 8x8.
+It becomes the cheapest durable purchase in the shop. Its contents are things a new player can read at that moment: one permanent beam palette of their choice, an immediate 1-hour Time Skip with the exact Glow shown, and three mirrors per run. The lens and the 5,000 Glow are dropped. The proposed price is 49 Robux (D54 item 9), and the palette is a choice of one from three (D54 item 19). **Why:** 5,000 Glow is about two minutes of play before minute 5 and nothing after minute 10, and the lens cannot be placed until the yard is 8x8.
 
 ### D37 — Time Skips and Rays: only two boards are purchase-proof for now (2026-12-15, corrects D8)
 As built, Glow from a Time Skip counts toward run Glow and therefore toward Rays. So "no purchase can move a leaderboard" (rule 7 in [[Monetization]], D8) is false for the Brightest Yard board. The fix is tied to D30: with Rays capped per Sunrise the runaway disappears. Until D30 is fitted, the vault says plainly that only Daily Beam and Longest Beam are purchase-proof. Boards are not in the launch build anyway (D40). A Time Skip is never labelled "saves N minutes of play". It shows the Glow and what that Glow buys. **Why:** the revenue critique checked the code. At the engaged bot's minute 60, an 8-hour skip is about 215B Glow, roughly 10.8 times the Sunrise threshold, which gives 16 Rays where a free player gets 5.
 
 ### D38 — The Beacon counts active players (2026-12-15, replaces D19)
-Charge needed = 10 x the number of players who caught a star in the last few minutes (minimum 1), not 10 x the players present. A new player's catches count double until their first Aurora, aiming at a first Aurora around minute 5-6. The D19 uptime check is re-run when this is built (Stage 2). How many minutes "the last few minutes" means is not decided yet. **Why:** players who are idle raise the bar without filling it, and the simulator put a casual player's first Aurora at about 14 minutes when alone, which is after a median session has ended.
+Charge needed = 10 x the number of players who caught a star in the last few minutes (minimum 1), not 10 x the players present. A new player's catches count double until their first Aurora, aiming at a first Aurora around minute 5-6. The D19 uptime check is re-run when this is built (Stage 2). "The last few minutes" starts at 3 minutes and is tuned in Stage 2 (D54 item 9). **Why:** players who are idle raise the bar without filling it, and the simulator put a casual player's first Aurora at about 14 minutes when alone, which is after a median session has ended.
 
 ### D39 — Goals become three visible layers (2026-12-15)
 Instead of 40 milestones in a row:
@@ -170,13 +172,15 @@ Deferred to data-chosen updates after launch:
 - Meteor Showers, constellations, Spark Posts, friend bonus, plaza boards, Longest Beam, calendar
 - rewarded video hook (ready to switch on at 2,000 monthly visitors)
 
+*D54 adds to this list: the plaza, bridges and walk mode (item 3), the dawn sweep and the Photo button (item 22), and the cosmetics ladder (item 29). D54 item 27 also corrects the last line: the rewarded video hook is not in the launch build, and is built when monthly visitors approach 2,000.*
+
 No season pass, subscription, sales, A/B experiments or paid randomness in year one. **Why:** the old M4 chose its systems before any retention window had been measured, and several of them need a server population a new game will not have. The weakest measured window should choose what gets built next (Stage 3).
 
 ### D41 — Returning-day sessions that reach 10 minutes become a headline number (2026-12-15)
 The day-2 session is designed to get there naturally: collect, spend with upgrade-all, Sunrise and rebuild, catch stars to an Aurora. No reward is ever gated behind a 10-minute timer. **Why:** Creator Rewards pay per Active Spender only for sessions of 10 minutes or more, and a natural idle check-in is 2-3 minutes.
 
 ### D42 — Paid private servers go on the launch checklist (2026-12-15)
-At a low price, after confirming the Beacon maths at 1-8 players. The exact price is not decided yet. **Why:** it is a Creator Hub setting that needs no code, and it is recurring income that promises no new content.
+At a low price, after confirming the Beacon maths at 1-8 players. The proposed price is 50 Robux a month (D54 item 9); the owner sets it. **Why:** it is a Creator Hub setting that needs no code, and it is recurring income that promises no new content.
 
 ### D43 — The owner is a parallel track, not the last step (2026-12-15)
 Owner tasks are written as steps of 15 minutes or less that say exactly what to send back. The long-lead ones start now. The steps are in [[Owner Track]]. **Why:** the old plan used the owner once, at the very end. Some steps have waiting time that no amount of code shortens, and Stage 0 cannot start without the owner.
@@ -217,9 +221,11 @@ A 10-minute session on a real low-end Android phone (2-4 GB RAM), with the frame
 
 ### D51 — Two experiences (2026-12-15)
 A private "DEV - Glowyard" now, and a separate production experience at launch. **Why:** data stores are per game, and "Enable Studio Access to API Services" must never be on for the live game.
+*D54 item 16: the production experience also gets its own API key. The DEV key never gains access to it.*
 
 ### D52 — Look is a gate item, not an afterthought (2026-12-15)
 The Toy stays greybox (plain shapes, no art) on purpose. But before any art pass: the owner supplies or approves reference images, I write a one-page art spec (palette, materials, lighting), all UI goes through one Theme module, and Toy testers are asked whether it looks like a finished game. **Why:** an honest post-mortem of a Claude-built game, [6 Mistakes That Killed My Roblox Game (I Built It With Claude)](https://www.youtube.com/watch?v=ccZnA-t0JDc), reports that the first player comment was "just AI slop" because the menus looked undesigned, and that the phone layout was broken.
+*D54 item 6 names the stage: the art pass happens inside Stage 2, after the Stage 1 gate passes and before the device gate and the store page.*
 
 ### D53 — Creator Rewards facts to plan around (2026-12-15)
 - Daily Engagement pays 5 Robux per Active Spender per day, only if the game is among the first three they launch that day and they spend 10+ minutes in it. Time is summed across visits that day.
@@ -228,3 +234,38 @@ The Toy stays greybox (plain shapes, no art) on purpose. But before any art pass
 - Roblox's own staged playtest ladder (small group, then a limited-time public test, then open beta) is the model for Stages 1 and 2.
 
 **Why:** these are the platform's published terms: [Creator Rewards](https://create.roblox.com/docs/creator-rewards) and [Recommended strategies](https://create.roblox.com/docs/get-started/strategies).
+
+### D54 — Open points settled (2026-12-15)
+While the vault was being rewritten for the replan, 31 points turned out to be left open by D23 to D53. This entry settles them. It extends those decisions and carries the same weight. Item 10 is left open on purpose, and it is the only one.
+
+1. **Stage 0 needs owner steps O3 and O4:** the DEV experience and the API key. O1, O2 and O5 are wanted at the same time but do not block it. *Why:* the replan said "one owner step", which was loose wording. Publishing a build and running code in it needs an experience and a key, nothing else.
+2. **The research covered 99 rated sources:** 30 YouTube videos, 20 official Roblox videos and 49 guide pages. *Why:* "about 60" in the replan brief was wrong. 99 is the count in [[Game-Building Research (Dec 2026)]].
+3. **Plaza features, bridges and the designed "walk mode" come after launch** (the Stage 3 backlog). In Stage 2 the avatar spawns at its own yard on a minimal ring, and nothing is built for walking around. *Why:* D26 said "Stage 2 or later" and Stage 2 only has a minimal ring. Everything that needed the plaza (boards, Spark Posts) is already deferred by D40.
+4. **Stage 2 includes a one-page Atlas** with 12-16 species, revealed at the first lit geode (D45). *Why:* the mid goal layer (D39) points at "the nearest Atlas page", so it needs a page to point at.
+5. **Yard traits arrive as a later rung of the Sunrise ladder (D30), not with the first Sunrise.** The first Sunrise offers three plain yards that differ in rock and geode layout only. *Why:* D30 already names "a trait family" as one of the ladder's unlocks, and no trait is built yet.
+6. **The art pass happens inside Stage 2:** after the Stage 1 gate passes, before the device gate and the store page. The Toy itself is greybox. *Why:* D52 made the look a gate item without naming a stage. The phone test and the store screenshots should be made on the build that has the art.
+7. **D45 (vocabulary and HUD cut) is Stage 2 work.** *Why:* the Toy already follows it by revealing tray buttons one at a time. The panels D45 hides do not exist before Stage 2.
+8. **Stage 2 gate pass marks, other than day-1 retention:** the benchmark line Roblox shows on each chart of the Home Recommendations dashboard, where one exists. They are written into [[Roadmap]] as numbers once the first 72 hours of data show what the dashboard offers. Until then only day-1 retention is fixed (about 10% to continue, target 15-20%). *Why:* I have no numbers of my own for the other charts, and I have not seen that dashboard yet.
+9. **Suggested prices:** the reworked Starter Kit at 49 Robux, a paid private server at 50 Robux a month. Prices are always fetched live and never hard-coded, and the owner sets them in Creator Hub. **The Beacon's "last few minutes" (D38) starts at 3 minutes** and is tuned in Stage 2. *Why:* both prices are my proposals with no data behind them. Three minutes is the length of an Aurora.
+10. **Left open on purpose: the "afterglow" floor versus offering Sunrise only at the start of a session (D30).** *Why:* the simulator run in Stage 2 decides.
+11. **`tests/lib/ServerSandbox.luau` stays parked and untouched** until the Stage 2 review of the save and store services. That review either uses it for unit tests of the locking and retry logic or deletes it. It is not extended before then. *Why:* it holds stand-ins for Roblox services and no spec uses it. Whether it is worth keeping depends on a review that has not happened.
+12. **The in-engine spec run (Stage 0 gate) is done with a second Rojo project file** that builds a test-only place mirroring the repository layout, `src` and `tests` side by side. A runner task executes every spec that does not depend on Lune-only libraries and returns pass and fail counts per spec. Specs that need Lune (the pacing spec, which drives the bot) are listed as skipped, not failed. *Why:* with the same layout, the spec files' relative requires resolve unchanged, so the specs that run in Roblox are the same files that run here.
+13. **SMOKE-2 builds the one Stage 0 starter yard** with `YardBlueprint` and `BlueprintBuilder` and returns part counts and bounds. It does not call `WorldService`. *Why:* `WorldService` is still a skeleton.
+14. **Boot scripts are staged.** `Main.server` and `Main.client` start only what the current stage has implemented, listed explicitly in the file. The full boot order stays documented in [[First Playable Contract]] for Stage 2. *Why:* a boot script written for the full contract calls skeletons and stops with an error.
+15. **For Route B the code is pushed to the work branch before the engine run.** A chunk counts as done only after the run passes; the commit is then tagged or noted in [[Verified in Engine]]. *Why:* the code reaches the owner's computer by Git, so it has to be pushed before it can be run there.
+16. **The production experience gets its own API key,** with the least access it needs. The DEV key never gains access to it. `Catalog` ids are held per environment and chosen by the running experience's id; the shape is fixed in Stage 2. *Why:* a mistake made with the test key must not be able to reach the live game, and passes and products have different ids in each experience.
+17. **Extra key permissions are added when first needed, one owner request each:** session logs, analytics, creating passes and products. *Why:* a key should not carry access that nothing uses yet.
+18. **"Never shown in the first 10 minutes" (D34) means the player's first 10 minutes of play ever,** not of each session. The first expansion must also have happened. *Why:* D34 did not say which. Read per session, it would hide the shop from every returning player, and the Lantern return screen is the main offer surface (D35).
+19. **The Starter Kit's palette is a choice of one from the three non-default palettes that ship at launch.** A small picker is part of Stage 2. The kit's 1-hour skip does not count against the daily Time Skip guard. The guard stays a flat count per day for now and is revisited with D30. *Why:* D36 promised a palette "of their choice" while the Spectrum Pack is deferred, so the choice has to be small.
+20. **The Roblox Plus perk is kept:** +10% Glow and a neutral "Get Roblox Plus" link. Its only surface is the rotating line on the Lantern return screen (D35 surface 1). *Why:* the perk is already in the rules code, the replan did not mention it, and D35 allows three surfaces and no others.
+21. **A Time Skip line shows three things:** the Glow amount, the most valuable thing that Glow affords right now, and, in plain words, that it counts toward the next Sunrise. The exact wording is settled when the shop is built. *Why:* D37 admits that bought Glow counts toward Rays, so the line says so.
+22. **The light column above each yard is Stage 2. The dawn sweep (+10% for everyone when someone takes a Sunrise) and the Photo button go to the Stage 3 backlog.** *Why:* the column is the cheap ambient sign that other people are there. The other two were in the older design and in no stage.
+23. **The glossary (D45) is written at the start of Stage 2. Glim, the mascot, says nothing in the Toy:** hints are highlights and ghost pieces, not text. Whether Glim returns is a Stage 2 decision made with the art pass. *Why:* the Toy is tested with no help and no reading (D27).
+24. **For the D28 assertion, "a new thing" means one of four:** a yard expansion; the first placement of a new kind of piece; the first star caught; or a goal reward that unlocks something. A new crystal tier does not count. *Why:* the pacing spec needs a definition it can check.
+25. **The simulator's first star is made to match the script** (fixed near 45 s) in the D28 refit. *Why:* the simulator used an ordinary random star, while D27 scripts the first one.
+26. **Stall-hint delays (D27) are new Balance keys, added in Toy chunk 5.** *Why:* D27 says the delays are read from Balance, and the keys did not exist.
+27. **The rewarded-video hook is a post-launch update,** built when monthly visitors approach 2,000. It is not in the launch build. *Why:* it cannot be switched on below 2,000 monthly visitors, so building it earlier buys nothing.
+28. **The retention critique's ceiling on unbroken waits in a long sitting is revisited after the Sunrise ladder (D30) is fitted.** *Why:* it is simulator work, which D29 freezes.
+29. **The cosmetics ladder beyond the kit's palette choice goes to the Stage 3 backlog with the Spectrum Pack:** a free palette pick for everyone, tap-to-preview, the native pass trial, single palettes as products. *Why:* D34 holds the Spectrum Pack until cosmetics can be seen from a distance and players ask. The rest of the ladder waits with it.
+30. **Live config values reach the client through the existing `live` key of the state sync.** The server reads the config snapshot and sends overrides in `live`. The client applies them to its copy of Balance before it computes prices. Details are fixed when D32 is built. *Why:* the client computes prices from its own copy of the rules (D21), so a changed value has to reach that copy.
+31. **The first-minute beat table (second to event) is the acceptance test for Toy chunk 5** and for the step timing of the onboarding funnel (D32). *Why:* the script in D27 is already a list of timed events, so one table can serve both.

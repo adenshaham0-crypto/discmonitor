@@ -6,7 +6,7 @@ updated: 2026-12-15
 ---
 # Game-Building Research (Dec 2026)
 
-What I learned from the research the owner asked for on 2026-12-15: how profitable games are built, and how Roblox games are built with AI. Every source is listed with its link and rating in [[Research Sources (Dec 2026)]]. Three reviews of the old plan against these lessons are in [[Plan Critiques (Dec 2026)]]. What changed is in [[Replan (Dec 2026)]] and [[Decisions]] (D23-D53).
+What I learned from the research the owner asked for on 2026-12-15: how profitable games are built, and how Roblox games are built with AI. Every source is listed with its link and rating in [[Research Sources (Dec 2026)]]. Three reviews of the old plan against these lessons are in [[Plan Critiques (Dec 2026)]]. What changed is in [[Replan (Dec 2026)]] and [[Decisions]] (D23-D54).
 
 ## What I looked at
 - **99 sources**: 30 YouTube videos, 20 official Roblox videos and 49 official Roblox guide pages.
@@ -107,7 +107,7 @@ Daily Engagement pays 5 Robux per Active Spender per day, only if the game is am
 
 ## Analytics, configs and experiments
 - **A remote flag is a kill switch.** A config change reaches all players in about 15 seconds to a minute, with no publish. [Experience configs](https://create.roblox.com/docs/production/configs), official guidance. D32: every product and pass perk reads a flag.
-- **Configs live on the server.** Values must be passed on to players' devices. [How to use Configs and Experimentation to grow your game faster](https://www.youtube.com/watch?v=-CdXP025MvU), experienced practitioner. How live values reach Glowyard's client copy of the rules is not decided yet.
+- **Configs live on the server.** Values must be passed on to players' devices. [How to use Configs and Experimentation to grow your game faster](https://www.youtube.com/watch?v=-CdXP025MvU), experienced practitioner. In Glowyard the server reads the config and sends overrides to the client in the existing `live` key of the state sync, and the client applies them to its copy of Balance before it computes prices (D54 item 30). Not built yet.
 - **A/B tests need volume.** Games under about 1,000 daily users may learn nothing, and tests run 14-60 days. [Experiments](https://create.roblox.com/docs/production/experiments), official guidance. D40: none in year one.
 - **Count how many new players finish each first-session step, treat five minutes as the deadline for fun, and track where currency comes from and goes.** [Retention](https://create.roblox.com/docs/production/analytics/retention) and [Roblox Creator Docs: Balance virtual economies](https://create.roblox.com/docs/production/game-design/balance-virtual-economies), official guidance. D32. The lead metric for week one is 5-minute survival.
 

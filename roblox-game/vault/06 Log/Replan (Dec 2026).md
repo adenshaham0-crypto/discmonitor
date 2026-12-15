@@ -5,7 +5,7 @@ date: 2026-12-15
 ---
 # Replan (Dec 2026)
 
-The owner asked for research into how profitable games are built, including videos about building Roblox games with AI, and then for any changes and replanning needed. This page is the result in plain words. The full records are D23 to D53 in [[Decisions]], the checklists are in [[Roadmap]], and the evidence is in [[Game-Building Research (Dec 2026)]], [[Plan Critiques (Dec 2026)]] and [[Research Sources (Dec 2026)]].
+The owner asked for research into how profitable games are built, including videos about building Roblox games with AI, and then for any changes and replanning needed. This page is the result in plain words. The full records are D23 to D53 in [[Decisions]], with D54 for the points they left open, the checklists are in [[Roadmap]], and the evidence is in [[Game-Building Research (Dec 2026)]], [[Plan Critiques (Dec 2026)]] and [[Research Sources (Dec 2026)]].
 
 ## What was wrong with the old plan
 The design holds up: its ethics, its first ten seconds and its tested rules. The plan around it was wrong.
@@ -31,21 +31,36 @@ The design holds up: its ethics, its first ten seconds and its tested rules. The
 |---|---|---|
 | **Stage 0 - Engine smoke** | One hard-coded starter yard in a real Roblox place. The existing tests also run inside Roblox where possible. | The place loads with no errors, the yard is visible, and the in-engine test run matches the run here. |
 | **Stage 1 - Yard Toy** | Private. One yard: the scripted first minute, mirrors, crystals, upgrades, expanding to 7x7, the first prism, a star, 6-8 goals. No saving, no other players, no shop. Six chunks, each run in the engine. | Five people on phones, sound off, no help. At least 4 of 5 each time: place the first mirror within 20 s unaided; buy something within 60 s; can say what they are doing and why at 60 s. At least 3 of 5 each time: flip a mirror unprompted within 2 minutes; still playing at 5 minutes. The pass marks are my proposal; the owner may change them. |
-| **Stage 2 - Thin public build** | Public and measured. The Toy plus saving, the Lantern and return screen, stars with Beacon and Aurora, about 20 goals, one Sunrise, upgrade-all, telemetry, the small shop, eight plots per server. With the owner's key I publish routine updates myself. | Judged after a few hundred new players and at least 72 hours of data. Lead number for week one: 5-minute survival. Day-1 retention at or above about 10% (the platform median) to keep investing; the target is 15-20%. Also watched: first-play bounce, first expansion, Lantern collection, Sunrise by day 3, returning sessions that reach 10 minutes. |
+| **Stage 2 - Thin public build** | Public and measured. The Toy plus saving, the Lantern and return screen, stars with Beacon and Aurora, about 20 goals, a one-page Atlas, one Sunrise, upgrade-all, telemetry, the small shop, eight plots per server with a light column above each, and the art pass (D54). With the owner's key I publish routine updates myself. | Judged after a few hundred new players and at least 72 hours of data. Lead number for week one: 5-minute survival. Day-1 retention at or above about 10% (the platform median) to keep investing; the target is 15-20%. Also watched: first-play bounce, first expansion, Lantern collection, Sunrise by day 3, returning sessions that reach 10 minutes. |
 | **Stage 3 - Data-chosen updates** | The weakest measured number picks the next update. Default first update: Daily Beam and Today's modifier. One or two weeks each. | None; it repeats. |
 
 ## What I need from the owner
-The steps are written out in [[Owner Track]]. None has been done yet, and Stage 0 cannot start without the first ones.
+The steps are written out in [[Owner Track]]. Stage 0 needs two of them: the DEV experience (O3) and the API key (O4). The rest of the "Now" group is wanted at the same time but does not block it (D54 item 1).
 
 - **Now:** check the name "Glowyard" in Roblox search, check the account, create a private "DEV - Glowyard" experience and an API key for it, and install the Roblox app on a phone. The key is never pasted into chat.
 - **Soon:** turn on Studio's MCP server on a computer, so an agent can see the screen.
 - **Before the Toy test:** pick or approve reference images, and find five people who will play for five minutes.
-- **Before public launch:** the content questionnaire, the store page, a test purchase of each item, and a separate production experience.
+- **Before public launch:** the content questionnaire, the store page, a test purchase of each item, the prices, and a separate production experience with its own API key (D54 items 9 and 16).
 
 ## Cut or deferred
 - **Not before launch (D40):** Atlas beyond 12-16 species, Daily Beam and Today's modifier, the "Lantern full" notification, the Invite button, Hint (unless Toy testers get stuck), Meteor Showers, constellations, Spark Posts, friend bonus, plaza boards, Longest Beam, the calendar, the rewarded video hook.
+- **Also not before launch (D54):** the plaza, bridges and walk mode; the dawn sweep; the Photo button; the cosmetics ladder beyond the Starter Kit's palette choice. The rewarded video hook is built only when monthly visitors approach 2,000.
 - **Not in the launch shop (D34):** Spectrum Pack and Blueprint Book.
 - **Not in year one:** season pass, subscription, sales, A/B experiments, paid randomness.
+
+## Open points settled afterwards (D54)
+The replan left 31 smaller points open. I settled them the same day as D54 in [[Decisions]]. The ones an owner will notice:
+
+- **Stage 0 needs two owner steps, O3 and O4,** not one.
+- **The art pass happens inside Stage 2:** after the Yard Toy test has passed, and before the phone test and the store page. The Toy stays plain.
+- **Stage 2 gains** a one-page Atlas with 12-16 species, a light column above each yard, and a glossary written at its start.
+- **After launch, not before:** the plaza, bridges and walk mode, the dawn sweep, the Photo button, the wider cosmetics ladder, and the rewarded video hook.
+- **The first Sunrise offers three plain yards.** Yard traits come on a later step of the ladder.
+- **Prices I propose, with no data behind them:** Starter Kit 49 Robux, paid private server 50 Robux a month. The owner sets the real prices in Creator Hub.
+- **"No shop in the first 10 minutes" means a player's first 10 minutes ever,** not of each session.
+- **The public game gets its own API key.** The test key never reaches it. Extra permissions are asked for one at a time, when first needed.
+- **Pass marks for the Stage 2 gate,** other than day-1 retention, are the benchmark lines on Roblox's own dashboard. They become numbers after the first 72 hours of data.
+- **One point stays open on purpose:** how a new yard avoids an empty Lantern after a Sunrise. The simulator run in Stage 2 decides.
 
 ## What stays
 - One set of pure rules shared by server and client, all tuning numbers in Balance, content as data rows.

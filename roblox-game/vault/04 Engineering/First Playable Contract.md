@@ -6,7 +6,9 @@ updated: 2026-12-15
 # First Playable Contract
 
 > [!warning] Partly superseded on 2026-12-15
-> The interfaces, names, state keys and remotes in this contract still stand. Its definition of done is superseded by D26 (the Yard Toy), and the scope it describes is now split across Stage 1 - Yard Toy and Stage 2 - Thin public build ([[Roadmap]], [[Decisions]]). A Yard Toy contract will be written as the first step of Stage 1. Three of the closing rules below are also out of date: "done when `tools/verify.sh` passes" (now D23: done means it ran in Roblox), the headless runtime (abandoned, D24), and "no uploaded assets of any kind" (now a default, D44).
+> The interfaces, names, state keys and remotes in this contract still stand. Its definition of done is superseded by D26 (the Yard Toy), and the scope it describes is now split across Stage 1 - Yard Toy and Stage 2 - Thin public build ([[Roadmap]], [[Decisions]]). The Toy's own contract is [[Yard Toy Contract]]. Three of the closing rules below are also out of date: "done when `tools/verify.sh` passes" (now D23: done means it ran in Roblox), the headless runtime (abandoned, D24), and "no uploaded assets of any kind" (now a default, D44).
+>
+> D54 settles three more points that touch this contract. The plaza, the bridges and walk mode named below come after launch (item 3). Boot is staged: `Main.server` and `Main.client` start only what the current stage has implemented and list it in the file, and the full boot order below stays as the reference for Stage 2 (item 14). The `live` state key will also carry live config overrides from the server to the client's copy of Balance (item 30).
 
 What the first playable build consists of, which module owns what, and the exact interfaces between them. General conventions and the foundation APIs (Net, DataService, MonetizationService, StateService, UI Kit) are in [[Architecture]]; this note adds the game layer on top. The rules themselves are already built and tested as pure modules (see [[Systems Map]]): **glue code never re-implements a rule, it calls `Shared/Logic/Game`.**
 

@@ -23,7 +23,7 @@ The owner's part of Routes A, C1 and B is written out step by step in [[Owner Tr
 
 **Order chosen:** Route A first, then C1, then B as soon as the owner has about 45 minutes at a computer. C2 is a fallback.
 
-**Two experiences (D51).** Everything on this page runs against a private experience named "DEV - Glowyard". A separate production experience is created at launch. Data stores belong to one experience, so test saves can never touch live saves. The setting "Enable Studio Access to API Services" is only ever turned on for DEV, never for the live game.
+**Two experiences (D51).** Everything on this page runs against a private experience named "DEV - Glowyard". A separate production experience is created at launch. Data stores belong to one experience, so test saves can never touch live saves. The setting "Enable Studio Access to API Services" is only ever turned on for DEV, never for the live game. The production experience gets its own API key with the least access it needs, and the DEV key never gains access to it (D54 item 16).
 
 ## Route A. Cloud only: publish the place, run Luau in it
 
@@ -83,7 +83,7 @@ All endpoints are on `https://apis.roblox.com`. `{u}` is the Universe ID, `{p}` 
 7. **Read the log.** `GET /cloud/v2/{path}/logs?view=STRUCTURED` after completion. Each `print()` is one message. STRUCTURED adds `messageType` (`OUTPUT`, `INFO`, `WARNING`, `ERROR`) and `createTime`. Up to 10000 per page, `nextPageToken` for more. Limit 45/min.
 8. **Bundle.** Many checks go into one task that returns a single JSON table, because of the 5/min limit on creating tasks. I always use the versioned endpoint, so the result is tied to the version just published.
 9. **Optional settings with the same key.** `PATCH /cloud/v2/universes/{u}/places/{p}?updateMask=serverSize` with `{"serverSize": 8}` (scope `universe.place:write`). `PATCH /cloud/v2/universes/{u}?updateMask=mobileEnabled,tabletEnabled,desktopEnabled` (scope `universe:write`).
-10. **Later, store items.** `POST /game-passes/v1/universes/{u}/game-passes` and `POST /developer-products/v2/universes/{u}/developer-products`, multipart with name, description, price, isForSale. They return `gamePassId` and `productId`, which I write into `src/shared/Config/Catalog.luau`. Scopes `game-pass:write` and `developer-product:write`. BETA. Limits 5/s and 3/s. The key from owner step O4 does not carry these two scopes. They are added when needed, through the "Add a permission to the key" step in [[Owner Track]].
+10. **Later, store items.** `POST /game-passes/v1/universes/{u}/game-passes` and `POST /developer-products/v2/universes/{u}/developer-products`, multipart with name, description, price, isForSale. They return `gamePassId` and `productId`, which I write into `src/shared/Config/Catalog.luau`. Ids are held per environment and chosen by the running experience's id, because DEV and production items have different ids; the shape is fixed in Stage 2 (D54 item 16). Scopes `game-pass:write` and `developer-product:write`. BETA. Limits 5/s and 3/s. The key from owner step O4 does not carry these two scopes. They are added when first needed, one owner request each, through the "Add a permission to the key" step in [[Owner Track]] (D54 item 17).
 
 ### Documented limits
 - **Task:** script up to 4 MB. Runs up to 5 minutes (`timeout` defaults to 5 minutes). Return values up to 4 MB as JSON. 450 KB of log kept, older lines discarded. Task information kept 24 hours. At most ten incomplete tasks per place.
@@ -114,7 +114,7 @@ This adds the missing client. It is the only proof of real touch input and of ho
 
 ### What it needs
 - Everything in Route A.
-- `universe:read` on the key (owner step O4 includes it). `universe.analytics:read` for grouped error details and for analytics; O4 does not include it, so it is added when needed ([[Owner Track]], "Add a permission to the key"). Possibly the "QueryPlaySessions" operation on "universe-session-metadata-service": one guide page asks for it while the spec lists `universe:read`. Which one the key form shows has to be tried.
+- `universe:read` on the key (owner step O4 includes it). `universe.analytics:read` for grouped error details and for analytics; O4 does not include it, so it is added when first needed ([[Owner Track]], "Add a permission to the key"; D54 item 17). Possibly the "QueryPlaySessions" operation on "universe-session-metadata-service": one guide page asks for it while the spec lists `universe:read`. Which one the key form shows has to be tried.
 - A phone with the Roblox app, signed in as the experience's owner (owner step O5). A private experience is playable by its creator: "new games are only accessible to you as the creator".
 - For early testers: up to 10 friends within the documented age ranges. The owner may be asked for an age check.
 - Cost: none stated.
@@ -233,7 +233,7 @@ By itself, nothing about a running game. The documentation does not say the scri
 - **Not stated:** whether RunScript needs a signed-in Studio for a local file; exit codes; whether the script can yield or start a playtest; whether `--outputFile` captures warnings and errors; any time limit.
 
 ## What the key lets me do, and what stays with the owner
-With the owner's key I can publish the place, set the server size to 8, set device flags, create game passes and developer products and write their ids into `Catalog.luau`, restart servers, and read sessions, logs and analytics. The documentation also has a guide for updating icons and thumbnails through Open Cloud; the runbook names the guide but records no endpoint details, so that part is not written up here.
+With the owner's key I can publish the place, set the server size to 8, set device flags, create game passes and developer products and write their ids into `Catalog.luau`, restart servers, and read sessions, logs and analytics. Not all of that is on the key from the start: the permissions for session logs, analytics and creating passes and products are added when first needed, one owner request each (D54 item 17). The documentation also has a guide for updating icons and thumbnails through Open Cloud; the runbook names the guide but records no endpoint details, so that part is not written up here.
 
 Still owner-only: account verification and 2-step verification, creating the API key, the content questionnaire, audience and release settings, and the avatar type (R15). The avatar setting appears only on a cookie-authenticated `develop.roblox.com` endpoint, so it probably stays manual (inference).
 
@@ -295,9 +295,11 @@ Only the pure folders are swept: `Shared/Util`, `Shared/Config`, `Shared/Logic` 
 - A golden mismatch: a difference in numbers or strings between Lune and Roblox.
 
 ### SMOKE-2: world generation
-Route A. The runbook's version requires `ServerScriptService.Server.Services.WorldService`, calls `init()`, and returns the counts and bounding boxes of the generated plots.
+Route A. SMOKE-2 builds the one Stage 0 starter yard with `YardBlueprint` and `BlueprintBuilder` inside the task and returns its part counts and bounds. It does not call `WorldService` (D54 item 13).
 
-`WorldService` and `WorldGen` are still skeletons that throw "not implemented" ([[Systems Map]]), so that version cannot pass today. Stage 0 asks for less: one hard-coded starter yard drawn by the existing `YardBlueprint` and `BlueprintBuilder`. My reading is that the first SMOKE-2 run builds that one yard inside the task and returns its part count and bounding box, and the `WorldService` version follows when the ring of plots is built in Stage 2. This reading is mine; the exact SMOKE-2 script is not decided yet.
+The reason: `WorldService` and `WorldGen` are still skeletons that throw "not implemented" ([[Systems Map]]). The runbook's version of this test requires `ServerScriptService.Server.Services.WorldService`, calls `init()`, and returns the counts and bounding boxes of the generated plots. That version cannot pass today. It follows when the ring of plots is built in Stage 2.
+
+The task script is `tools/cloud/tasks/smoke2.luau`. A run in this form is recorded in [[Verified in Engine]].
 
 ### SMOKE-3: a DataStore round trip
 Route A. Set, get and remove one throwaway key in a data store of the DEV experience.
@@ -305,12 +307,24 @@ Route A. Set, get and remove one throwaway key in a data store of the DEV experi
 ### SMOKE-4: first proof on a client
 Route C1. The owner opens the private place on a phone for one minute, and I pull that session's client and server logs.
 
+### The in-engine spec run
+Route A. This is how "the in-engine spec run matches the Lune run" is checked (D54 item 12).
+
+- A second Rojo project file, `specs.project.json`, builds a test-only place that mirrors the repository layout: `src` and `tests` side by side. The existing spec files' relative requires then resolve unchanged, so the files that run in Roblox are the same files that run under Lune.
+- A runner task executes every spec that does not depend on Lune-only libraries and returns pass and fail counts per spec.
+- Specs that need Lune are listed as skipped, not failed. The pacing spec is one: it drives the economy bot.
+- A pass means the same pass count as the Lune run for every spec that ran in both, and no failures.
+
+The project file, the runner task (`tools/cloud/tasks/run_specs.luau`) and the driver (`tools/cloud/specs.sh`) are written. The run has not been made against Roblox yet, so one assumption is still untested: that relative requires resolve between `src` and `tests` in the test place the way they do on disk.
+
 ### How the smoke tests meet the Stage 0 gate
 | Gate item | What answers it |
 |---|---|
 | The place loads with no errors in the Output or log | SMOKE-1 and SMOKE-2 for the server side. A real boot with a client is first seen in SMOKE-4 (logs) or in a Route B playtest. |
 | The yard is visible (a screenshot or the owner's eyes) | SMOKE-4 (the owner's eyes and a phone screenshot) or a Route B `screen_capture`. Route A cannot show this. |
-| The in-engine spec run matches the Lune run | Not designed yet. SMOKE-1 compares a few golden values only. The 521 specs live in `tests/`, outside the place, and they load modules by file path; one spec uses Lune's own libraries and one uses the economy bot in `tools/`. How the suite is carried into a task, and which specs can run there, is not decided yet. |
+| The in-engine spec run matches the Lune run | The in-engine spec run above (D54 item 12): a test-only place built from a second Rojo project file, a runner task that returns pass and fail counts per spec, and the Lune-only specs listed as skipped. Not run yet. SMOKE-1 compares a few golden values only. |
+
+The boot scripts are staged (D54 item 14): `Main.server` and `Main.client` start only what the current stage has implemented, listed explicitly in the file. The full boot order stays documented in [[First Playable Contract]] for Stage 2.
 
 ## Open questions that only trying will answer
 - **Relative string requires.** Do `require("./Sibling")` and `require("../Util/Rng")` resolve between ModuleScripts in the real engine as they do under Lune? My copy of the documentation only mentions "absolute require-by-string semantics" on the command-line page and has no reference page for `require`. SMOKE-1 answers it.
@@ -342,7 +356,7 @@ One chunk per session. A chunk is small, about one system, and small enough to r
    - rules, module loading, world generation, saving: Route A;
    - anything on screen or under a finger: Route B for an agent's eyes, Route C1 for a real phone;
    - a build goes to the owner's phone only after a Route A task has passed on that same version.
-5. **Commit.** For Route B the code has to travel to the owner's computer by Git, so it goes onto a work branch before the run; the chunk counts as done only after the run passes (this detail is my inference from the hand-off, not part of D46).
+5. **Commit.** For Route B the code has to travel to the owner's computer by Git, so it is pushed to the work branch before the engine run. The chunk counts as done only after the run passes; the commit is then tagged or noted in [[Verified in Engine]] (D54 item 15).
 6. **Record.** One line per behaviour that actually ran goes into [[Verified in Engine]]: date, route, place version, what was checked, result. A failed run is recorded too.
 7. **Tell the owner.** Each chunk ends with a short note in plain language: what it does, what to look for, and what could not be verified.
 
