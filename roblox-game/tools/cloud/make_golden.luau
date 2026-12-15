@@ -1,6 +1,6 @@
 --!strict
 -- Computes, under Lune, everything an engine check is compared against, and writes it to
--- build/cloud/golden.json.  Usage: lune run tools/cloud/make_golden.luau [--print]
+-- build/cloud/golden.json.  Usage: lune run tools/cloud/make_golden.luau [--print] [--out <file> [--quick]]
 --
 -- Nothing in the output is typed by hand. Each value comes from the real modules in src/, from the place
 -- trees Rojo would build (rojo sourcemap), or from the spec files themselves:
@@ -9,6 +9,8 @@
 --   specs   which specs cannot run in Roblox and why, and the pass counts of the others under Lune
 --
 -- It is run again before every engine check, so the expected values always match the code just published.
+-- --quick leaves out the Lune pass counts (running the specs takes two seconds). It is for selftest.luau
+-- only and must be given with --out, so the real golden.json is never a partial one.
 
 local fs = require("@lune/fs")
 local process = require("@lune/process")
@@ -19,8 +21,7 @@ local YardBlueprint = require("../../src/shared/World/YardBlueprint")
 local TestKit = require("../../tests/lib/TestKit")
 local Kit = require("./tasks/kit")
 
-local OUT_DIR = "build/cloud"
-local OUT_FILE = OUT_DIR .. "/golden.json"
+local DEFAULT_OUT = "build/cloud/golden.json"
 local TOY_WORLD = "src/server/Services/ToyWorld.luau"
 
 type Node = { name: string, className: string, filePaths: { string }?, children: { Node }? }
@@ -255,7 +256,7 @@ local function resolve(dir: string, relative: string): string
 	return table.concat(parts, "/")
 end
 
-local function specs(place: { [string]: Node }): { [string]: any }
+local function specs(place: { [string]: Node }, quick: boolean): { [string]: any }
 	local inPlace: { [string]: boolean } = {}
 	for _, node in place do
 		for _, path in node.filePaths or {} do
@@ -318,6 +319,9 @@ local function specs(place: { [string]: Node }): { [string]: any }
 			skip[name] = reason
 			continue
 		end
+		if quick then
+			continue
+		end
 		local kit, results = TestKit.new()
 		local ok, specOrErr = pcall(require, "../../" .. string.gsub(files[name], "%.luau$", ""))
 		if not ok then
@@ -338,21 +342,43 @@ local function specs(place: { [string]: Node }): { [string]: any }
 		expected = expected,
 		specCount = specCount,
 		caseCount = caseCount,
+		quick = quick,
 	}
 end
 
 -- Main ---------------------------------------------------------------------------------------------------
 
+local outFile = DEFAULT_OUT
+local quick, printAll = false, false
+local argIndex = 1
+while argIndex <= #process.args do
+	local arg = process.args[argIndex]
+	if arg == "--out" then
+		argIndex += 1
+		outFile = process.args[argIndex] or fail("--out needs a file")
+	elseif arg == "--quick" then
+		quick = true
+	elseif arg == "--print" then
+		printAll = true
+	else
+		fail(`unexpected argument {arg}`)
+	end
+	argIndex += 1
+end
+if quick and outFile == DEFAULT_OUT then
+	fail(`--quick must be given with --out, so that {DEFAULT_OUT} always holds the Lune pass counts`)
+end
+
 local golden = {
 	smoke1 = smoke1(index(sourcemap("default.project.json"))),
 	smoke2 = smoke2(),
-	specs = specs(index(sourcemap("specs.project.json"))),
+	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
 
-fs.writeDir(OUT_DIR)
-fs.writeFile(OUT_FILE, serde.encode("json", golden, true) .. "\n")
+fs.writeDir(dirName(outFile))
+fs.writeFile(outFile, serde.encode("json", golden, true) .. "\n")
 
-if table.find(process.args, "--print") then
+if printAll then
 	print(serde.encode("json", golden, true))
 else
 	local skipped: { string } = {}
@@ -368,10 +394,10 @@ else
 			else "golden: no stage 0 facts (ToyWorld.luau is missing)"
 	)
 	print(
-		`golden: {golden.specs.specCount} specs and {golden.specs.caseCount} cases expected in the engine, skipped: {table.concat(
-			skipped,
-			", "
-		)}`
+		if quick
+			then "golden: quick mode, the specs were not run under Lune"
+			else `golden: {golden.specs.specCount} specs and {golden.specs.caseCount} cases expected in the engine`
 	)
-	print(`golden: wrote {OUT_FILE}`)
+	print(`golden: specs that cannot run in Roblox: {table.concat(skipped, ", ")}`)
+	print(`golden: wrote {outFile}`)
 end

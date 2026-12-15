@@ -1,5 +1,6 @@
 --!strict
--- Checks the cloud tools on the build machine, without Roblox.  Usage: lune run tools/cloud/selftest.luau
+-- Checks the cloud tools on the build machine, without Roblox.
+-- Usage: lune run tools/cloud/selftest.luau [--full]
 --
 -- THIS IS NOT AN ENGINE RUN AND PROVES NOTHING ABOUT ROBLOX. It exists so that a typo in a task script
 -- is found here and not after a publish. It needs build/game.rbxl and build/specs.rbxl (tools/verify.sh
@@ -16,6 +17,11 @@
 --   3. feeds each returned table through compare.luau, as task.sh does.
 --   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time.
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
+--
+-- Without --full (this is what tools/verify.sh runs, in well under a second) the spec run is only bundled
+-- and compiled. With --full the specs are also run under Lune for their pass counts and the spec-run
+-- script is run against build/specs.rbxl, which takes about five seconds. specs.sh does that before it
+-- uploads anything. Everything is written under build/cloud/selftest/; golden.json is left alone.
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -26,7 +32,8 @@ local serde = require("@lune/serde")
 local Kit = require("./tasks/kit")
 
 local OUT = "build/cloud/selftest"
-local GOLDEN = "build/cloud/golden.json"
+local GOLDEN = OUT .. "/golden.json"
+local FULL = table.find(process.args, "--full") ~= nil
 
 local failures = 0
 local function check(condition: boolean, message: string)
@@ -218,12 +225,23 @@ for _, file in { "build/game.rbxl", "build/specs.rbxl" } do
 	end
 end
 fs.writeDir(OUT)
-must("lune", { "run", "tools/cloud/make_golden.luau" })
+local goldenArgs = { "run", "tools/cloud/make_golden.luau", "--out", GOLDEN }
+if not FULL then
+	table.insert(goldenArgs, "--quick")
+end
+must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
 local TASKS = { "smoke1", "smoke2", "smoke3", "run_specs" }
 for _, name in TASKS do
-	must("lune", { "run", "tools/cloud/bundle.luau", `tools/cloud/tasks/{name}.luau`, `{OUT}/{name}.bundle.luau` })
+	must("lune", {
+		"run",
+		"tools/cloud/bundle.luau",
+		`tools/cloud/tasks/{name}.luau`,
+		`{OUT}/{name}.bundle.luau`,
+		"--golden",
+		GOLDEN,
+	})
 end
 
 -- A copy of the golden values with one thing changed, and the bundles made from it.
@@ -243,6 +261,7 @@ type Case = {
 	project: string,
 	overrides: ((dataModel: any) -> { [string]: any })?,
 	spoil: (golden: any) -> (),
+	rerunWhenSpoiled: boolean,
 }
 
 local smoke2 = golden.smoke2
@@ -256,20 +275,11 @@ local cases: { Case } = {
 		spoil = function(copy: any)
 			copy.smoke1.probe.rng.ints[3] += 1
 		end,
-	},
-	{
-		name = "run_specs",
-		label = "SPECS",
-		kind = "specs",
-		place = "build/specs.rbxl",
-		project = "specs.project.json",
-		spoil = function(copy: any)
-			copy.specs.expected.Rng.passed += 1
-		end,
+		rerunWhenSpoiled = true,
 	},
 }
 if smoke2.facts ~= nil then
-	table.insert(cases, 2, {
+	table.insert(cases, {
 		name = "smoke2",
 		label = "SMOKE-2",
 		kind = "smoke2",
@@ -279,9 +289,25 @@ if smoke2.facts ~= nil then
 		spoil = function(copy: any)
 			copy.smoke2.facts.boundsMax[2] += 0.5
 		end,
+		rerunWhenSpoiled = true,
 	})
 else
 	print("selftest: SMOKE-2 not exercised, there are no expected facts (ToyWorld.luau is missing)")
+end
+if FULL then
+	table.insert(cases, {
+		name = "run_specs",
+		label = "SPECS",
+		kind = "specs",
+		place = "build/specs.rbxl",
+		project = "specs.project.json",
+		spoil = function(copy: any)
+			copy.specs.expected.Rng.passed += 1
+		end,
+		-- Running every spec a second time would only repeat the same code path: compare.luau applies
+		-- the same rule to the first report.
+		rerunWhenSpoiled = false,
+	})
 end
 
 -- 2 to 4. Run, compare, then run against a wrong expectation -------------------------------------------------
@@ -297,7 +323,8 @@ for _, case in cases do
 	check(task.state == "COMPLETE", `{case.name} threw: {if task.error then task.error.message else ""}`)
 	check(result ~= nil and result.ok == true, `{case.name} did not report ok: {line}`)
 	check(string.find(line, case.label .. " OK", 1, true) == 1, `{case.name} did not print "{case.label} OK": {line}`)
-	local compared, compareOutput = run("lune", { "run", "tools/cloud/compare.luau", case.kind, taskFile })
+	local compared, compareOutput =
+		run("lune", { "run", "tools/cloud/compare.luau", case.kind, taskFile, "--golden", GOLDEN })
 	check(compared, `compare.luau rejected the {case.name} result:\n{compareOutput}`)
 	if result ~= nil and result.ok then
 		print(`selftest: {line}`)
@@ -309,22 +336,28 @@ for _, case in cases do
 
 	-- The same run must fail, inside the task and in compare.luau, when one expected value is wrong.
 	local wrong = wrongGolden(case.spoil)
-	local wrongBundle = `{OUT}/{case.name}.wrong.bundle.luau`
-	must(
-		"lune",
-		{ "run", "tools/cloud/bundle.luau", `tools/cloud/tasks/{case.name}.luau`, wrongBundle, "--golden", wrong }
-	)
-	local wrongTask, wrongPrinted = runTask(wrongBundle, case.place, case.project, case.overrides)
-	local wrongResult = if wrongTask.state == "COMPLETE" then wrongTask.output.results[1] else nil
-	local wrongLine = verdictLine(wrongPrinted, case.label)
-	check(
-		wrongResult ~= nil and wrongResult.ok == false and #wrongResult.problems > 0,
-		`{case.name} did not report a problem when an expected value was changed`
-	)
-	check(
-		string.find(wrongLine, case.label .. " FAIL", 1, true) == 1,
-		`{case.name} did not print "{case.label} FAIL" when an expected value was changed: {wrongLine}`
-	)
+	if case.rerunWhenSpoiled then
+		local wrongBundle = `{OUT}/{case.name}.wrong.bundle.luau`
+		must("lune", {
+			"run",
+			"tools/cloud/bundle.luau",
+			`tools/cloud/tasks/{case.name}.luau`,
+			wrongBundle,
+			"--golden",
+			wrong,
+		})
+		local wrongTask, wrongPrinted = runTask(wrongBundle, case.place, case.project, case.overrides)
+		local wrongResult = if wrongTask.state == "COMPLETE" then wrongTask.output.results[1] else nil
+		local wrongLine = verdictLine(wrongPrinted, case.label)
+		check(
+			wrongResult ~= nil and wrongResult.ok == false and #wrongResult.problems > 0,
+			`{case.name} did not report a problem when an expected value was changed`
+		)
+		check(
+			string.find(wrongLine, case.label .. " FAIL", 1, true) == 1,
+			`{case.name} did not print "{case.label} FAIL" when an expected value was changed: {wrongLine}`
+		)
+	end
 	local wrongCompared = run("lune", { "run", "tools/cloud/compare.luau", case.kind, taskFile, "--golden", wrong })
 	check(not wrongCompared, `compare.luau accepted the {case.name} result against a changed expected value`)
 end
@@ -333,5 +366,9 @@ if failures > 0 then
 	print(`selftest: {failures} checks failed`)
 	process.exit(1)
 end
-print(`selftest: cloud tools OK on the build machine ({#TASKS} task scripts bundle, {#cases} ran against stand-ins).`)
+print(
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins{if FULL
+		then ""
+		else " (the spec run was not exercised, use --full)"}`
+)
 print("selftest: this is not an engine run")
