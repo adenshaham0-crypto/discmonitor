@@ -114,3 +114,18 @@ Dated record of what actually happened, including what went wrong.
 
 **Next**
 - The owner's "Now" steps in [[Owner Track]]. Then Stage 0 - Engine smoke: one starter yard in a real Roblox place. See [[Roadmap]].
+
+## 2026-12-15 - first attempt at Stage 0 (Route A): blocked at authentication
+
+**What ran**
+- Merged the other session's branch. Installed Rojo 7.7.0, Lune 0.10.4, StyLua 2.1.0 and luau-lsp 1.59.0 on the build machine (none were installed).
+- `rojo build default.project.json -o build/game.rbxl` works (118,054 bytes).
+- `tools/verify.sh` does not pass on the merged tree: strict type-check reports 7 errors (`Net.luau:95`, `Game.luau:159`, `DataService.luau:218`, `StoreService.luau:440`, `Telemetry.luau:38`; some may come from a newer luau-lsp than the project was written against, since I could not tell which version it used), and Lune reports 520 passed, 1 failed (`Costs.piece > prices prisms, lenses and tunnels`: expected 5280000, got 660000; probably the other session's mid-edit pacing refit).
+- Access check against the DEV experience: HTTP 403 "Invalid authentication data provided" for the universe, the place, and the publish call. Details and likely causes are in [[Verified in Engine]].
+
+**What did not run**
+- No publish, no Luau Execution task, no SMOKE-1 or SMOKE-2. The relative-require question is still open.
+
+**Next**
+- The owner checks the key (see the report to the lead), then the access check is repeated and the publish follows.
+
