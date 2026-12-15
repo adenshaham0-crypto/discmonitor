@@ -1,10 +1,25 @@
 ---
 tags: [glowyard, design, art]
 status: v0.2
+updated: 2026-12-15
 ---
 # World and Visual Language
 
-Everything is created by code from primitive parts. There are no meshes, images or sounds to upload. Part of [[Game Design Document]].
+Everything is created by code, and by default from primitive parts. Part of [[Game Design Document]].
+
+## What changed on 2026-12-15
+- **Primitives are a default, not a rule (D44).** The world stays generated from code, because that is what lets the whole game be built from Git. But once Studio is connected, Studio's generation tools and Creator Store audio may be used where primitives look poor. Creative direction (references, style) is decided by the owner and me, never left to a generator.
+- **Sound comes from the Creator Store audio library (D44),** not from generation.
+- **Look is a gate item, not an afterthought (D52).** Before any art pass:
+  1. the owner supplies or approves 5-10 reference images (step O7 in [[Owner Track]]);
+  2. I write a one-page art spec: palette, materials, lighting;
+  3. all UI goes through one Theme module;
+  4. Yard Toy testers are asked whether it looks like a finished game.
+- **The Yard Toy is greybox on purpose:** plain shapes and no art. It tests whether a person can read the beam and wants to keep going, not whether the game is pretty.
+
+Why the look is a gate: an honest post-mortem of a Claude-built game, [6 Mistakes That Killed My Roblox Game (I Built It With Claude)](https://www.youtube.com/watch?v=ccZnA-t0JDc), reports that the first player comment was "just AI slop" because the menus looked undesigned, and that the phone layout was broken.
+
+The style, palette and pieces below are my starting proposal, written before any of this. They become the art spec only after the owner has picked or approved references. When the art pass happens is not decided yet.
 
 ## Style: neon on midnight
 Dark surfaces let Neon parts and one Bloom effect do the work. That is what blocks, balls, wedges and cylinders are best at, so the constraint becomes the look.
@@ -27,6 +42,8 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 - **Beacon:** a tall tapering tower of stacked cylinders at the centre, dark until charged.
 - **Plaza:** a ring walkway round the Beacon with the leaderboards, joined to each yard by a glass bridge.
 
+Not all of this is built at once. Stage 1 - Yard Toy draws one yard. Stage 2 - Thin public build draws eight plots in a minimal ring with no plaza features. Where the plaza and bridges land is not decided yet (D26). The boards are deferred to updates after launch (D40).
+
 ## Pieces
 - **Sunseed:** a neon ball in a slowly turning cage of thin gold cylinders, with the yard's one point light.
 - **Beam:** thin neon cylinder segments along the traced path, with a bright bead running the route every two seconds.
@@ -36,6 +53,15 @@ Dark surfaces let Neon parts and one Bloom effect do the work. That is what bloc
 - **Prism:** two wedges forming a triangular glass prism. **Lens:** an upright glass disc with a neon rim. **Tunnel:** two small gates. **Rock:** dark wedge clusters.
 - **Light column:** a translucent neon cylinder above each yard; its height shows the yard's rate.
 - **Glim:** a small neon ball with two wedge wings and a dot eye.
+
+### The beam has to explain itself
+These are part of the Yard Toy, because a player who cannot read the beam cannot play (D27):
+- **Strength is visible.** The beam's strength is drawn as brightness or width, so a player can see where it is strong without reading a number.
+- **The end has a marker.** Where the beam stops, something shows that it stopped there.
+- **An unlit crystal looks like it is waiting,** not like it is broken or switched off.
+- **A crossed crystal looks different.** A crystal lit from two directions pays twice, and it must look different from one lit once. This is what the crossing lesson in the first two minutes points at.
+
+Whether strength is brightness, width or both, and what each of these looks like exactly, is not decided yet. It gets settled in the real engine while the Toy's first chunk (render the yard and beam from state) is built, and on a phone, not in a PNG.
 
 ## First renders
 Made by `tools/scenes/yard.luau` and `tools/preview.luau` from the same data the game will build from. The software renderer has no glow or transparency, so the real thing will be softer and brighter.
@@ -53,8 +79,8 @@ The starter 5x5 yard:
 - Other players' yards render at reduced detail from a distance (slab, beam path, column).
 - Pieces are pooled and reused; beam segments are rebuilt only when the layout changes.
 
-## How it gets checked without Studio
-World generators return plain Blueprint data. `tools/preview.luau` renders any Blueprint to a PNG, so layout, scale and palette are reviewed before Roblox Studio is ever opened. Renders go in `Attachments/`. See [[Testing Without Studio]].
+## Quick preview before the engine run
+World generators return plain Blueprint data. `tools/preview.luau` renders any Blueprint to a PNG, so layout, scale and palette can be reviewed here in seconds. Renders go in `Attachments/`. See [[Testing Without Studio]]. This is a quick check, not proof: a look counts as checked only when it has been seen in real Roblox (D23, [[Real Engine Testing]]), and nothing has been yet.
 
 ## UI
-Code-built: dark translucent panels, thick rounded corners, a chunky stroke, large text, one accent colour. Sound is limited to the few effects that ship with the Roblox client, so every action also has a visible response.
+Code-built: dark translucent panels, thick rounded corners, a chunky stroke, large text, one accent colour. All of it goes through one Theme module (D52). Sound effects come from the Creator Store audio library (D44). Every action also has a visible response, and the Toy is tested with sound off.

@@ -1,6 +1,7 @@
 ---
 tags: [glowyard, log]
 status: living
+updated: 2026-12-15
 ---
 # Build Log
 
@@ -49,3 +50,67 @@ Dated record of what actually happened, including what went wrong.
 
 **Next**
 - See [[Roadmap]]. In short: the store data and goal chip (M1 leftovers), then the save-data and purchase services (M2), then the server and client code that puts the yard on screen (M3).
+- *This plan was replaced on 2026-12-15. See the replan entry below.*
+
+## 2026-12-14 to 2026-12-15 — the first-playable build run, cut short
+
+**Before the run**
+- Wrote [[First Playable Contract]]: what the first playable consists of and the exact interfaces between its modules (commit `7921037`). Recorded D21 and D22 (commit `bd74cca`).
+
+**The build run** (workflow: skeletons → five builders → boot it all headlessly → three reviews → fixes)
+- The skeleton pass finished. It turned the contract into typed module files and settled several points the prose had left open. Those are now written into the contract (commit `dd5a24a`).
+- The five builders were: server data, server game, client world, client UI and the headless runtime.
+- The container restarted in the middle of the run. I committed what was on disk as a checkpoint and labelled it WIP, "not a verified state" (commit `ed25a4f`). At that point the skeletons type-checked, the save-data and store modules were written but not reviewed or integrated, and the headless runtime was incomplete and failed its formatting check.
+- All five builders were stopped by the account's 5-hour usage limit. The headless boot, the three reviews and the fixes never ran.
+
+**What the run left behind**
+- 16 modules that are typed skeletons and throw "not implemented". Most are the glue that would put a yard on screen and take a tap. Three (`Goals`, `Stars` and `WorldGen`) are pure modules. The list is in [[Systems Map]].
+- Six pure modules with passing specs: `ShopRules`, `Entitlements`, `Catalog`, `ProfileEnvelope`, `Migrations` and `ReceiptLedger`. They are unreviewed and have never run in Roblox.
+- Four services that type-check but have no spec and have never been executed anywhere: `DataService`, `MonetizationService`, `StoreService` and `Telemetry`. They are unreviewed too.
+- A headless runtime of about 7,600 lines that never ran.
+
+**What went wrong**
+- The usage limit ended a build for the second time. This time it was a single workflow, as D10 requires, but it still held five builders.
+- The larger mistake was the order of work. The run spent its budget on save data, the store and an imitation of Roblox before anything had been drawn or tapped in the real engine. The replan below is the answer to that.
+
+## 2026-12-15 — research and replan
+
+**The owner's request**
+- The owner asked me to "find videos that can masterfully explain the process of building a profitable game", then for "videos directly tied to using AI to build the game", and then for any changes and replanning needed.
+
+**Network**
+- I proposed, and the owner approved, a network environment that lets the build machine reach YouTube, GDC Vault and the Roblox developer forum.
+
+**Research** (two rounds: readers rate each source and extract lessons, then critics review the plan)
+- About 100 sources were read in full and rated 1 to 5: 30 YouTube videos from their captions, 20 official Roblox videos from the transcripts in Roblox's documentation, and 49 official Roblox guides. The list, with links and ratings, is [[Research Sources (Dec 2026)]].
+- Round one covered free-to-play systems, incremental games, season passes, Roblox monetization, goals and quests, onboarding, discovery and post-mortems, and live operations. It produced 136 lessons, each with its evidence and a rating of the source.
+- Three independent critiques of the old plan followed: revenue, first session and retention, scope and process. They are in [[Plan Critiques (Dec 2026)]].
+- Round two covered building with AI on Roblox, discovery, growth and engine technique. It produced about 80 more lessons. The lessons from both rounds are in [[Game-Building Research (Dec 2026)]].
+- A runbook for testing in the real engine was written from Roblox's documentation: [[Real Engine Testing]]. Nothing in it has been tried against Roblox yet.
+
+**What went wrong**
+- YouTube answered caption requests with a bot check after about 26 downloads. Slow retries recovered five more. About 20 videos on the list were not watched, including the best-known GDC talk on idle games and several "my AI game made X Robux" videos. Nothing was done to get around the check, and nothing in the plan rests on the videos that were not watched.
+- The GDC Vault pages load, but their videos sit behind a media proxy, so those talks were only reachable through YouTube captions.
+- Videos were read as caption transcripts. Anything shown only on screen was not seen.
+
+**What the research said**
+- The design is sound in its ethics and its first ten seconds, and the pure rules are well tested. The plan around it was wrong: nothing has run inside Roblox and no person has played the game.
+- My premise that the game cannot be tested without a person in Studio is out of date. Roblox Studio now ships a built-in MCP server for agents, and Open Cloud lets an agent publish a place and run Luau in it with an API key.
+- The project's own simulator shows that minutes 2 to 10 have nothing new in them and that the long curve is broken.
+- Most AI-build videos by independent creators were setup tours or advertisements. Revenue claims by YouTubers are unverified and are not used in any forecast.
+
+**Headless runtime removed**
+- Removed `tools/harness/` (commit `a05f07d`, D24). It never ran. The last copy is in commit `ed25a4f`.
+- `tools/verify.sh` passes again: formatting, strict type-check, 521 specs, place file builds.
+
+**Replan**
+- Recorded decisions D23 to D53 in [[Decisions]] and replaced milestones M2 to M4 in [[Roadmap]] with four stages, each with a gate: Stage 0 - Engine smoke, Stage 1 - Yard Toy, Stage 2 - Thin public build, Stage 3 - Data-chosen updates. The summary for the owner is [[Replan (Dec 2026)]].
+- New notes: [[Owner Track]] for the owner's steps, and [[Verified in Engine]], which holds one line for each behaviour that has actually run in Roblox. Nothing has run yet, so it has no results to record.
+
+**State of the tree at the end of this entry**
+- Formatting clean, strict type-check clean, 521 specs passing, place file builds.
+- 16 modules are still skeletons. The save and store modules are still unreviewed, and the four services among them have no spec.
+- Nothing has run inside Roblox. No owner step has been done yet.
+
+**Next**
+- The owner's "Now" steps in [[Owner Track]]. Then Stage 0 - Engine smoke: one starter yard in a real Roblox place. See [[Roadmap]].

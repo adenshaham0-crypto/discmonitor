@@ -1,6 +1,7 @@
 ---
 tags: [glowyard, log, decision]
 status: living
+updated: 2026-12-15
 ---
 # Decisions
 
@@ -8,6 +9,7 @@ Short records of choices that would be expensive to reverse, newest last.
 
 ### D1 — Build everything from code (2026-12-14)
 No Studio art pass, no meshes, no uploaded assets. **Why:** the build environment has no Studio, and a procedural world plus code-built UI can be version-controlled, tested and previewed here. **Cost:** the look is limited to primitives, and there is no custom audio.
+*Superseded in part by D44 (2026-12-15): primitives are now the default, not a rule. Building the world from code stays.*
 
 ### D2 — Rules in pure modules, thin glue (2026-12-14)
 Every rule is a pure Luau module that loads both in Roblox and under Lune. **Why:** it is the only way to prove correctness without Studio, and it lets the server and client share one beam function. See [[Architecture]].
@@ -29,6 +31,7 @@ A tap is mapped to a tile by intersecting the camera ray with the yard plane. **
 
 ### D8 — Leaderboards use base rate (2026-12-14)
 **Why:** so no purchase can move a board.
+*Superseded by D37 (2026-12-15): as built, a Time Skip can move the Brightest Yard board.*
 
 ### D9 — Planning lives in an Obsidian vault (2026-12-14)
 Requested by the owner. The vault is `roblox-game/vault/`; the engineering contract moved into it from `docs/`.
@@ -59,9 +62,11 @@ The upgrade cost curve is produced by `tools/lab/fit.luau` against target timing
 
 ### D18 — Sunrise at 20B run Glow, worth 5 Rays (2026-12-14)
 **Why:** 20B is about 68 minutes of continuous engaged play, or the morning of day 2 with normal breaks. One Ray (+10%) for resetting an hour of progress was a trap; five (+50%) plus tunnels and a chosen yard is a real trade.
+*Superseded by D30 (2026-12-15): the fixed 20B threshold becomes a ladder that rises with each Sunrise, and Rays per Sunrise are limited.*
 
 ### D19 — The Aurora needs 10 charges per player, not 6 (2026-12-14)
 **Why:** at 6 it was up 57-78% of the time for one active player, so it was not an event and the bought Aurora was nearly worthless.
+*Superseded by D38 (2026-12-15): still 10 charges, but per player who recently caught a star, not per player present.*
 
 ### D20 — The island grows with the yard (2026-12-14)
 The slab is drawn at the current yard size plus a porch for the Sunseed. **Why:** a 5x5 start on a full 11x11 slab looked lost in the first render, and a growing island is a visible reward for expanding.
@@ -72,3 +77,154 @@ The server sends a player their whole save data after each action; the client ru
 ### D22 — Skeletons before builders (2026-12-14)
 Before parallel work starts, one pass turns the contract into typed module skeletons, so the type-checker, not prose, holds the interfaces between modules that are written at the same time. **Why:** in the first session, modules written in parallel against a prose contract were cut off before anyone checked that they fit together.
 
+The decisions from D23 to D53 were made together on 2026-12-15, after the research the owner asked for and three critiques of the old plan. The plain-words summary is [[Replan (Dec 2026)]]. The evidence is in [[Game-Building Research (Dec 2026)]] and [[Plan Critiques (Dec 2026)]], and every source is listed in [[Research Sources (Dec 2026)]].
+
+### D23 — Real engine first (2026-12-15)
+A piece of work is "done" only when it has run inside real Roblox. Work is cut into chunks small enough to run in the engine the same day. The checks that run here (`tools/verify.sh`: format, strict types, 521 Lune specs, place build) stay as a fast guard before every engine run. They are not a definition of done. **Why:** Roblox's own video on building with an AI agent ([How to make a game using AI on Roblox (Roblox Creators, 2026-06-11)](https://www.youtube.com/watch?v=XsY8xhluuZM)) teaches the opposite order to the one I followed: ask for a plan, break it into chunks, and test each chunk in the engine before starting the next. Two days of work had produced nothing that ran in Roblox. And [[First Playable Contract]] itself records a require pattern that passes every check here and fails in Roblox.
+
+### D24 — The home-made headless Roblox runtime is abandoned (2026-12-15)
+`tools/harness/` (about 7,600 lines) was removed in commit `a05f07d`. The last copy is in commit `ed25a4f`. Real-engine routes replace it: see [[Real Engine Testing]]. **Why:** it never ran, and finishing it meant imitating data stores, the marketplace and the network by hand. A pass would still have said nothing about Roblox itself. Meanwhile Roblox Studio now ships a built-in MCP server that lets an agent start a playtest, read the console, take screenshots and simulate input, and Open Cloud lets an agent publish a place and run Luau in it with an API key. The old premise, "this cannot be tested without a person in Studio", is out of date.
+
+### D25 — Four stages with gates replace milestones M2 to M4 (2026-12-15, replaces milestones M2-M4)
+The stages are Stage 0 - Engine smoke, Stage 1 - Yard Toy, Stage 2 - Thin public build and Stage 3 - Data-chosen updates. Nothing from a later stage is built until the earlier gate is met. Contents and gates are in [[Roadmap]]. **Why:** the old roadmap was a list of things to build, with no point at which anyone decided whether to go on. It put the first run in Roblox on the last line of M3, and M4 committed to nine retention and social systems before a single retention number existed.
+
+### D26 — The first playable is the "Yard Toy" (2026-12-15)
+One yard, no saving, no other players, no shop. [[First Playable Contract]] stays as the reference for names, state keys and remotes. Its definition of done (ring of eight yards, plaza, Beacon, Lantern, shop panel, Sunrise panel, walk mode) is superseded and moves to Stage 2 or later. **Why:** the game rests on one bet: a person can tap a tile on a phone, read the beam and want to keep going. Nothing built so far tests that bet, and the full contract needed all 16 unwritten modules before anyone could find out.
+
+### D27 — The scripted first minute is part of the Toy (2026-12-15)
+It is not a later polish pass. In the Toy:
+- a ghost tile shows where the first mirror goes;
+- the first star is scripted: a fixed time near 45 s, a fixed tile, and it does not expire until caught;
+- tray buttons are revealed one at a time: Mirror, then Crystal at 10 Glow, then Expand. Prism and Lens stay hidden until unlocked;
+- hints appear when a player stalls, with delays read from Balance;
+- a crossing lesson lands inside the first two minutes: a ghost piece that lights one crystal from two directions;
+- beam strength is drawn as brightness or width, the beam's end has a marker, and unlit crystals have a "waiting" look.
+
+The text line "Longer beam = more Glow" is dropped. **Why:** the retention critique searched the contract and the code and found none of the first-minute script in either. Lighting a crystal from two directions is the rule that makes this a puzzle, and nothing taught it. The dropped line taught the weaker idea.
+
+### D28 — New pacing targets for the first ten minutes (2026-12-15)
+These change before the Toy is built. The casual persona reaches 7x7 by about minute 3-4 and places a first prism by about minute 5-6. The first prism is a free goal reward ("Grow to 7x7: unlocks Prisms"). The pacing spec asserts that in the first 10 minutes no stretch longer than about 3 minutes passes without a new thing. The method stays as D16 set it: change the targets and refit. **Why:** today the casual bot reaches 6x6 at 1:19, 7x7 at 7:26 and its first prism at 19:12 (checked 2026-12-15 with `tools/lab/log.luau`), so minutes 2 to 10 have almost nothing new in them. These targets follow from the cost formulas, not from how well the bots imitate people, so they do not need to wait for human play data.
+
+### D29 — All other economy and simulation work is frozen until people have played (2026-12-15)
+No new personas, wall tables or big-spender runs before human play data exists. There is one exception, scheduled inside Stage 2: the Sunrise ladder (D30). **Why:** the costs are fitted to three invented players that [[Economy Simulation]] itself calls stand-ins. More tuning against them is polishing a guess.
+
+### D30 — Sunrise becomes a staged ladder (2026-12-15, corrects D18)
+Built and fitted during Stage 2, using playtest replays (D33) to recalibrate the bots.
+- The threshold rises with each Sunrise instead of staying at 20B.
+- Rays per Sunrise cannot snowball from an overnight overshoot (a cap or a flatter formula).
+- The first run tops out around 9x9 and tier 12.
+- Each of the first five or six Sunrises unlocks one named thing, shown in advance: tunnels, 10x10, a trait family, 11x11, tiers 13-16.
+- Targets: run 2 takes at most 60-70% of the time of run 1, and an engaged player does not reach full content before about day 14-21.
+- A new yard after a Sunrise must not come back to an empty Lantern. Either an "afterglow" floor is added, or Sunrise is only offered at the start of a session. Which one is not decided yet; the simulator will decide.
+
+**Why:** the project's own simulator shows the long curve is broken. A five-minute session returns to 300 minutes of income, and a casual player has 8 Sunrises by day 7.
+
+### D31 — "Upgrade all I can afford" becomes a reducer action in Stage 2 (2026-12-15)
+One action in the game rules that buys every upgrade the player can pay for. **Why:** it has been needed since D15. A Lantern return funds over a hundred single upgrades.
+
+### D32 — Telemetry ships with the first public build, not after it (2026-12-15)
+What is recorded: the onboarding funnel with step timing; one event per goal completed; progression markers (yard size, best tier, Sunrise count); Glow sources and sinks by category; and a shop funnel (surface shown, opened, item tapped, prompt shown, purchased), tagged by surface, with the session number and the minutes into the session. Every product, pass perk and tunable hint delay reads a remote config flag, with a safe (`pcall`) fallback to the Balance defaults. **Why:** the design promised analytics from day one, but the old roadmap built the shop in M3 and the funnel in M4. With a flag, a broken purchase can be switched off without a publish.
+
+### D33 — Playtest sessions are recorded and replayed (2026-12-15)
+Each session is recorded as an action stream: a timestamp plus the action table already passed to `Game.dispatch`. The stream is replayed offline through the same reducer and solver. That gives, per tester, the time to each milestone, the wait between purchases and the layout efficiency. The bots are recalibrated from these, replacing the invented personas. **Why:** the game is one deterministic reducer (D2, D21), so a list of actions reproduces a session exactly. A handful of playtests then yields real pacing tables.
+
+### D34 — The shop is on at public launch: small, flag-gated, and late in the session (2026-12-15)
+It is never shown in the first 10 minutes or before the first expansion. It is not held back behind a retention gate. It is held back behind a correctness gate: every item has been bought once on a test account and granted exactly once, including after rejoining, and the first-session funnel is instrumented.
+- Launch catalogue: the passes Double Glow and Long Night Lantern; the products Light the Beacon, Time Skip 15 min, 1 h and 8 h, and a reworked Starter Kit (D36).
+- Deferred until their features exist and players ask: Spectrum Pack (cosmetics need to be visible from a distance first) and Blueprint Book (a Sunrise invalidates saved layouts, and one free slot for everyone covers the use).
+
+**Why:** the owner's goal is revenue, and spend is a ranking signal. The scope critique argued for keeping the shop dark until retention is proven. I did not follow it, for those two reasons.
+
+### D35 — Offer timing (2026-12-15)
+New: until now nothing said when an offer appears. At most one offer surface per session, no stacked pop-ups, and an offer dismissed that day is never shown again that day. There are three surfaces only:
+1. The Lantern return screen is the primary one. If the 8-hour cap was hit, it shows the exact Glow lost and a neutral link to Long Night Lantern. Otherwise it shows one line with the exact extra Glow from Double Glow or the matching Time Skip, rotating one per return.
+2. The Beacon bar carries Light the Beacon, disabled when it would be wasted.
+3. The starter offer appears once, after the first Sunrise choice or on the day-2 return.
+
+**Why:** [[Monetization]] listed items and rules but no moment at which any item is offered. The Lantern is the largest source of Glow ([[Economy Simulation]]), which makes the return screen the natural place for an exact-value offer.
+
+### D36 — The Starter Kit is reworked (2026-12-15)
+It becomes the cheapest durable purchase in the shop. Its contents are things a new player can read at that moment: one permanent beam palette of their choice, an immediate 1-hour Time Skip with the exact Glow shown, and three mirrors per run. The lens and the 5,000 Glow are dropped. The new price is not decided yet. **Why:** 5,000 Glow is about two minutes of play before minute 5 and nothing after minute 10, and the lens cannot be placed until the yard is 8x8.
+
+### D37 — Time Skips and Rays: only two boards are purchase-proof for now (2026-12-15, corrects D8)
+As built, Glow from a Time Skip counts toward run Glow and therefore toward Rays. So "no purchase can move a leaderboard" (rule 7 in [[Monetization]], D8) is false for the Brightest Yard board. The fix is tied to D30: with Rays capped per Sunrise the runaway disappears. Until D30 is fitted, the vault says plainly that only Daily Beam and Longest Beam are purchase-proof. Boards are not in the launch build anyway (D40). A Time Skip is never labelled "saves N minutes of play". It shows the Glow and what that Glow buys. **Why:** the revenue critique checked the code. At the engaged bot's minute 60, an 8-hour skip is about 215B Glow, roughly 10.8 times the Sunrise threshold, which gives 16 Rays where a free player gets 5.
+
+### D38 — The Beacon counts active players (2026-12-15, replaces D19)
+Charge needed = 10 x the number of players who caught a star in the last few minutes (minimum 1), not 10 x the players present. A new player's catches count double until their first Aurora, aiming at a first Aurora around minute 5-6. The D19 uptime check is re-run when this is built (Stage 2). How many minutes "the last few minutes" means is not decided yet. **Why:** players who are idle raise the bar without filling it, and the simulator put a casual player's first Aurora at about 14 minutes when alone, which is after a median session has ended.
+
+### D39 — Goals become three visible layers (2026-12-15)
+Instead of 40 milestones in a row:
+- **Short:** the chip. Goals are checked as states, and the text names the unlock.
+- **Mid:** "this week": the Sunrise ladder and the nearest Atlas page.
+- **Long:** the next Sunrise.
+
+Each run after the first gets a short regenerated track from the chosen yard. Each new piece gets one use-it-once goal. The 28-day calendar is cut from launch. **Why:** forty goals in a row are used up inside the first run, which ends on the morning of day 2, and then the chip can only repeat the Sunrise goal. The calendar's gifts are about 1% of a night's Lantern.
+
+### D40 — Launch scope is cut (2026-12-15)
+Deferred to data-chosen updates after launch:
+- Atlas beyond 12-16 species
+- Daily Beam and Today's modifier (the default first update unless the data points elsewhere)
+- "Lantern full" notification opt-in
+- Invite button
+- Hint (unless the Toy playtest shows stalls, in which case it moves into Stage 2)
+- Meteor Showers, constellations, Spark Posts, friend bonus, plaza boards, Longest Beam, calendar
+- rewarded video hook (ready to switch on at 2,000 monthly visitors)
+
+No season pass, subscription, sales, A/B experiments or paid randomness in year one. **Why:** the old M4 chose its systems before any retention window had been measured, and several of them need a server population a new game will not have. The weakest measured window should choose what gets built next (Stage 3).
+
+### D41 — Returning-day sessions that reach 10 minutes become a headline number (2026-12-15)
+The day-2 session is designed to get there naturally: collect, spend with upgrade-all, Sunrise and rebuild, catch stars to an Aurora. No reward is ever gated behind a 10-minute timer. **Why:** Creator Rewards pay per Active Spender only for sessions of 10 minutes or more, and a natural idle check-in is 2-3 minutes.
+
+### D42 — Paid private servers go on the launch checklist (2026-12-15)
+At a low price, after confirming the Beacon maths at 1-8 players. The exact price is not decided yet. **Why:** it is a Creator Hub setting that needs no code, and it is recurring income that promises no new content.
+
+### D43 — The owner is a parallel track, not the last step (2026-12-15)
+Owner tasks are written as steps of 15 minutes or less that say exactly what to send back. The long-lead ones start now. The steps are in [[Owner Track]]. **Why:** the old plan used the owner once, at the very end. Some steps have waiting time that no amount of code shortens, and Stage 0 cannot start without the owner.
+
+### D44 — "Primitive parts only" is a default, not a rule (2026-12-15, corrects D1)
+The world stays generated from code. That is what makes the whole game buildable from Git. But once Studio is connected, Studio's generation tools and Creator Store audio may be used where primitives look poor. Sound effects come from the Creator Store audio library, not from generation. Creative direction (references, style) is decided by the owner and me, never left to a generator. **Why:** D1 assumed there would be no Studio. That is no longer true, and how the game looks is now a gate item (D52).
+
+### D45 — First-session vocabulary and HUD are cut down (2026-12-15)
+Panels appear when they become relevant: the Sunrise button near the threshold, the Atlas at the first geode, the shop after the first return. One income number with at most two or three named bonuses. An icon-first tray. A glossary with one word per concept, and a unit test for chip text length. **Why:** the retention critique counted what a first-day player meets now: about fourteen proper nouns, a multiplier with seven terms, and a HUD contract with ten things on screen at once.
+
+### D46 — How I work on engine-facing code (2026-12-15)
+One chunk per session, in this order: plan (what it builds, what it assumes about the Roblox API, a pass/fail check), code, `tools/verify.sh`, engine run, commit. Each engine-facing batch is small, about one system. All world content comes from code in Git. Studio and MCP are used to run, observe and screenshot, never to hand-edit the place. Every chunk ends with a short plain-language note for the owner: what it does, what to look for, and what could not be verified. A new note, [[Verified in Engine]], records one line per behaviour that has actually run in Roblox (date, route, result). It is kept separate from the design notes so plans are never mistaken for facts. **Why:** this is the loop Roblox's own AI-build guidance describes (D23), and it keeps the vault honest about what is proven.
+
+### D47 — Metrics use Roblox's own definitions (2026-12-15)
+The Recommended-for-You signals as of June 2026 are: play-through rate; first-play bounce (left within 60 s, and within 61-180 s); and play days and playtime in three windows (day 1, days 2-7, days 8-28). Playtime is capped at 60 minutes per user per day in the signal, and play days rank above playtime.
+- North star: distinct days played within 28 days.
+- Only players who arrive from Home recommendations count toward ranking. Friends, testers, direct links and ad-acquired players do not. So tester retention is never read as "the number", and telemetry tags the acquisition source.
+- There is no quarantine or penalty for a weak start, so the thin public build ships early.
+- No paid ads before day-1 retention and first-session length are measured. Ads buy volume to learn on; they do not train the algorithm.
+
+**Why:** these are Roblox's own statements, mainly the [Recommended for you algorithm Q&A (Jun 2026)](https://www.youtube.com/watch?v=B3R1ybI3yzs), the strongest source in the research. Details are in [[Game-Building Research (Dec 2026)]].
+
+### D48 — The store page is a release gate (2026-12-15)
+An icon and at least three thumbnails from real in-game screenshots of a lit yard. An honest title and description that say "calm mirror-and-beam puzzle with idle earnings", with no borrowed keywords. A 15-30 second authentic gameplay video preview (up to three uploads a month, human-reviewed, no overlays). **Why:** a custom thumbnail is required to receive any Home impressions.
+
+### D49 — Device gate before the public build (2026-12-15)
+A 10-minute session on a real low-end Android phone (2-4 GB RAM), with the frame rate noted at minute 1 and minute 10. Studio's Device Simulator is for layout and tap-target checks only. **Why:** Roblox's rough figures for games with 1,000+ concurrent players are about 65% of players on Android, and about 60% of those on 2-4 GB ([Hardware Testing Guide](https://www.youtube.com/watch?v=m6zSJpk6neU)).
+
+### D50 — Client technique settled from the official samples (2026-12-15)
+- Yard View is a Scriptable camera with a per-frame bound function. It is fixed (no rotate or pan in the Toy), and it disables the default character controls while active so a tap never walks the avatar.
+- Tap-to-tile stays a pure function (ray through the tap, plot-local plane, `tileAt`) with two lines of Roblox glue.
+- Cheap reversible actions (flip, place from bag, move) are applied to the client's mirror session immediately and then replaced by the server's reply. Purchases wait for the server.
+- UI is sized by Scale, with size constraints and a shared safe margin.
+- `Workspace.AuthorityMode` stays at its default. Server Authority is for physics and movement games and forces streaming on.
+- The Input Action System is a decision for after the Toy.
+
+**Why:** these follow Roblox's own samples, for example [How to make a top down camera system (MOBAs, RTS) on Roblox](https://www.youtube.com/watch?v=qx7T7EDPqPA) and [How to start using Server Authority on Roblox](https://www.youtube.com/watch?v=-DJy_CfK2Vk).
+
+### D51 — Two experiences (2026-12-15)
+A private "DEV - Glowyard" now, and a separate production experience at launch. **Why:** data stores are per game, and "Enable Studio Access to API Services" must never be on for the live game.
+
+### D52 — Look is a gate item, not an afterthought (2026-12-15)
+The Toy stays greybox (plain shapes, no art) on purpose. But before any art pass: the owner supplies or approves reference images, I write a one-page art spec (palette, materials, lighting), all UI goes through one Theme module, and Toy testers are asked whether it looks like a finished game. **Why:** an honest post-mortem of a Claude-built game, [6 Mistakes That Killed My Roblox Game (I Built It With Claude)](https://www.youtube.com/watch?v=ccZnA-t0JDc), reports that the first player comment was "just AI slop" because the menus looked undesigned, and that the phone layout was broken.
+
+### D53 — Creator Rewards facts to plan around (2026-12-15)
+- Daily Engagement pays 5 Robux per Active Spender per day, only if the game is among the first three they launch that day and they spend 10+ minutes in it. Time is summed across visits that day.
+- Audience Expansion needs the game to average 100+ daily users, so it is left out of early projections.
+- Cash-out needs 30,000 earned Robux.
+- Roblox's own staged playtest ladder (small group, then a limited-time public test, then open beta) is the model for Stages 1 and 2.
+
+**Why:** these are the platform's published terms: [Creator Rewards](https://create.roblox.com/docs/creator-rewards) and [Recommended strategies](https://create.roblox.com/docs/get-started/strategies).

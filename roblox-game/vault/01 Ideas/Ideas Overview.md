@@ -1,8 +1,12 @@
 ---
 tags: [glowyard, idea, decision]
 status: decided
+updated: 2026-12-15
 ---
 # Ideas Overview
+
+> [!note] 2026-12-15
+> This note records how the concept was chosen on 2026-12-14. The build plan changed afterwards: Daily Beam, the daily modifier and several other features named below are now deferred to updates after launch, and "primitive parts only" is a default, not a rule. See [[Replan (Dec 2026)]].
 
 How the concept was chosen: two research briefs ([[Market Landscape (Dec 2026)]], [[Monetization and Policy (Dec 2026)]]) fed four designer agents, each inventing one original game from a different angle. Three judges (revenue, engineering, player experience) then scored all four. The full text of every concept and verdict is filed in this folder.
 

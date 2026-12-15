@@ -1,32 +1,48 @@
 ---
 tags: [glowyard, engineering, testing]
 status: living
+updated: 2026-12-15
 ---
 # Testing Without Studio
 
-This project is built in an environment with no Roblox Studio. That shapes the whole architecture ([[Architecture]]): rules live in pure modules so they can be proven here, and the Roblox-facing code is kept thin.
+The checks that run on the build machine, with no Roblox involved. They take seconds and run before every engine run. They are a guard, not a finish line: since 2026-12-15 a piece of work is "done" only when it has run inside real Roblox (D23 in [[Decisions]]). How that is done is in [[Real Engine Testing]], and what has actually run is in [[Verified in Engine]].
 
-## What can be proven here
-| Check | Tool | What it catches |
-|---|---|---|
-| Formatting | `stylua` | style drift |
-| Strict type-check against the real Roblox API | `luau-lsp analyze` with generated API definitions and the Rojo sourcemap | misspelled members, wrong argument types, bad instance paths |
-| Unit tests of pure modules | `lune run tests/run.luau` | wrong rules, wrong math, edge cases |
-| Place build | `rojo build` | broken project structure |
-| World preview | `lune run tools/preview.luau <scene> <out.png>` | wrong layout, scale, palette |
+This note used to say that anything beyond these checks needed a person with Studio. That is out of date. Roblox can now run my code on its servers with an API key, and Studio can be driven by an agent.
 
-All of the above except the preview run from `tools/verify.sh`.
+## The checks
+`tools/verify.sh` runs the first four in this order and stops at the first failure. Today it passes: formatting clean, type-check clean, 521 specs in 22 files, place file built.
 
-## What cannot be proven here
-- Anything about feel: camera, touch, timing, how it looks under Roblox lighting.
-- Real DataStore, purchase and policy behaviour on live servers.
-- Performance on phones.
+| Check | Tool | What it catches | What it cannot catch |
+|---|---|---|---|
+| Formatting | `stylua --check src tests tools` | style drift | anything about behaviour |
+| Strict type-check against the Roblox API | `rojo sourcemap`, then `luau-lsp analyze` with Roblox's API definitions | misspelled members, wrong argument types, bad instance paths, modules that do not fit the signatures they were written against | whether a call works at run time: timing, yields, limits, what a service really returns |
+| Unit tests of the pure modules | `lune run tests/run.luau` | wrong rules, wrong maths, edge cases; the pacing regression (`Pacing.spec`) | anything in a glue module. No glue module has a spec. |
+| Place build | `rojo build` to `build/game.rbxl` | a broken project tree | whether Roblox accepts the file, and whether anything in it loads or runs |
+| World preview (not part of `verify.sh`) | `lune run tools/preview.luau <scene> <out.png>` | wrong layout, scale or palette in Blueprint data | how it looks under Roblox lighting, and whether `BlueprintBuilder` turns the data into parts correctly |
 
-Those need a person with Studio and, later, a private test server. See [[Publishing Checklist]].
+Run one spec with `lune run tests/run.luau <NameFragment>`.
 
-## Planned: headless runtime
-Lune ships real Roblox instance and datatype implementations (assigning an unknown property or a wrong type raises, as in Roblox) but no events, services or scheduler. `tools/harness/` is meant to add those: a virtual-time scheduler, mocked services (DataStores that survive a simulated restart, a marketplace that redelivers unacknowledged receipts, remotes that copy arguments like the network does), and separate server and client contexts. With it the actual `Main.server` and `Main.client` could be booted and driven by scripted scenarios. It is partly written and does not run yet ([[Systems Map]]).
+## What a pass here does not mean
+- **It does not mean the code loads in Roblox.** Lune and the type-checker resolve `require` paths on disk. Roblox resolves them in its own tree. [[First Playable Contract]] records one pattern (a relative string require from `src/server/Logic` into `src/shared`) that passes every check here and would fail in Roblox. Whether the relative string requires inside one folder tree work in Roblox has never been checked either. SMOKE-1 in [[Real Engine Testing]] settles it.
+- **It says nothing about a client:** camera, touch, UI layout, how the beam reads, frame rate on a phone.
+- **It says nothing about live services:** DataStores, purchases, policy, analytics.
+- **The glue code has never been executed anywhere.** The save and store services (`DataService`, `MonetizationService`, `StoreService`, `Telemetry`) are type-checked only. A stand-in for the Roblox services they use exists at `tests/lib/ServerSandbox.luau`, but no spec uses it. Whether to write specs on it or remove it is not decided yet.
 
-## Planned: solver and economy bot
-- **Layout solver:** search for the best layout of a yard using `BeamSim` as the score, to confirm no single pattern dominates ([[Beam Rules]]).
-- **Economy bot:** a greedy player that buys the best-value upgrade each step on the pure economy, with assertions on the pacing targets in [[Economy and Balance]], so a tuning change that breaks pacing fails a test.
+## The headless runtime was abandoned (D24)
+The earlier plan was to build an imitation of Roblox under Lune in `tools/harness/`: a virtual-time scheduler, mocked services, separate server and client contexts, so that the real boot scripts could be run and driven by scripted scenarios without Studio.
+
+It grew to about 7,600 lines and never ran. It was removed in commit `a05f07d`. The last copy is in commit `ed25a4f`.
+
+Why it was dropped:
+- Finishing it meant imitating data stores, the marketplace and the network by hand.
+- A pass would still have said nothing about Roblox itself, only about my imitation of it.
+- The premise behind it was wrong. Open Cloud lets me publish a place and run Luau in it on Roblox's servers, and Studio's built-in MCP server lets an agent start a playtest, read the console, take screenshots and send input.
+
+One thing was given up with it: a fully scripted session with both a server and a client, run on the build machine with nobody present. The cloud route has no client. A client now needs either the owner's phone or the owner's computer ([[Real Engine Testing]], Routes C1 and B).
+
+## Solver and economy bot
+These also run here, on the pure rules, and their results are reported in their own notes:
+- **Layout solver** (`tools/lab/Solver`, `solve`, `report`): [[Layout Solver Results]].
+- **Economy bot** (`tools/lab/Bot`, `pacing`, `cadence`, `days`, `log`, `fit`, `tables`): [[Economy Simulation]] and [[Economy and Balance]].
+
+Under D29 this work is frozen until real play data exists. The two exceptions are the first-ten-minutes targets that change before the Yard Toy is built (D28) and the Sunrise ladder in Stage 2 (D30). The bots play as invented players; recorded playtests will replace those (D33).

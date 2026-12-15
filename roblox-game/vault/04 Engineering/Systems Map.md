@@ -1,81 +1,120 @@
 ---
 tags: [glowyard, engineering, status]
 status: living
+updated: 2026-12-15
 ---
 # Systems Map
 
-Every module of the game, what it is for, and where it stands. Conventions are in [[Architecture]]. Updated 2026-12-14.
+Every module of the game, what it is for, where it stands, and which stage of the plan it belongs to. Conventions are in [[Architecture]]. The stages are in [[Roadmap]]. Checked against the repository on 2026-12-15.
 
-**Status key:** ✅ built and verified here (formatted, type-checked against the Roblox API, unit-tested) · 🟡 written but not reviewed or not yet executed · ⬜ not started. Nothing has run inside Roblox yet.
+> [!warning] Nothing has run inside Roblox yet
+> The "In Roblox" column says "no" on every row. That is true for all of them today. A row changes only when there is a line for it in [[Verified in Engine]]. A tick in "Here" means the checks on the build machine pass ([[Testing Without Studio]]); it does not mean the module is done (D23).
+
+**"Here" key**
+- ✅ built and verified here: formatted, type-checked against the Roblox API, unit-tested.
+- 🟡 written, but not reviewed. Glue marked 🟡 type-checks and has never been executed anywhere.
+- 🔲 skeleton: a typed file whose functions throw "not implemented".
+- ⬜ no file.
+
+**"Stage" key**
+- **Stage 0**: Stage 0 - Engine smoke. One starter yard drawn in a real place.
+- **Stage 1 Toy**: Stage 1 - Yard Toy. One yard, no saving, no other players, no shop (D26).
+- **Stage 2**: Stage 2 - Thin public build.
+- **later**: the backlog for Stage 3 - Data-chosen updates (D40).
+- **not planned**: dropped.
+
+The stage is where the module is first needed. For the glue modules it is my reading of the chunk list in the plan. Which of them the Toy uses, and in what reduced form, is settled by the Yard Toy contract, which is the first step of Stage 1 and is not written yet ([[First Playable Contract]]).
+
+**Counts today:** 50 source files. 16 are skeletons. `tools/verify.sh` passes with 521 specs in 22 files and builds the place file.
 
 ## Foundation (concept-independent)
-| Module | Kind | Purpose | Status |
-|---|---|---|---|
-| `Shared/Util/Signal` | pure | events between modules | ✅ 26 tests |
-| `Shared/Util/Rng` | pure | deterministic random numbers, identical on server, client and in tests | ✅ 47 tests |
-| `Shared/Util/Format` | pure | 1.23K, durations, percentages | ✅ 30 tests |
-| `Shared/Util/TableUtil` | pure | deep copy, reconcile save data with the template | ✅ 33 tests |
-| `Shared/Util/Guard` | pure | validate arguments arriving from clients | ✅ 20 tests |
-| `Shared/Util/RateLimiter` | pure | per-player token bucket | ✅ 25 tests |
-| `Shared/Logic/Blueprint` | pure | plain-data description of world geometry | ✅ 8 tests |
-| `Shared/World/BlueprintBuilder` | glue | turns a Blueprint into parts | 🟡 type-checked, never executed |
-| `Shared/Net/Net` | glue | remotes with rate limits and error isolation | 🟡 written by an agent that was cut off before review |
-| `Server/Services/StateService` | glue | per-player replicated key/value state | 🟡 same |
-| `Client/Controllers/StateController` | glue | client side of the same | 🟡 same |
-| `Server/Logic/ProfileEnvelope`, `Migrations`, `ReceiptLedger` | pure | save-data envelope, schema upgrades, purchase idempotency | ⬜ |
-| `Server/Services/DataService` | glue | session-locked saving | ⬜ |
-| `Server/Services/MonetizationService` | glue | passes, products, receipts, policy | ⬜ |
-| `Server/Services/Telemetry` | glue | analytics wrappers | ⬜ |
-| `Client/UI/Theme`, `Kit`, `Toast` | glue | code-built UI kit | ⬜ |
+| Module | Kind | Purpose | Here | In Roblox | Stage |
+|---|---|---|---|---|---|
+| `Shared/Util/Signal` | pure | events between modules | ✅ 26 tests | no | Stage 1 Toy |
+| `Shared/Util/Rng` | pure | deterministic random numbers, identical on server, client and in tests | ✅ 47 tests | no | Stage 0 |
+| `Shared/Util/Format` | pure | 1.23K, durations, percentages | ✅ 30 tests | no | Stage 1 Toy |
+| `Shared/Util/TableUtil` | pure | deep copy, reconcile save data with the template | ✅ 33 tests | no | Stage 2 (only the save code uses it) |
+| `Shared/Util/Guard` | pure | validate arguments arriving from clients | ✅ 20 tests | no | Stage 1 Toy |
+| `Shared/Util/RateLimiter` | pure | per-player token bucket | ✅ 25 tests | no | Stage 1 Toy |
+| `Shared/Logic/Blueprint` | pure | plain-data description of world geometry | ✅ 8 tests | no | Stage 0 |
+| `Shared/World/BlueprintBuilder` | glue | turns a Blueprint into parts | 🟡 type-checked, never executed. Everything on screen depends on it. | no | Stage 0 |
+| `Shared/Net/RemoteNames` | data | the list of remotes | 🟡 lists the full contract's remotes | no | Stage 1 Toy |
+| `Shared/Net/Net` | glue | remotes with rate limits and error isolation | 🟡 written by an agent that was cut off before review | no | Stage 1 Toy |
+| `Server/Services/StateService` | glue | per-player replicated key/value state | 🟡 same | no | Stage 1 Toy |
+| `Client/Controllers/StateController` | glue | client side of the same | 🟡 same | no | Stage 1 Toy |
+| `Server/Logic/ProfileEnvelope` | pure | save-data envelope and session lock | 🟡 33 tests pass, not reviewed | no | Stage 2 |
+| `Server/Logic/Migrations` | pure | ordered schema upgrades | 🟡 23 tests pass, not reviewed | no | Stage 2 |
+| `Server/Logic/ReceiptLedger` | pure | purchase idempotency | 🟡 22 tests pass, not reviewed | no | Stage 2 |
+| `Server/Services/DataService` | glue | session-locked saving | 🟡 781 lines, type-checks, no spec, not reviewed | no | Stage 2, after review and an engine test |
+| `Server/Services/MonetizationService` | glue | passes, products, receipts, policy | 🟡 559 lines, type-checks, no spec, not reviewed | no | Stage 2 |
+| `Server/Services/Telemetry` | glue | analytics wrappers | 🟡 88 lines, type-checks, no spec, not reviewed. D32 asks for more than it has: a shop funnel, step timing, acquisition source (D47). | no | Stage 2 |
+| `Client/UI/Theme` | glue | colours, fonts and metrics for all UI | 🟡 first-pass values, never run. D52 makes it the one place all UI styling goes through. | no | Stage 1 Toy |
+| `Client/UI/Kit` | glue | code-built UI kit | 🔲 | no | Stage 1 Toy |
+| `Client/UI/Toast` | glue | short messages | 🔲 | no | Stage 1 Toy |
 
 ## Game rules (all pure)
-| Module | Purpose | Status |
-|---|---|---|
-| `Shared/Config/Balance` | every tuning number | ✅ beam rules validated by the solver, costs fitted by the economy bot ([[Economy Simulation]]) |
-| `Shared/Config/Palette` | colours as plain numbers: tier ramp, species, beam, tunnels | ✅ |
-| `Shared/Config/Catalog` | what can be bought with Robux | 🟡 empty shell |
-| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ✅ 37 tests incl. 600 random yards |
-| `Shared/Logic/Layout` | yard layout data, its compact string form, piece codes | ✅ 9 tests |
-| `Shared/Logic/YardGen` | rocks, geodes and the fixed starter yard from a seed | ✅ 13 tests (yard traits not yet) |
-| `Shared/Logic/Costs` | prices, caps and unlocks | ✅ 12 tests |
-| `Shared/Logic/Accrual` | Glow from rate x time, Lantern, multiplier stack, star rewards, Rays | ✅ 17 tests |
-| `Shared/Logic/Game` | the whole game as one reducer: save data, buy, place, move, flip, pick up, upgrade, expand, stars, time away, Sunrise | ✅ 54 tests incl. a fuzz run that checks every invariant after every action |
-| `Shared/World/YardBlueprint` | a yard, its pieces and its beam as Blueprint data | ✅ 20 tests; rendered to PNG, never built in Roblox |
-| `Shared/Logic/Entitlements` | live ownership to effective perks | ⬜ |
-| `Shared/Logic/Progress` | goal chip, calendar, star schedule | ⬜ |
-| `Shared/Logic/Daily` | Daily Beam and Today's modifier from the date | ⬜ |
-| `Shared/Logic/Hint` | best single-move improvement | ⬜ (the solver's `improve` is the starting point) |
-| `Shared/Logic/TileMath` | camera ray to tile | ⬜ (`YardBlueprint.tileAt` covers the flat case) |
-| `Server/Logic/ProfileSchema` | default save data and migrations | ⬜ (`Game.newData` and `Game.open` already create and repair it) |
+| Module | Purpose | Here | In Roblox | Stage |
+|---|---|---|---|---|
+| `Shared/Config/Balance` | every tuning number | ✅ beam rules validated by the solver, costs fitted by the economy bot ([[Economy Simulation]]). The first-ten-minutes targets change and costs are refitted before the Toy (D28). | no | Stage 0 |
+| `Shared/Config/Palette` | colours as plain numbers: tier ramp, species, beam, tunnels | ✅ | no | Stage 0 |
+| `Shared/Config/Catalog` | what can be bought with Robux | 🟡 20 tests pass, not reviewed. Out of date: it lists four passes and the old Starter Kit. The launch shop has two passes, and the kit is reworked (D34, D36). Every id is 0. | no | Stage 2 |
+| `Shared/Logic/BeamSim` | trace the beam, compute each crystal's pay ([[Beam Rules]]) | ✅ 37 tests incl. 600 random yards | no | Stage 0 |
+| `Shared/Logic/Layout` | yard layout data, its compact string form, piece codes | ✅ 9 tests | no | Stage 0 |
+| `Shared/Logic/YardGen` | rocks, geodes and the fixed starter yard from a seed | ✅ 13 tests (yard traits not yet) | no | Stage 0 |
+| `Shared/Logic/Costs` | prices, caps and unlocks | ✅ 12 tests | no | Stage 1 Toy |
+| `Shared/Logic/Accrual` | Glow from rate x time, Lantern, multiplier stack, star rewards, Rays | ✅ 17 tests | no | Stage 1 Toy (Lantern and Rays parts: Stage 2) |
+| `Shared/Logic/Game` | the whole game as one reducer: save data, buy, place, move, flip, pick up, upgrade, expand, stars, time away, Sunrise | ✅ 54 tests incl. a fuzz run that checks every invariant after every action. Not yet in it: "upgrade all" (D31) and the Sunrise ladder (D30), both Stage 2. | no | Stage 1 Toy |
+| `Shared/World/YardBlueprint` | a yard, its pieces and its beam as Blueprint data; also `tileAt`, which turns a point into a tile | ✅ 20 tests; rendered to PNG, never built in Roblox | no | Stage 0 |
+| `Shared/Logic/Goals` | the goal chip | 🔲 The contract's version is one list of milestones. The Toy needs 6-8 goals; Stage 2 needs about 20 in three layers (D39). | no | Stage 1 Toy |
+| `Shared/Logic/Stars` | when and where stars fall, Beacon charge | 🔲 The Toy needs a scripted first star (D27). The Beacon maths changes to count active players (D38). | no | Stage 1 Toy (Beacon part: Stage 2) |
+| `Shared/Logic/Entitlements` | live ownership to effective perks | 🟡 18 tests pass, not reviewed | no | Stage 2 |
+| `Shared/Logic/ShopRules` | Time Skip value, the daily Time Skip guard, the bought-Aurora queue cap, the Starter Kit allowance | 🟡 42 tests pass, not reviewed. The Starter Kit part describes the old kit (D36). | no | Stage 2 |
+| Tap-to-tile | ray through the tap, plot-local plane, `tileAt` (D50) | ⬜ `YardBlueprint.tileAt` covers the flat part. Whether the rest gets its own pure module is not decided yet. | no | Stage 1 Toy |
+| Action recorder and replay | record each test session's actions; replay them offline through `Game` and the solver (D33) | ⬜ | no | Stage 1 Toy |
+| Config flags reader | every product, pass perk and hint delay reads a remote flag, with a fallback to Balance (D32) | ⬜ | no | Stage 2 |
+| `Shared/Logic/Daily` | Daily Beam and Today's modifier from the date | ⬜ | no | later (the default first update, D40) |
+| `Shared/Logic/Hint` | best single-move improvement | ⬜ (the solver's `improve` is the starting point) | no | later, or Stage 2 if the Toy test shows people getting stuck (D40) |
 
-The Atlas lives inside `Game` (lit seconds per species, pages, bonus) and has no module of its own.
+The Atlas lives inside `Game` (lit seconds per species, pages, bonus) and has no module of its own. An Atlas screen has no file. D45 says the Atlas appears at the first geode and D40 keeps the Atlas to 12-16 species at launch, but the stage in which its screen is built is not decided yet.
+
+Rows removed from the older map: `Shared/Logic/Progress` (split into `Goals` and `Stars` by the contract; its calendar is cut from launch, D39), `Shared/Logic/TileMath` (now the tap-to-tile row above), `Server/Logic/ProfileSchema` (not planned: the save template sits in `Main.server` and `Game.newData` and `Game.open` create and repair the data).
 
 ## Game glue
-| Module | Purpose | Status |
-|---|---|---|
-| `Server/Main.server` | boot order | ⬜ |
-| `Server/Services/YardService` | plots, intents, replication of layouts | ⬜ |
-| `Server/Services/EventsService` | stars, Beacon, Aurora, Meteor Showers, Spark Posts | ⬜ |
-| `Server/Services/StoreService` | product handlers on top of MonetizationService | ⬜ |
-| `Server/Services/LeaderboardService` | boards | ⬜ |
-| `Client/Main.client` | boot order | ⬜ |
-| `Shared/World/WorldGen` | sea, ring of yards, Beacon, plaza as Blueprints | ⬜ |
-| `Client/Controllers/YardRenderer` | pieces and beams from a layout | ⬜ |
-| `Client/Controllers/BuildController` | Yard View, tap to tile, edits | ⬜ |
-| `Client/UI/Hud`, `Shop`, panels | interface | ⬜ |
-| `Client/Controllers/Fx` | stars, Aurora, number pops | ⬜ |
+| Module | Purpose | Here | In Roblox | Stage |
+|---|---|---|---|---|
+| `Server/Main.server` | boot order | 🟡 written for the full contract. It calls skeletons, so it would stop at `WorldService.init` at the latest if it ran today. Stage 0 needs a boot script of about 50 lines that draws one yard; how that sits beside this file is not decided yet. | no | Stage 0 in a reduced form |
+| `Client/Main.client` | boot order | 🟡 written for the full contract; calls skeletons | no | Stage 1 Toy in a reduced form |
+| `Client/Controllers/YardRenderer` | pieces and beams from a layout | 🔲 | no | Stage 1 Toy (chunk 1) |
+| `Client/Controllers/BuildController` | Yard View camera, tap to tile, edits (D50) | 🔲 | no | Stage 1 Toy (chunk 2) |
+| `Client/Controllers/SessionController` | the client's read-only mirror of the server's session; applies cheap reversible actions at once (D50) | 🔲 | no | Stage 1 Toy |
+| `Server/Services/YardService` | sessions, the `Act` remote, the one-second tick; later plots and the join sequence with saving | 🔲 | no | Stage 1 Toy for one yard; Stage 2 for eight plots and saving |
+| `Client/UI/Hud` | Glow and rate, goal chip, piece tray, selected-piece bar | 🔲 The contract's HUD has about ten things on screen at once. D45 cuts the first session down and reveals the rest when relevant. | no | Stage 1 Toy (Beacon meter, Sunrise and Shop buttons: Stage 2) |
+| `Client/Controllers/FxController` | bursts, number pops, Aurora sky | 🔲 | no | Stage 1 Toy for the star; Stage 2 for the Aurora |
+| `Server/Services/WorldService` | builds the public world and each plot's base | 🔲 | no | Stage 2 (eight plots, a minimal ring) |
+| `Shared/World/WorldGen` | sea, ring of yards, Beacon as Blueprints (pure) | 🔲 | no | Stage 2 for a minimal ring and the Beacon; plaza features later |
+| `Server/Services/EventsService` | stars, Beacon, Aurora | 🔲 | no | Stage 2 (Meteor Showers and Spark Posts: later, D40) |
+| `Client/UI/AwayPanel` | the Lantern return screen; the main offer surface (D35) | 🔲 | no | Stage 2 |
+| `Client/UI/SunrisePanel` | the Sunrise choice | 🔲 | no | Stage 2 |
+| `Client/UI/ShopPanel` | the shop | 🔲 | no | Stage 2 |
+| `Server/Services/StoreService` | product handlers on top of MonetizationService | 🟡 450 lines, type-checks, no spec, not reviewed. It requires `EventsService`, `WorldService` and `YardService`, which are skeletons. | no | Stage 2 |
+| `Server/Services/LeaderboardService` | boards | ⬜ | no | later (plaza boards are deferred, D40) |
+
+The 16 skeletons are: `Goals`, `Stars`, `WorldGen`, `YardService`, `WorldService`, `EventsService`, `SessionController`, `YardRenderer`, `BuildController`, `FxController`, `Kit`, `Toast`, `Hud`, `ShopPanel`, `AwayPanel`, `SunrisePanel`.
 
 ## Tooling
 | Tool | Purpose | Status |
 |---|---|---|
-| `tools/verify.sh` | one command: format, type-check, tests, build | ✅ |
-| `tests/` kit and runner | unit tests under Lune | ✅ 363 passing |
+| `tools/verify.sh` | one command: format, type-check, tests, build. The fast guard before every engine run ([[Testing Without Studio]]). | ✅ passes |
+| `tests/` kit and runner | unit tests under Lune | ✅ 521 passing in 22 spec files |
+| `tests/specs/Pacing.spec` | fails the build if the pacing drifts | ✅ 10 tests. Its targets change with D28. |
+| `tests/lib/ServerSandbox` | stand-ins for Roblox services, meant to run the save and store services under Lune | 🟡 594 lines, used by no spec. Keep or remove: not decided yet. |
 | `tools/preview.luau` | render a Blueprint to PNG | ✅ |
-| `tools/harness/` | headless Roblox runtime to execute server and client scripts | 🟡 about 3,800 lines of core (scheduler, signals, instance layer, serializer) written by an agent that was cut off; no mocks, entry point or self-test yet, so it does not run |
-| `tools/lab/Solver`, `solve`, `report` | search for the best layout of a yard; compare rule variants ([[Layout Solver Results]]) | ✅ |
+| `tools/scenes/yard`, `demo` | scenes for the PNG renderer | ✅ |
 | `tools/showyard.luau` | print a yard's terrain as text | ✅ |
-| `tools/lab/Bot`, `pacing`, `cadence`, `days`, `log` | scripted players that play the real rules; pacing, purchase rhythm and day-by-day reports ([[Economy Simulation]]) | ✅ |
+| `tools/lab/Solver`, `solve`, `report` | search for the best layout of a yard; compare rule variants ([[Layout Solver Results]]) | ✅ frozen (D29) |
+| `tools/lab/Bot`, `pacing`, `cadence`, `days`, `log` | scripted players that play the real rules; pacing, purchase rhythm and day-by-day reports ([[Economy Simulation]]) | ✅ frozen (D29), except the D28 refit and the Sunrise ladder (D30) |
 | `tools/lab/fit` | fits the upgrade cost curve to target timings | ✅ |
 | `tools/lab/tables` | prints the tables in [[Economy and Balance]] from the config | ✅ |
-| `tests/specs/Pacing.spec` | fails the build if the pacing drifts | ✅ 10 tests |
-| `tools/scenes/yard` | a solved yard as a scene for the PNG renderer | ✅ |
+| Cloud driver and smoke task scripts | publish the place and run a Luau task in it ([[Real Engine Testing]], Route A) | ⬜ written when SMOKE-1 is run; needs owner steps O3 and O4 |
+
+The home-made headless runtime (`tools/harness/`) is no longer in the tree: it was abandoned under D24 and removed in commit `a05f07d`.

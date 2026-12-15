@@ -1,11 +1,14 @@
 ---
 tags: [glowyard, engineering, contract]
 status: binding
+updated: 2026-12-15
 ---
 # Architecture & engineering contract
 
-This project is built **entirely from code** (Rojo + Luau). There is no Studio art pass: the world, the UI and
-every effect are created by scripts. This document is the contract every module follows.
+This project is built **from code** (Rojo + Luau): the world, the UI and every effect are created by scripts,
+and the place is never edited by hand in Studio (D46). Primitive parts are the default, not a rule: once Studio
+is connected, Studio's generation tools and Creator Store audio may be used where primitives look poor (D44).
+This document is the contract every module follows.
 
 ## 1. Layout
 
@@ -28,7 +31,9 @@ vault/        Obsidian vault: ideas, design, research, architecture, launch chec
   `Instance`, `Vector3`, `task`, `tick`, `os.time`, `Random`, `workspace`. Time is always passed in as a `now` argument.
   Randomness always comes from `Util/Rng`.
 - Require each other **by relative string** (`require("./Sibling")`, `require("../Util/Rng")`) so the same file
-  loads in Roblox and under Lune. Never use `init.luau` files.
+  loads in Roblox and under Lune. Never use `init.luau` files. That these requires resolve in Roblox has not
+  been checked yet; SMOKE-1 in [[Real Engine Testing]] is the check. A pure module under `src/server/Logic`
+  requires nothing from `src/shared`, because the two trees share no parent in Roblox ([[First Playable Contract]]).
 - Every pure module has a spec in `tests/specs/<Name>.spec.luau`.
 
 **Glue modules** talk to Roblox services and stay thin: validate input, call pure logic, apply the result.
@@ -51,16 +56,32 @@ vault/        Obsidian vault: ideas, design, research, architecture, launch chec
 - No `wait()` polling loops where an event exists. No `while true do` without a yield.
 - Comments explain *why*, not *what*.
 
-## 4. Verification (no Studio needed)
+## 4. Verification
 
-`tools/verify.sh` must pass before anything is committed:
+A piece of work is done only when it has run inside real Roblox (D23). Verification has two steps, in this order.
+
+**Step 1: the fast guard, on the build machine.** `tools/verify.sh` must pass before every engine run and
+before anything is committed:
 
 1. `stylua --check` formatting
 2. `rojo sourcemap` + `luau-lsp analyze` strict type-check against the real Roblox API definitions
 3. `lune run tests/run.luau` unit tests
 4. `rojo build` produces `build/game.rbxl`
 
-Run one spec with `lune run tests/run.luau <NameFragment>`.
+Run one spec with `lune run tests/run.luau <NameFragment>`. What these checks catch and what they miss is in
+[[Testing Without Studio]]. Passing them is not a definition of done.
+
+**Step 2: the engine run.** The built place is run in real Roblox by one of the routes in
+[[Real Engine Testing]]: published to the private DEV experience and exercised by a Luau task on Roblox's
+servers (Route A), played on the owner's phone (Route C1), or playtested in Studio by an agent through
+Studio's built-in MCP server (Route B). Each behaviour that actually ran gets one line in
+[[Verified in Engine]]. As of 2026-12-15 no engine run has happened.
+
+**How engine-facing code is written (D46).** One chunk per session, in this order: plan (what it builds, what
+it assumes about the Roblox API, a pass/fail check), code, `tools/verify.sh`, engine run, commit. A chunk is
+about one system and small enough to run in the engine the same day. All world content comes from code in
+Git. Studio and MCP are used to run, observe and screenshot, never to hand-edit the place. Each chunk ends
+with a short plain-language note for the owner: what it does, what to look for, and what could not be verified.
 
 ## 5. Foundation API (concept-independent)
 
@@ -293,6 +314,9 @@ Kit.playSound(kind: "click" | "success" | "error" | "coin")    -- built-in rbxas
 Toast.init()                                                    -- also listens to the "Toast" remote: Toast(text: string, kind: string?)
 Toast.show(text: string, kind: ("info" | "good" | "warn" | "bad")?)
 ```
+Built-in sounds are the default, not a rule (D44): once Studio is connected, sound effects may come from the
+Creator Store audio library, never from generation. All UI styling goes through `Theme` (D52). Sizing rules
+are in section 7.
 
 ## 6. Platform rules that constrain code (verified against Roblox creator-docs, commit of 2026-12-12)
 
@@ -326,3 +350,30 @@ A local checkout of the official docs lives at `/home/user/roblox/creator-docs` 
 - **DataStore budgets:** per server `60 + players x 40` requests/min per type, queue of 30; `OrderedDataStore`
   list calls are `5 + players x 2` per minute, so leaderboards refresh on a slow timer and are cached.
   `BindToClose` gives 30 s.
+- **Two experiences (D51).** A private "DEV - Glowyard" now, and a separate production experience at launch.
+  Data stores belong to one experience, so test saves and live saves can never mix. "Enable Studio Access to
+  API Services" is turned on for DEV only, never for the live game. Every engine test targets DEV.
+
+## 7. Client technique (D50)
+
+Settled on 2026-12-15 from Roblox's official samples. None of it has run in Roblox yet.
+
+- **Yard View camera.** A Scriptable camera, positioned by a function bound to run every frame. It is fixed:
+  no rotate or pan in the Yard Toy. While it is active the default character controls are disabled, so a tap
+  never walks the avatar.
+- **Tap to tile.** Stays a pure function: a ray through the tap, the plot-local plane, then
+  `YardBlueprint.tileAt`. Two lines of Roblox glue sit around it.
+- **Responsiveness.** Cheap reversible actions (flip, place from bag, move) are applied to the client's mirror
+  session immediately and then replaced by the server's reply. Purchases wait for the server. The server stays
+  the only writer.
+- **UI sizing.** By Scale, with size constraints and one shared safe margin.
+- **Authority.** `Workspace.AuthorityMode` stays at its default. Server Authority is for physics and movement
+  games and forces streaming on, while this project pins `StreamingEnabled = false`.
+- **Input.** Whether to adopt the Input Action System is decided after the Toy.
+
+The First Playable Contract describes `SessionController.act` as always waiting for the server. The Yard Toy
+contract, the first step of Stage 1, will restate it with the rule above.
+
+Sources: [How to make a top down camera system (MOBAs, RTS) on Roblox](https://www.youtube.com/watch?v=qx7T7EDPqPA)
+and [How to start using Server Authority on Roblox](https://www.youtube.com/watch?v=-DJy_CfK2Vk); the full list
+is in [[Research Sources (Dec 2026)]].

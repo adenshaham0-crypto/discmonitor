@@ -1,40 +1,50 @@
 ---
 tags: [glowyard, moc]
 status: living
+updated: 2026-12-15
 ---
 # Glowyard — project home
 
 > **You get one beam of light. Bend it through everything.**
-> A calm, neon puzzle-incremental for Roblox, built entirely from code. Working title: **Glowyard** (the name still has to be checked in Roblox's own search before any branding).
+> A calm, neon puzzle-incremental for Roblox, built from code. Working title: **Glowyard** (the name still has to be checked in Roblox's own search before any branding; that is step O1 in [[Owner Track]]).
 
 This vault is the single source of truth for the project: the ideas I considered, the design I chose, the research behind it, the engineering contract, the launch checklist and a running build log. Open the folder `vault/` in Obsidian ("Open folder as vault").
 
 ## Start here
-- [[Ideas Overview]] — the four concepts, how they scored, which one I picked and why
-- [[Game Design Document]] — the game as it will be built
-- [[Roadmap]] — what is done, what is next
-- [[Build Log]] — dated record of what actually happened
+- [[Replan (Dec 2026)]]: what the research changed, the four stages, and what stays. One page, plain words.
+- [[Owner Track]]: what I need from the owner, in steps of 15 minutes or less. The first five unblock everything else.
+- [[Roadmap]]: the stages, their gates, and what is ticked
+- [[Game Design Document]]: the game as it will be built
+- [[Build Log]]: a dated record of what actually happened
+- [[Ideas Overview]]: the four concepts, how they scored, which one I picked and why
 
 ## Map of the vault
 | Area | Notes |
 |---|---|
 | **01 Ideas** | [[Ideas Overview]] · [[Glowyard (chosen concept)]] · [[Tiny Suns (runner-up)]] · [[Glowswarm (runner-up)]] · [[Chainbloom (runner-up)]] · [[Judges' Verdicts]] · [[Idea Backlog]] |
 | **02 Design** | [[Game Design Document]] · [[Beam Rules]] · [[Economy and Balance]] · [[Monetization]] · [[Retention and Social]] · [[World and Visual Language]] |
-| **03 Research** | [[Market Landscape (Dec 2026)]] · [[Monetization and Policy (Dec 2026)]] · [[Layout Solver Results]] · [[Economy Simulation]] |
-| **04 Engineering** | [[Architecture]] · [[First Playable Contract]] · [[Systems Map]] · [[Testing Without Studio]] |
-| **05 Launch** | [[Publishing Checklist]] · [[Risks]] |
-| **06 Log** | [[Build Log]] · [[Decisions]] · [[Roadmap]] |
+| **03 Research** | [[Game-Building Research (Dec 2026)]] · [[Plan Critiques (Dec 2026)]] · [[Research Sources (Dec 2026)]] · [[Market Landscape (Dec 2026)]] · [[Monetization and Policy (Dec 2026)]] · [[Layout Solver Results]] · [[Economy Simulation]] |
+| **04 Engineering** | [[Architecture]] · [[Real Engine Testing]] · [[Verified in Engine]] · [[Testing Without Studio]] · [[Systems Map]] · [[First Playable Contract]] |
+| **05 Launch** | [[Owner Track]] · [[Publishing Checklist]] · [[Risks]] |
+| **06 Log** | [[Replan (Dec 2026)]] · [[Roadmap]] · [[Decisions]] · [[Build Log]] |
 
-## Where things stand (updated 2026-12-14)
-- **Concept chosen:** Glowyard, with fixes grafted from the other three concepts and the judges. See [[Decisions]].
-- **The rules are written and tested:** beam, pieces, prices, time away, stars, Sunrise and the Atlas all exist as code that runs outside Roblox, with 363 passing tests.
-- **The rules have been played by machines:** a solver searched for degenerate layouts (it found two; both rules were changed) and scripted players tuned the prices. See [[Layout Solver Results]] and [[Economy Simulation]].
-- **Being built now:** everything that touches Roblox itself: saving, the store, the server, the screen. The interfaces are fixed in [[First Playable Contract]]; progress is in [[Systems Map]] and [[Roadmap]].
-- **Nothing has run inside Roblox.** There is no playable build.
-- **Blocked on a person:** everything in [[Publishing Checklist]] (account verification, creating passes and products, publishing).
+## Where things stand (updated 2026-12-15)
+- **Research done.** At the owner's request I read 99 sources on how profitable games are built and how Roblox games are built with AI, and had the old plan reviewed three times. See [[Game-Building Research (Dec 2026)]], [[Plan Critiques (Dec 2026)]] and [[Research Sources (Dec 2026)]].
+- **The plan changed.** The game is the same; the order of work is not. There are now four stages, each with a gate: Stage 0 - Engine smoke, Stage 1 - Yard Toy, Stage 2 - Thin public build, Stage 3 - Data-chosen updates. A thing counts as done only when it has run inside real Roblox. The summary is [[Replan (Dec 2026)]]; the records are D23 to D53 in [[Decisions]].
+- **The home-made imitation of Roblox is removed.** It was about 7,600 lines and never ran. Roblox's own documentation says an agent can now publish a place, run code in it on Roblox's servers and drive Studio, so the real engine becomes the test loop. None of those routes has been tried yet. See [[Real Engine Testing]].
+- **The checks here are green.** Formatting, strict type-check, 521 specs, and the place file builds. The rules (beam, pieces, prices, time away, stars, Sunrise, the Atlas) are written and tested outside Roblox. That is a guard, not proof ([[Testing Without Studio]]).
+- **What is not written.** 16 modules are still skeletons, most of them the glue that puts a yard on screen and takes a tap. The save and shop code is written but unreviewed. See [[Systems Map]].
+- **Known problems in the numbers.** My own simulator shows that minutes 2 to 10 have nothing new in them and that the long curve breaks once time away is in the loop. The first is refitted before the Yard Toy is built, the second in Stage 2. See [[Economy and Balance]].
+- **Nothing has run inside Roblox.** No person has played the game. [[Verified in Engine]] is empty.
+- **Blocked on the owner.** No owner step has been done yet, and Stage 0 cannot start without the first ones. The first five steps in [[Owner Track]], about 35 minutes in all:
+  1. O1: search Roblox for the name "Glowyard" (2 min).
+  2. O2: check that the account is age-checked and has 2-step verification (5 min).
+  3. O3: install Roblox Studio and create a private "DEV - Glowyard" experience (15 min, on a computer).
+  4. O4: create an API key for that experience (10 min). The key is never pasted into chat.
+  5. O5: install the Roblox app on a phone and say which phone it is (2 min).
 
 ![[yard-9x9.png]]
-*A 9x9 yard laid out by the solver, drawn by the project's own preview renderer from the data the game will build from.*
+*A 9x9 yard laid out by the solver, drawn by the project's own preview renderer from the data the game will build from. It is a preview made outside Roblox, not a screenshot of the game.*
 
 ## The one-paragraph pitch
 Every player keeps a small yard floating on a dark glass sea, with one caged spark that fires a single beam of light. Crystals only glow, and only pay, while the beam passes through them. You bend the beam with mirrors, split it with prisms and strengthen it with lenses, so the route *is* the economy. Stars fall into the yards; catching them charges a shared Beacon that brings the Aurora back for everyone on the server. When a yard has given all it can, a Sunrise trades it for a new one you choose, with a permanent bonus. Nothing is random to buy, nobody can hurt anybody else, and the yard keeps glowing while you are away.

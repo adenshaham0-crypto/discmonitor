@@ -1,48 +1,141 @@
 ---
 tags: [glowyard, launch, checklist]
 status: not started
+updated: 2026-12-15
 ---
 # Publishing Checklist
 
-Steps only the account owner can do. I cannot do any of these from the build environment. Rules behind them: [[Monetization and Policy (Dec 2026)]].
+The checklist for the public launch at the end of Stage 2 - Thin public build. It is not the list for getting a first build into Roblox; that is Stage 0 and the "Now" steps in [[Owner Track]].
 
-## Before first publish
-- [ ] Search Roblox for "Glowyard". If a game already uses the name, pick another before any icon or thumbnail work.
-- [ ] Install [Rojo](https://rojo.space) and Roblox Studio. From `roblox-game/`, run `rojo build default.project.json -o Glowyard.rbxl` and open the file in Studio (or `rojo serve` with the Studio plugin).
-- [ ] Playtest in Studio. Expect problems: nothing has run inside Roblox yet.
-- [ ] Publish to a new experience. Keep it private while testing.
-- [ ] Game Settings → Security: enable **Studio access to API services** (needed to test saving).
-- [ ] Game Settings → Avatar: set **R15 only** (required for the better US 18+ cash-out rate).
-- [ ] Set maximum players per server to **8**.
+This note used to say that only the account owner could do any of this. That is out of date. With the owner's API key I can publish the place, set the server size, create the passes and products and write their ids into the code ([[Real Engine Testing]]). The decisions behind this page are D23 to D53 in [[Decisions]]. Platform rules behind the account items are in [[Monetization and Policy (Dec 2026)]].
 
-## Account requirements
-- [ ] Account in good standing, age-checked, at least 2 days old (needed to release at all).
-- [ ] Turn on 2-step verification.
-- [ ] Complete the Content Ratings questionnaire accurately (target: Minimal).
-- [ ] To reach players under 16: verified account, 2FA, the questionnaire, and either Roblox Plus/Premium for two months or the refundable 1,000 Robux publishing fee. The game then needs 100 plays by highly engaged age-checked 16+ players within 60 days.
+**Where this stands today (2026-12-15):** nothing on this page has been done. Nothing has run in Roblox yet.
 
-## Store items
-Create each on Creator Hub → Monetization, then paste its id into `src/shared/Config/Catalog.luau`. Suggested prices are in [[Monetization]]; leave Managed Pricing on.
-- [ ] Pass: Double Glow
-- [ ] Pass: Long Night Lantern
-- [ ] Pass: Spectrum Pack
-- [ ] Pass: Blueprint Book
-- [ ] Product: Starter Kit
-- [ ] Product: Light the Beacon
-- [ ] Product: Time Skip 15 min
-- [ ] Product: Time Skip 1 hour
-- [ ] Product: Time Skip 8 hours
-- [ ] Buy each once on a test account and confirm it is granted exactly once, including after rejoining.
+## Who does what
+Every box starts with who does it.
 
-## Store page
-- [ ] Icon and at least 3 thumbnails (screenshots from the game; thumbnail personalisation on).
-- [ ] A short authentic gameplay video.
-- [ ] Description with no off-platform links or handles.
+- **Owner:** only the account owner can do it. The steps are written out in [[Owner Track]].
+- **Me:** I do it from the build environment with the API key. Every one of these is from Roblox's documentation and none has been tried yet.
+- **Both:** I do the work and the owner checks or approves it.
+
+Still owner-only whatever the key allows: account verification and 2-step verification, creating the API key, the content questionnaire, audience and release settings, and the avatar type.
+
+## Before this checklist starts
+- [ ] **Both:** the Stage 1 - Yard Toy gate has passed ([[Roadmap]]).
+- [ ] **Me:** every Stage 2 feature has run inside real Roblox and has its line in [[Verified in Engine]] (D23).
+- [ ] **Owner:** O1 is done and the name is settled. If "Glowyard" is taken, a new name is picked before any icon or thumbnail work.
+
+## Two experiences (D51)
+A private "DEV - Glowyard" for testing, and a separate production experience for the public. Saved data belongs to one game, so test saves never mix with real ones.
+
+- [ ] **Owner:** create the production experience (O8e). It stays private until release.
+- [ ] **Owner:** give me key access to it, as in O4. Whether that is a second key or the first key widened is not decided yet.
+- [ ] **Owner:** "Enable Studio Access to API Services" is on for the DEV experience only. It must never be on for the live game.
+- [ ] **Me:** publish the release build to the production place and confirm the version number.
+- [ ] **Me:** set the maximum players per server to **8**.
+- [ ] **Me:** switch on phone, tablet and computer.
+- [ ] **Me:** run the cloud smoke test against the production place before anyone joins, so a build whose modules fail to load never goes public.
+
+## Account and settings
+- [ ] **Owner:** account in good standing, age-checked and at least 2 days old. A game cannot be released without this.
+- [ ] **Owner:** 2-step verification on.
+- [ ] **Owner:** Content Ratings questionnaire answered accurately (O8a). Target: Minimal.
+- [ ] **Owner:** avatar type **R15 only** (O8b). It is required for the better US 18+ cash-out rate.
+
+## Private testing before release
+Roblox's own ladder is a small group, then a limited-time public test, then an open beta (D53). Stages 1 and 2 follow it.
+
+- [ ] **Owner:** invite early testers, up to 10: Studio > File > Invite early testers. Testers see a preview watermark, and age-range rules limit who can be invited.
+- [ ] **Owner:** for a wider private test, the Playtesters audience: Creator Dashboard > Publish settings > Manage Audience > Manage access > Playtest tab. I cannot manage this list with the key.
+- [ ] **Me:** read the testers' session logs and fix what they show.
+
+Tester numbers are for finding bugs. They are never read as "the number" (D47).
+
+## Launch catalogue (D34)
+Seven items, not the old nine. Spectrum Pack and Blueprint Book are deferred until their features exist and players ask.
+
+- [ ] **Owner:** add the two permissions for creating passes and products to the key. I will name them when it is time.
+- [ ] **Me:** create each item through the API and write its id into `src/shared/Config/Catalog.luau`.
+  - [ ] Pass: Double Glow
+  - [ ] Pass: Long Night Lantern
+  - [ ] Product: Light the Beacon
+  - [ ] Product: Time Skip 15 min
+  - [ ] Product: Time Skip 1 hour
+  - [ ] Product: Time Skip 8 hours
+  - [ ] Product: Starter Kit, reworked (D36)
+- [ ] **Both:** prices. The suggested prices are in [[Monetization]] and the shop always shows each player's live price. The Starter Kit price is not decided yet; D36 only says it is the cheapest durable purchase in the shop.
+- [ ] **Me:** every product and pass perk reads a remote switch, so a broken purchase can be turned off without a publish (D32). Check it by switching one item off and on in the DEV experience.
+- [ ] **Me:** the shop is never shown in the first 10 minutes or before the first expansion, and offers follow the three surfaces in D35.
+
+Not decided yet: passes and products belong to one experience, so DEV and production will have different ids. How `Catalog.luau` holds both sets is open.
+
+## Purchase test (D34)
+The shop's gate is correctness. It does not open until this passes.
+
+- [ ] **Me:** find out whether a test purchase in a private experience spends real Robux. The documents I read do not say.
+- [ ] **Owner:** on a second account, buy each of the seven items once (O8d).
+- [ ] **Me:** confirm from the logs that each was granted exactly once.
+- [ ] **Owner:** leave and rejoin. **Me:** confirm nothing was granted a second time and nothing was lost.
+- [ ] **Me:** the first-session funnel is recording.
+
+## Device gate (D49)
+- [ ] **Owner:** a 10-minute session on a real low-end Android phone (2 to 4 GB of RAM). Note the frame rate at minute 1 and minute 10.
+- [ ] **Me:** read that session's lowest frame rate and memory from the logs and compare.
+
+Why this phone: Roblox's rough figures for larger games are about 65% of players on Android and about 60% of those on 2 to 4 GB ([Hardware Testing Guide](https://www.youtube.com/watch?v=m6zSJpk6neU)). Studio's Device Simulator is for layout and tap-target checks only. If no such phone is available, this gate is not met; say so in O5.
+
+## Store page (D48)
+A release gate. A game with only the default thumbnail receives no Home impressions at all.
+
+- [ ] **Both:** the look is settled first (D52): reference images approved by the owner, a one-page art spec, all UI through one Theme module.
+- [ ] **Both:** a custom icon and at least three thumbnails, from real in-game screenshots of a lit yard. Thumbnail personalisation on.
+- [ ] **Both:** an honest title and description that say "calm mirror-and-beam puzzle with idle earnings". No borrowed keywords, no off-platform links or handles.
+- [ ] **Owner:** a 15 to 30 second video of real play (O8c). No overlays. Roblox allows up to three uploads a month and a person reviews each one.
+- [ ] **Me or owner:** upload. The documentation says the key can update icons and thumbnails. That is not tried, and it says nothing about the video. If it does not work, the owner uploads in Creator Hub.
+
+## Paid private servers (D42)
+- [ ] **Me:** confirm the Beacon maths at 1 to 8 players first.
+- [ ] **Owner:** switch on paid private servers at a low price. It is a Creator Hub setting and needs no code. The price is not decided yet, and I have not verified the click path.
+
+## Measurement in place (D32, D47)
+- [ ] **Me:** the onboarding funnel with step timing, one event per goal, progression markers, Glow sources and sinks, and the shop funnel are all sending.
+- [ ] **Me:** every session is tagged with where the player came from.
+
+## Release
+- [ ] **Owner:** set the audience and release the game.
+- [ ] **Me:** restart servers after each later publish so new joins get the new version.
+- No paid ads before day-1 retention and first-session length are measured (D47). Ads buy players to learn from. They do not train the recommendation system.
 
 ## First week
-- [ ] Watch daily: play-through rate, first-play bounce, 5-minute survival, day-1 retention, session length.
-- [ ] Fix the first-minute funnel before touching the shop.
-- [ ] Nominate for the Standout Games sort once it looks finished.
+The numbers use Roblox's own definitions, as of June 2026 ([Recommended for you algorithm Q&A (Jun 2026)](https://www.youtube.com/watch?v=B3R1ybI3yzs)):
 
-## Later (2,000 monthly visitors)
-- [ ] Enable rewarded video and immersive ads (needs ID verification and 2FA).
+| Number | What it means |
+|---|---|
+| Play-through rate | Roblox's measure of how often being shown the game leads to a play. That is my wording; the exact formula is not in my notes. It replaced "qualified play-through rate". |
+| First-play bounce | New players who left within 60 seconds, and those who left within 61 to 180 seconds. Counted against the game. |
+| Play days | Distinct days a player came back, in three windows: day 1, days 2 to 7, days 8 to 28. Ranked above playtime. |
+| Playtime | Minutes played in the same three windows. Counted up to 60 minutes per player per day. |
+
+North star: distinct days played within 28 days. Only players who arrive from Home recommendations count toward ranking. Friends, testers, direct links and players bought with ads do not.
+
+- [ ] **Me:** read the telemetry daily and report in plain words.
+- [ ] **Owner:** once a week, read the Home Recommendations tab and retention by source, and paste the numbers into the log. The routine is in [[Owner Track]].
+- [ ] **Me:** work on **5-minute survival** first. It is the one lead number for week one.
+- [ ] **Me:** if a purchase misbehaves, switch that item off by its flag the same hour.
+
+**The Stage 2 gate** is judged after a few hundred new players and not before 72 hours of data. There is no penalty for a weak start, so the build ships early and is not judged early.
+
+- [ ] First-play bounce
+- [ ] 5-minute survival
+- [ ] Day-1 retention at or above the platform median of about 10% to keep investing. The project target is 15 to 20%.
+- [ ] Share reaching the first expansion
+- [ ] Share of returners who collect a Lantern
+- [ ] Share reaching Sunrise by day 3
+- [ ] Share of returning-day sessions reaching 10 minutes. This is the number Creator Rewards pay on (D41, D53).
+
+Only day-1 retention has a pass mark so far. The others are not decided yet.
+
+## Later
+- [ ] **Rewarded video at 2,000 monthly visitors.** Opt-in, for players of 13 and over. The hook is built after launch (D40) and switched on when the game holds 2,000 monthly visitors. Needs an ID-verified owner with 2-step verification.
+- [ ] **Under-16 reach: a decision for the owner (O8f).** Two months of Roblox Plus or the refundable 1,000 Robux fee, chosen only after the 16+ retention data is in. The game then needs 100 plays by highly engaged age-checked 16+ players within 60 days. The documents I read differ slightly on the refund terms; re-check before paying.
+- [ ] **Owner:** nominate for the Standout Games sort once it looks finished.

@@ -1,8 +1,12 @@
 ---
 tags: [glowyard, engineering, contract]
-status: binding for v0.1 (first playable)
+status: interfaces still binding; definition of done superseded by D26 on 2026-12-15
+updated: 2026-12-15
 ---
 # First Playable Contract
+
+> [!warning] Partly superseded on 2026-12-15
+> The interfaces, names, state keys and remotes in this contract still stand. Its definition of done is superseded by D26 (the Yard Toy), and the scope it describes is now split across Stage 1 - Yard Toy and Stage 2 - Thin public build ([[Roadmap]], [[Decisions]]). A Yard Toy contract will be written as the first step of Stage 1. Three of the closing rules below are also out of date: "done when `tools/verify.sh` passes" (now D23: done means it ran in Roblox), the headless runtime (abandoned, D24), and "no uploaded assets of any kind" (now a default, D44).
 
 What the first playable build consists of, which module owns what, and the exact interfaces between them. General conventions and the foundation APIs (Net, DataService, MonetizationService, StateService, UI Kit) are in [[Architecture]]; this note adds the game layer on top. The rules themselves are already built and tested as pure modules (see [[Systems Map]]): **glue code never re-implements a rule, it calls `Shared/Logic/Game`.**
 

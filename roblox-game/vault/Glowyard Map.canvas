@@ -110,6 +110,35 @@
    "y": 820,
    "width": 360,
    "height": 300
+  },
+  {
+   "id": "replan",
+   "type": "file",
+   "file": "06 Log/Replan (Dec 2026).md",
+   "x": 260,
+   "y": -420,
+   "width": 360,
+   "height": 300,
+   "color": "1"
+  },
+  {
+   "id": "owner",
+   "type": "file",
+   "file": "05 Launch/Owner Track.md",
+   "x": -620,
+   "y": -420,
+   "width": 360,
+   "height": 300,
+   "color": "1"
+  },
+  {
+   "id": "engine",
+   "type": "file",
+   "file": "04 Engineering/Real Engine Testing.md",
+   "x": -1180,
+   "y": 820,
+   "width": 360,
+   "height": 300
   }
  ],
  "edges": [
@@ -177,6 +206,31 @@
    "id": "e12",
    "fromNode": "launch",
    "toNode": "risks"
+  },
+  {
+   "id": "e13",
+   "fromNode": "home",
+   "toNode": "replan"
+  },
+  {
+   "id": "e14",
+   "fromNode": "home",
+   "toNode": "owner"
+  },
+  {
+   "id": "e15",
+   "fromNode": "replan",
+   "toNode": "road"
+  },
+  {
+   "id": "e16",
+   "fromNode": "owner",
+   "toNode": "engine"
+  },
+  {
+   "id": "e17",
+   "fromNode": "arch",
+   "toNode": "engine"
   }
  ]
 }

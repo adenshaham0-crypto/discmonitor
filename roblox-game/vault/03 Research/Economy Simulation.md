@@ -1,8 +1,12 @@
 ---
 tags: [glowyard, research, balance, simulation]
 status: run 2026-12-14 on Balance v0.3
+updated: 2026-12-15
 ---
 # Economy Simulation
+
+> [!note] 2026-12-15
+> These are the runs of 2026-12-14, kept as they were. A later check with the same tools found a hole in minutes 2 to 10 and a long curve that breaks once time away is in the loop. What changes is in [[Economy and Balance]] and [[Replan (Dec 2026)]].
 
 The economy was tuned by playing it, not by guessing. `tools/lab/Bot.luau` is a scripted player that plays the real game rules one second at a time through the same `Game` functions the server will call. It catches stars with a given reliability, rearranges its yard with a given amount of effort (the layout solver from [[Layout Solver Results]]), and always buys whatever pays for itself soonest. Numbers that came out of this are in [[Economy and Balance]].
 
