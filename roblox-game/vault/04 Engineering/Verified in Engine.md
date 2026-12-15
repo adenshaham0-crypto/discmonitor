@@ -18,6 +18,6 @@ The list of things that have actually run inside real Roblox. D46 in [[Decisions
 ## Log
 | Date | Route | Place version | What was checked | Result |
 |---|---|---|---|---|
-| | | | | |
+| 2026-12-15 | A | none (no publish happened) | Access check: GET universe 10788007621 and place 92833530086514 with header `x-api-key` from the environment variable | **FAILED, HTTP 403** `{"errors":[{"code":0,"message":"Invalid authentication data provided"}]}` on both. Roblox's own gateway answered (header `Server: public-gateway`), so the network is open. A request with no key got 401 "Invalid Token Scheme"; a made-up key got the same 403 as the real one. The publish `PATCH /assets/v1/assets/{placeId}` got the same 403. Nothing reached the experience. |
 
-Nothing has run in Roblox yet, as of 2026-12-15. No owner step has been done, so no route is open. The first line is expected to come from SMOKE-1 in [[Real Engine Testing]].
+Nothing has run inside Roblox yet, as of 2026-12-15. The one line above is a failed access check: the key in the environment is rejected. The key is 964 characters, valid base64, decoding to 722 mostly printable bytes, so it is not obviously truncated. Roblox gives no reason beyond "Invalid authentication data provided". Likely causes, not yet told apart: the key was revoked, expired or copied wrongly; it has an IP allow-list that excludes this build machine; or the environment's proxy replaces the `x-api-key` header with the saved (wrong-header) network secret for `apis.roblox.com`. SMOKE-1 in [[Real Engine Testing]] has not been sent. Because the key was never accepted, the publish, the Luau Execution permission and the relative-require question are all still untested.
