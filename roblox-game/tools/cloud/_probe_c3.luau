@@ -24,8 +24,7 @@ local Build = client.require(C.Controllers.BuildController)
 local Session = client.require(C.Controllers.SessionController)
 local Renderer = client.require(C.Controllers.YardRenderer)
 local guiRoot = roblox.Instance.new("Folder")
-if Hud.screen() == nil then Hud.init() end
-print("hud parent", Hud.screen().Parent:GetFullName(), Hud.screen().ScreenInsets)
+if Hud.screen() == nil then Hud.init(guiRoot) end
 local gui = Hud.screen()
 settle(); world.fireHeartbeat(); settle()
 local safe = gui.Safe

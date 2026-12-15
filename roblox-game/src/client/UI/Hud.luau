@@ -13,8 +13,9 @@
 -- `Bar` with `Upgrade` and `PickUp` (U5 names). Expand, Tray_prism, Tray_lens (chunk 4) and the goal chip
 -- (chunk 5) come later. The Beacon meter and the Sunrise, Yard View and Shop buttons are Stage 2.
 --
--- Layout (U4, landscape): the yard keeps the full height of the screen in the middle. Glow and the rate sit at
--- the top of the left column, the selected-piece bar at the bottom of it, the tray in the right column.
+-- Layout (U4, landscape): the yard keeps the full height of the screen in the middle. Glow, the rate and the
+-- rate pop sit at the top of the left column, the selected-piece bar (Upgrade above Pick up) at the bottom of
+-- it, the tray in the right column.
 -- Everything is parented to Kit.safeArea, whose ScreenGui keeps clear of the notch, the corners and Roblox's
 -- top-bar buttons (U2). Every size and position is Scale (U1); Kit gives each button its 44 px minimum.
 --
@@ -35,6 +36,14 @@ local Kit = require(script.Parent.Kit)
 local Theme = require(script.Parent.Theme)
 
 local Hud = {}
+
+-- Column widths, as a share of the safe area. Measured on the pose YardView builds (chunk 2 maths): on a
+-- 667 x 375 screen at 5x5 the yard's tiles start about 182 px from the left edge (the porch, which is not a
+-- tile, from about 106 px) and end about 560 px from it, so the left column stays under about 105 px and the
+-- right one is about 91 px wide, at least Theme.touchMin. On an iPhone 16 in landscape (852 x 393) there is more
+-- room on both sides even after the notch inset.
+local LEFT_WIDTH = 0.15
+local RIGHT_WIDTH = 0.14
 
 -- How often the counter and the greying are brought up to date. At 0.1 s the counter is never more than a
 -- tenth of a second of income behind (contract chunk 3: within one second of income of the server).
@@ -214,7 +223,7 @@ local function makeTrayButton(parent: Instance, kind: string, order: number): Tr
 	local button = Kit.button({
 		name = `Tray_{kind}`,
 		text = "",
-		size = UDim2.fromScale(1, 0.48),
+		size = UDim2.fromScale(1, 0.47),
 		parent = parent,
 		color = Theme.colors.panelAlt,
 		textColor = Theme.colors.text,
@@ -287,7 +296,7 @@ function Hud.init(parent: Instance?)
 	glowLabel = Kit.label({
 		name = "Glow",
 		text = "0",
-		size = UDim2.fromScale(0.22, 0.13),
+		size = UDim2.fromScale(LEFT_WIDTH, 0.13),
 		parent = safe,
 		bold = true,
 		textSize = Theme.textBig,
@@ -297,7 +306,7 @@ function Hud.init(parent: Instance?)
 	rateLabel = Kit.label({
 		name = "Rate",
 		text = "0/s",
-		size = UDim2.fromScale(0.13, 0.08),
+		size = UDim2.fromScale(LEFT_WIDTH, 0.08),
 		position = UDim2.fromScale(0, 0.13),
 		parent = safe,
 		color = Theme.colors.accent,
@@ -306,8 +315,8 @@ function Hud.init(parent: Instance?)
 	local pop = Kit.label({
 		name = "RatePop",
 		text = "",
-		size = UDim2.fromScale(0.09, 0.08),
-		position = UDim2.fromScale(0.13, 0.13),
+		size = UDim2.fromScale(LEFT_WIDTH, 0.07),
+		position = UDim2.fromScale(0, 0.21),
 		parent = safe,
 		bold = true,
 		color = Theme.colors.good,
@@ -319,7 +328,7 @@ function Hud.init(parent: Instance?)
 	-- Right column: the tray.
 	local tray = Kit.panel({
 		name = "Tray",
-		size = UDim2.fromScale(0.17, 0.62),
+		size = UDim2.fromScale(RIGHT_WIDTH, 0.5),
 		position = UDim2.fromScale(1, 0),
 		anchor = Vector2.new(1, 0),
 		parent = safe,
@@ -339,7 +348,7 @@ function Hud.init(parent: Instance?)
 	-- Left column, bottom: the selected-piece bar, hidden while nothing is selected.
 	local frame = Kit.panel({
 		name = "Bar",
-		size = UDim2.fromScale(0.3, 0.17),
+		size = UDim2.fromScale(LEFT_WIDTH, 0.36),
 		position = UDim2.fromScale(0, 1),
 		anchor = Vector2.new(0, 1),
 		parent = safe,
@@ -351,7 +360,7 @@ function Hud.init(parent: Instance?)
 	local upgrade = Kit.button({
 		name = "Upgrade",
 		text = "",
-		size = UDim2.fromScale(0.56, 1),
+		size = UDim2.fromScale(1, 0.48),
 		parent = frame,
 		onActivated = onUpgrade,
 	})
@@ -378,8 +387,8 @@ function Hud.init(parent: Instance?)
 	local pickUp = Kit.button({
 		name = "PickUp",
 		text = "Pick up",
-		size = UDim2.fromScale(0.4, 1),
-		position = UDim2.fromScale(0.6, 0),
+		size = UDim2.fromScale(1, 0.48),
+		position = UDim2.fromScale(0, 0.52),
 		parent = frame,
 		color = Theme.colors.panelAlt,
 		textColor = Theme.colors.text,
