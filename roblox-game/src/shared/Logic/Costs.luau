@@ -20,7 +20,8 @@ function Costs.piece(kind: string, owned: number): number?
 	elseif kind == "mirror" then
 		return round(Balance.mirror.baseCost * Balance.mirror.growth ^ math.max(0, count - Balance.mirror.free))
 	elseif kind == "prism" then
-		return round(Balance.prism.baseCost * Balance.prism.growth ^ count)
+		-- The free prisms are gifts (Balance.unlockGift); the ladder starts after them.
+		return round(Balance.prism.baseCost * Balance.prism.growth ^ math.max(0, count - Balance.prism.free))
 	elseif kind == "lens" then
 		return round(Balance.lens.baseCost * Balance.lens.growth ^ count)
 	elseif kind == "tunnel" then

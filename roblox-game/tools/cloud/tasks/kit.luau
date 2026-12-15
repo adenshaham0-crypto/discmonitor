@@ -8,11 +8,57 @@
 --   Kit.probe(req)                              a handful of values computed by the real pure modules
 --   Kit.diff(expected, actual, tol, path, out)  deep comparison, differences appended to `out` as text
 --   Kit.vec(expected, actual, tol, path, out)   the same for a short list of numbers, with its own tolerance
+--   Kit.find(game, fullName)                    an instance by its full name, or nil
+--   the full names below                        where things live in the two places Rojo builds
 
 local Kit = {}
 
 -- Relative tolerance for numbers that should be the same arithmetic on both sides.
 Kit.TOLERANCE = 1e-6
+
+-- The game place (default.project.json). SMOKE-1 requires every ModuleScript under the folders, then the
+-- two extra modules. These are the pure modules: requiring them touches no Roblox service.
+Kit.SHARED = "ReplicatedStorage.Shared"
+Kit.SWEEP_FOLDERS = {
+	"ReplicatedStorage.Shared.Util",
+	"ReplicatedStorage.Shared.Config",
+	"ReplicatedStorage.Shared.Logic",
+	"ServerScriptService.Server.Logic",
+}
+Kit.SWEEP_MODULES = {
+	"ReplicatedStorage.Shared.World.YardBlueprint",
+	"ReplicatedStorage.Shared.World.WorldGen",
+}
+Kit.SERVER_MAIN = "ServerScriptService.Server.Main"
+Kit.CLIENT_MAIN = "StarterPlayer.StarterPlayerScripts.Client.Main"
+Kit.TOY_WORLD = "ServerScriptService.Server.Services.ToyWorld"
+
+-- The spec place (specs.project.json).
+Kit.SPECS_FOLDER = "ReplicatedStorage.Repo.tests.specs"
+Kit.TEST_KIT = "ReplicatedStorage.Repo.tests.lib.TestKit"
+
+-- "ReplicatedStorage.Shared.Util" -> that instance, or nil. The first name is a service. Names that
+-- contain a dot (the spec modules) cannot be looked up this way: find their folder and walk its children.
+function Kit.find(game: any, fullName: string): any
+	local current: any = nil
+	for _, name in string.split(fullName, ".") do
+		if current == nil then
+			local ok, service = pcall(function()
+				return game:GetService(name)
+			end)
+			if not ok or service == nil then
+				return nil
+			end
+			current = service
+		else
+			current = current:FindFirstChild(name)
+			if current == nil then
+				return nil
+			end
+		end
+	end
+	return current
+end
 
 local function show(value: any): string
 	if type(value) == "string" then
@@ -101,7 +147,8 @@ function Kit.probe(req: (path: string) -> any): { [string]: any }
 	for _ = 1, 3 do
 		table.insert(floats, rng:nextNumber())
 	end
-	out.rng = { ints = ints, floats = floats, hash = Rng.hashString("Glowyard"), fork = rng:fork("yard"):nextInt(1, 1000) }
+	out.rng =
+		{ ints = ints, floats = floats, hash = Rng.hashString("Glowyard"), fork = rng:fork("yard"):nextInt(1, 1000) }
 
 	-- Number formatting, which leans on string.format and float rounding.
 	out.format = {

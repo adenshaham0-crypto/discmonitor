@@ -524,7 +524,26 @@ function Game.upgrade(session: Session, x: any, y: any): Outcome
 	return { ok = true, cost = cost }
 end
 
--- Grows the yard by one tile in each direction.
+-- Puts the free pieces that come with the yard's new size into the bag (Balance.unlockGift),
+-- never more than the yard may hold.
+local function giveUnlockGift(session: Session)
+	local data = session.data
+	local gift = Balance.unlockGift[data.yardSize]
+	if gift == nil then
+		return
+	end
+	for code, count in gift do
+		local piece = Layout.fromBagCode(code)
+		if piece ~= nil then
+			local room = Costs.cap(piece.kind, data.yardSize) - Game.owned(session, piece.kind)
+			if room > 0 then
+				addToBag(data, code, math.min(count, room))
+			end
+		end
+	end
+end
+
+-- Grows the yard by one tile in each direction. Some sizes come with a free piece.
 function Game.expand(session: Session): Outcome
 	local data = session.data
 	local cost = Costs.expand(data.yardSize)
@@ -536,6 +555,7 @@ function Game.expand(session: Session): Outcome
 	end
 	data.glow -= cost
 	data.yardSize += 1
+	giveUnlockGift(session)
 	refresh(session)
 	return { ok = true, cost = cost }
 end

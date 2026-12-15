@@ -275,7 +275,12 @@ function Bot.play(player: Player, config: Config?): Run
 
 	local now = session.data.settledAt
 	local start = now
-	local nextStar = now + starRng:nextRange(Balance.star.intervalMin, Balance.star.intervalMax)
+	-- The first star ever is scripted (D27): it lands at a fixed second and waits until it is
+	-- caught, so every player who catches stars at all gets it, one reaction time after it lands.
+	local scriptedStar = (config == nil or config.data == nil) and player.catch > 0
+	local nextStar = if scriptedStar
+		then now + Balance.firstMinute.starAt + player.reaction
+		else now + starRng:nextRange(Balance.star.intervalMin, Balance.star.intervalMax)
 	local charges, auroraUntil, auroraSeconds = 0, -1, 0
 	local starGlow = 0
 	local target: Option? = nil
@@ -304,7 +309,9 @@ function Bot.play(player: Player, config: Config?): Run
 
 		if now >= nextStar then
 			nextStar = now + starRng:nextRange(Balance.star.intervalMin, Balance.star.intervalMax)
-			if starRng:chance(player.catch) then
+			local waited = scriptedStar
+			scriptedStar = false
+			if waited or starRng:chance(player.catch) then
 				local charged = starRng:chance(player.charged)
 				local reward = Game.catchStar(session, charged)
 				starGlow += reward
@@ -375,7 +382,16 @@ function Bot.play(player: Player, config: Config?): Run
 					mark(elapsed, `first {target.label}`)
 					if string.sub(target.label, 1, 6) == "expand" then
 						mark(elapsed, target.label)
-						new(elapsed, `yard {session.data.yardSize}x{session.data.yardSize}`)
+						local size = session.data.yardSize
+						new(elapsed, `yard {size}x{size}`)
+						for code in Balance.unlockGift[size] or {} do
+							local gift = Layout.fromBagCode(code)
+							if gift ~= nil then
+								-- The reward for growing: a free piece of a kind that was locked.
+								new(elapsed, `reward: free {gift.kind}`)
+								mark(elapsed, `first {gift.kind}`)
+							end
+						end
 					end
 					noticePlaced(elapsed)
 				end

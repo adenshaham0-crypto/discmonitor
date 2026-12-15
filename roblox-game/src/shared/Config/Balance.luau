@@ -64,7 +64,9 @@ Balance.crystal = { baseCost = 10, growth = 1.18 }
 
 -- Other pieces ---------------------------------------------------------------------------------
 Balance.mirror = { free = 3, baseCost = 25, growth = 1.6 }
-Balance.prism = { baseCost = 82500, growth = 8 }
+-- `free` prisms are handed over, not bought (see unlockGift), and the price ladder starts
+-- counting after them, the same way it does for the free mirrors.
+Balance.prism = { free = 1, baseCost = 82500, growth = 8 }
 Balance.lens = { baseCost = 1500000, growth = 10 }
 Balance.tunnel = { baseCost = 360000, growth = 20, unlockSunrises = 1 }
 
@@ -91,6 +93,13 @@ Balance.expandCost = {
 	[11] = 56000000000,
 } :: { [number]: number }
 
+-- Free pieces that arrive in the bag when the yard grows to a size, by bag code. This is the
+-- reward behind the goal "Grow to 7x7: unlocks Prisms" (D28). It happens again in every run,
+-- because a Sunrise starts the yard small and empty again. Not for tunnels (they come in pairs).
+Balance.unlockGift = {
+	[7] = { p = 1 },
+} :: { [number]: { [string]: number } }
+
 -- Yard generation ------------------------------------------------------------------------------
 Balance.yard = {
 	rockDensity = 0.08,
@@ -115,6 +124,13 @@ Balance.multiplier = {
 }
 
 -- Stars, Beacon, Aurora ------------------------------------------------------------------------
+-- The scripted first minute (D27). Seconds from the moment the player can see the yard.
+-- The Toy's first-minute chunk adds its other delays here (D54 item 26).
+Balance.firstMinute = {
+	-- When the first star ever lands. It waits until it is caught.
+	starAt = 45,
+}
+
 Balance.star = {
 	intervalMin = 50,
 	intervalMax = 80,
