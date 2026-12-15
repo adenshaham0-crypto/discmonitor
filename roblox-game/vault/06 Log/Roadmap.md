@@ -78,7 +78,7 @@ The first thing. It only shows that the pipeline works and that a yard appears. 
 ## Stage 1 - Yard Toy
 Private. Five people on phones. One yard, no saving, no other players, no shop (D26).
 
-**In:** one yard, the scripted first 60 seconds (D27), mirrors, crystals, flip, upgrade, expand to 7x7, first prism, Glow counter and rate, a locally spawned star, 6-8 goals on the chip, Yard View camera and tap-a-tile input, the action recorder (D33).
+**In:** one yard, the scripted first 60 seconds (D27), mirrors, crystals, flip, upgrade, expand to 7x7 and 8x8, first prism, first lens (D55), Glow counter and rate, a locally spawned star, 6-8 goals on the chip, Yard View camera and tap-a-tile input, the action recorder (D33).
 
 **Out until the gate passes:** the ring of eight plots, Beacon and Aurora, saving, Lantern, shop, Sunrise. The plaza, the bridges and walk mode are out for longer: they come after launch (D54 item 3).
 

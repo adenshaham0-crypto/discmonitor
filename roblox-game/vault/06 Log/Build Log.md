@@ -163,7 +163,7 @@ Dated record of what actually happened, including what went wrong.
 - The tunnel price is back to 360K: tunnels come only after a Sunrise, which D29 leaves untuned. The pacing spec now also guards the five upgrade prices D29 froze.
 - Vault: the notes that still said nothing had run, or that no owner step was done, now point to [[Verified in Engine]]; the contract's file names match the files; stale "today" pacing figures are dated.
 
-**Left for the lead**
+**Left for the lead** (all three ruled in D55 the same day: keep 8x8 and the lens in chunk 4; the spec's middle-of-five reading counts; the lens prices stay until the Sunrise fit)
 - Whether the 8x8 yard and the first lens join Toy chunk 4, or the 8x8 rule is reverted (the refit leans on both).
 - Which reading of the three-minute rule counts: one seed at 200 s (the contract) or the middle of five seeds at 210 s (the spec). Casual seed 1 is 215 s.
 - The second and third lens became about 20 times cheaper in the refit (750K and 7.5M). That is post-Sunrise territory for most players and D29 freezes it; I did not change it, because undoing it means changing how lens prices are worked out.
