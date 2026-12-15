@@ -63,7 +63,7 @@ The first thing. It only shows that the pipeline works and that a yard appears. 
 - [x] A place holding one hard-coded starter yard, drawn by the existing `YardBlueprint` and `BlueprintBuilder` from a boot script of about 50 lines. No saving, networking or UI. (Published as place version 5 on 2026-12-15, see [[Verified in Engine]].)
   - The cloud check for this is SMOKE-2: it builds this one yard and returns part counts and bounds. It does not call `WorldService`, which is still a skeleton (D54 item 13).
   - The boot scripts are staged: `Main.server` and `Main.client` start only what the current stage has implemented, and list it in the file. The full boot order stays in [[First Playable Contract]] for Stage 2 (D54 item 14).
-- [ ] The in-engine spec run, as designed in D54 item 12:
+- [x] The in-engine spec run, as designed in D54 item 12: (Ran on 2026-12-15 on saved version 8: 22 specs, 508 cases, same as Lune; Pacing and Signal skipped as planned.)
   - a second Rojo project file builds a test-only place that mirrors the repository layout, `src` and `tests` side by side, so the spec files' relative requires resolve unchanged;
   - a runner task executes every spec that does not depend on Lune-only libraries and returns pass and fail counts per spec;
   - specs that need Lune (the pacing spec, which drives the bot) are listed as skipped, not failed.
@@ -73,7 +73,7 @@ The first thing. It only shows that the pipeline works and that a yard appears. 
 **Gate** (two of three met on 2026-12-15):
 - [ ] The place loads with no errors in the Output or log. (Server side: the real boot ran and the owner saw no error on screen; the log lines of that phone session have not been read back yet.)
 - [x] The yard is visible (a screenshot or the owner's eyes). The owner saw the yard and its beam on an iPhone 16 on 2026-12-15.
-- [ ] The in-engine spec run matches the Lune run: the same pass count for every spec that runs in both, with the Lune-only specs listed as skipped (D54 item 12).
+- [x] The in-engine spec run matches the Lune run: the same pass count for every spec that runs in both, with the Lune-only specs listed as skipped (D54 item 12). Passed on 2026-12-15 (version 8, 508 cases).
 
 ## Stage 1 - Yard Toy
 Private. Five people on phones. One yard, no saving, no other players, no shop (D26).
@@ -83,7 +83,7 @@ Private. Five people on phones. One yard, no saving, no other players, no shop (
 **Out until the gate passes:** the ring of eight plots, Beacon and Aurora, saving, Lantern, shop, Sunrise. The plaza, the bridges and walk mode are out for longer: they come after launch (D54 item 3).
 
 Before building:
-- [ ] Pacing targets for the first ten minutes changed and costs refitted (D28). "A new thing" in the pacing assertion is one of four: a yard expansion, the first placement of a new kind of piece, the first star caught, or a goal reward that unlocks something. A new crystal tier does not count (D54 item 24). The simulator's first star is made to match the script, fixed near 45 s (D54 item 25).
+- [x] Pacing targets for the first ten minutes changed and costs refitted (D28). "A new thing" in the pacing assertion is one of four: a yard expansion, the first placement of a new kind of piece, the first star caught, or a goal reward that unlocks something. A new crystal tier does not count (D54 item 24). The simulator's first star is made to match the script, fixed near 45 s (D54 item 25). Done 2026-12-15, settled in D55.
 - [ ] A short Yard Toy contract: which names, state keys and remotes of [[First Playable Contract]] the Toy uses, and in what reduced form (D26). It is [[Yard Toy Contract]].
 
 Built in chunks, each one run in the engine before the next starts (D46):
