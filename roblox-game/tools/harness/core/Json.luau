@@ -1,3 +1,4 @@
+--!strict
 -- JSON with Roblox's HttpService:JSONEncode / JSONDecode conventions (also used to size DataStore values).
 --
 -- Differences from a generic encoder that matter to game code:

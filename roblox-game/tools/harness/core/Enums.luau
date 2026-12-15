@@ -1,11 +1,9 @@
+--!strict
 -- The `Enum` global given to simulated code.
 --
--- Lune's EnumItem userdata work as property values, but two things differ from Roblox and are fixed here:
---  * identity: Lune creates a new userdata for every access, so `t[Enum.KeyCode.E]` never finds its key again.
---    Every item is canonicalised (one userdata per item for the whole process);
---  * coverage: Lune's bundled reflection database is older than the API definitions the project type-checks
---    against, so some enums / items (e.g. Enum.DataStoreRequestType.StandardRead) do not exist.  Those get synthetic
---    stand-ins that work as tokens (Name, EnumType, ==, table keys) but cannot be stored in Lune properties.
+-- Enum names and item names come from the Roblox API definitions the project type-checks against; numeric values
+-- come from Lune's bundled reflection database (the definitions file does not carry them). Every item is a single
+-- shared userdata, so items compare with == and work as table keys exactly like in Roblox.
 
 local roblox = require("@lune/roblox")
 
@@ -16,245 +14,204 @@ local RawEnum = (roblox :: any).Enum
 
 local Enums = {}
 
-local canonical: { [string]: any } = {} -- "Enum.Material.Plastic" -> the one item everyone shares
-local synthetic: { [any]: { name: string, enumName: string } } = setmetatable({}, { __mode = "k" }) :: any
-local enumStates: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
-local enumTypes: { [string]: any } = {}
+type EnumState = { name: string, items: { [string]: any }, list: { any }, proxy: any }
 
--- Maps any Lune EnumItem to its canonical instance.
-function Enums.canon(item: any): any
-	local key = tostring(item)
-	local existing = canonical[key]
-	if existing == nil then
-		canonical[key] = item
-		return item
-	end
-	return existing
+local enumStates: { [string]: any } = {}
+local stateOf: { [any]: EnumState } = setmetatable({}, { __mode = "k" }) :: any
+
+local function readOnly(_self: any, key: any)
+	error(`{tostring(key)} cannot be assigned to`, 2)
 end
 
-function Enums.isItem(value: any): boolean
-	return type(value) == "userdata" and (synthetic[value] ~= nil or typeof(value) == "EnumItem")
-end
-
-function Enums.isSynthetic(value: any): boolean
-	return synthetic[value] ~= nil
-end
-
--- "Material" for Enum.Material.Plastic.
-function Enums.typeNameOf(item: any): string
-	local info = synthetic[item]
-	if info then
-		return info.enumName
-	end
-	return string.match(tostring(item), "^Enum%.([%w_]+)%.") or "?"
-end
-
-local syntheticMeta = {
-	__index = function(self, key)
-		local info = synthetic[self]
-		if key == "Name" then
-			return info.name
-		elseif key == "EnumType" then
-			return Enums.type(info.enumName)
-		elseif key == "Value" then
-			error(
-				`[harness] Enum.{info.enumName}.{info.name} is newer than Lune's reflection database, `
-					.. "so its numeric Value is unknown to the headless runtime",
-				0
-			)
-		elseif key == "IsA" then
-			return function(_, enumName)
-				return enumName == info.enumName
-			end
+-- name -> numeric value for the items Lune knows.
+local function luneValues(enumName: string): { [string]: number }
+	local values: { [string]: number } = {}
+	local ok, raw = pcall(function(): any
+		return RawEnum[enumName]
+	end)
+	if ok and raw ~= nil then
+		for _, item in raw:GetEnumItems() do
+			values[item.Name] = item.Value
 		end
-		error(`{tostring(key)} is not a valid member of "Enum.{info.enumName}.{info.name}"`, 0)
-	end,
-	__newindex = function(_, key)
-		error(`{tostring(key)} cannot be assigned to`, 0)
-	end,
-	__tostring = function(self)
-		local info = synthetic[self]
-		return `Enum.{info.enumName}.{info.name}`
+	end
+	return values
+end
+
+local itemMeta: { [string]: any } = {
+	__newindex = readOnly,
+	__tostring = function(self: any): string
+		return `Enum.{self.EnumType.Name}.{self.Name}`
 	end,
 }
 
-local function lookupItem(state, name: string): any
-	local cached = state.items[name]
-	if cached ~= nil then
-		return cached or nil
-	end
-	local item = nil
-	if state.raw ~= nil then
-		local ok, value = pcall(function()
-			return state.raw[name]
-		end)
-		if ok and typeof(value) == "EnumItem" then
-			item = Enums.canon(value)
-		end
-	end
-	if item == nil then
-		local declared = ApiDump.enumItems(state.name)
-		if declared and table.find(declared, name) then
-			item = Types.proxy("EnumItem", syntheticMeta)
-			synthetic[item] = { name = name, enumName = state.name }
-			canonical[`Enum.{state.name}.{name}`] = item
-		end
-	end
-	state.items[name] = item or false
-	return item
+local enumMethods: { [string]: any } = {}
+
+function enumMethods.GetEnumItems(self: any): { any }
+	return table.clone(stateOf[self].list)
 end
 
-local function allItems(state): { any }
-	if state.list == nil then
-		local list = {}
-		local seen = {}
-		if state.raw ~= nil then
-			for _, raw in state.raw:GetEnumItems() do
-				local item = lookupItem(state, raw.Name)
-				if item ~= nil and not seen[item] then
-					seen[item] = true
-					table.insert(list, item)
-				end
-			end
-		end
-		for _, name in ApiDump.enumItems(state.name) or {} do
-			local item = lookupItem(state, name)
-			if item ~= nil and not seen[item] then
-				seen[item] = true
-				table.insert(list, item)
-			end
-		end
-		state.list = list
-	end
-	return table.clone(state.list)
-end
-
-local enumTypeMethods = {}
-
-function enumTypeMethods.GetEnumItems(self)
-	return allItems(enumStates[self])
-end
-
-function enumTypeMethods.FromName(self, name)
+function enumMethods.FromName(self: any, name: any): any
 	if type(name) ~= "string" then
 		return nil
 	end
-	return lookupItem(enumStates[self], name)
+	return stateOf[self].items[name]
 end
 
-function enumTypeMethods.FromValue(self, value)
-	for _, item in allItems(enumStates[self]) do
-		if not synthetic[item] and item.Value == value then
+function enumMethods.FromValue(self: any, value: any): any
+	for _, item in stateOf[self].list do
+		local meta: any = getmetatable(item)
+		if rawget(meta.__index, "Value") == value then
 			return item
 		end
 	end
 	return nil
 end
 
-local enumTypeMeta = {
-	__index = function(self, key)
-		local method = enumTypeMethods[key]
-		if method then
+local enumMeta: { [string]: any } = {
+	__index = function(self: any, key: any): any
+		local state = stateOf[self]
+		local item = state.items[key]
+		if item ~= nil then
+			return item
+		end
+		local method = enumMethods[key]
+		if method ~= nil then
 			return method
 		end
-		local state = enumStates[self]
-		local item = if type(key) == "string" then lookupItem(state, key) else nil
-		if item == nil then
-			error(`{tostring(key)} is not a valid member of "Enum.{state.name}"`, 2)
+		if key == "Name" then
+			return state.name
 		end
-		return item
+		error(`{tostring(key)} is not a valid member of "Enum.{state.name}"`, 2)
 	end,
-	__newindex = function(_, key)
-		error(`{tostring(key)} cannot be assigned to`, 2)
-	end,
-	__tostring = function(self)
-		return enumStates[self].name
+	__newindex = readOnly,
+	__tostring = function(self: any): string
+		return stateOf[self].name
 	end,
 }
 
--- The enum type object for a name (Enum.Material), or nil when neither Lune nor the API definitions know it.
-function Enums.type(enumName: string): any
-	local existing = enumTypes[enumName]
-	if existing ~= nil then
-		return existing or nil
-	end
-	local ok, raw = pcall(function()
-		return RawEnum[enumName]
-	end)
-	if not ok then
-		raw = nil
-	end
-	if raw == nil and ApiDump.enumItems(enumName) == nil then
-		enumTypes[enumName] = false
+local function build(enumName: string): EnumState?
+	local declared = ApiDump.enumItems(enumName)
+	if declared == nil then
 		return nil
 	end
-	local proxy = Types.proxy("Enum", enumTypeMeta)
-	enumStates[proxy] = { name = enumName, raw = raw, items = {}, list = nil }
-	enumTypes[enumName] = proxy
-	return proxy
+	local proxy = Types.proxy("Enum", enumMeta)
+	local state: EnumState = { name = enumName, items = {}, list = {}, proxy = proxy }
+	stateOf[proxy] = state
+	local values = luneValues(enumName)
+	local itemLookup = {
+		__index = function(fields: any, key: any): any
+			if key == "Value" then
+				error(
+					`[harness] the numeric Value of Enum.{enumName}.{fields.Name} is unknown to the headless runtime `
+						.. "(the item is newer than Lune's reflection database)",
+					0
+				)
+			elseif key == "IsA" then
+				return function(_self: any, name: any): boolean
+					return name == enumName
+				end
+			end
+			error(`{tostring(key)} is not a valid member of "Enum.{enumName}.{fields.Name}"`, 2)
+		end,
+	}
+	for _, itemName in declared do
+		local item = Types.proxy("EnumItem", itemMeta)
+		local fields = setmetatable({ Name = itemName, EnumType = proxy, Value = values[itemName] }, itemLookup)
+		getmetatable(item).__index = fields
+		state.items[itemName] = item
+		table.insert(state.list, item)
+	end
+	table.sort(state.list, function(a: any, b: any): boolean
+		local av, bv = values[a.Name], values[b.Name]
+		if av ~= nil and bv ~= nil and av ~= bv then
+			return av < bv
+		elseif (av == nil) ~= (bv == nil) then
+			return av ~= nil
+		end
+		return a.Name < b.Name
+	end)
+	return state
+end
+
+local function stateFor(enumName: string): EnumState?
+	local state: any = enumStates[enumName]
+	if state == nil then
+		state = build(enumName) or false
+		enumStates[enumName] = state
+	end
+	return state or nil
+end
+
+-- The enum type object for a name (Enum.Material), or nil when the API definitions do not declare it.
+function Enums.type(enumName: string): any
+	local state = stateFor(enumName)
+	return state and state.proxy
+end
+
+-- Enum.<enumName>.<itemName>, or nil.
+function Enums.item(enumName: string, itemName: string): any
+	local state = stateFor(enumName)
+	return state and state.items[itemName]
+end
+
+function Enums.isItem(value: any): boolean
+	return Types.is(value, "EnumItem")
+end
+
+-- "Material" for Enum.Material.Plastic.
+function Enums.typeNameOf(item: any): string
+	return item.EnumType.Name
 end
 
 -- Converts what Roblox accepts for an enum property (item, name or number) into an item of `enumName`.
 function Enums.coerce(enumName: string, value: any): any
-	local enumType = Enums.type(enumName)
-	if enumType == nil then
+	local state = stateFor(enumName)
+	if state == nil then
 		return nil
 	end
 	if type(value) == "string" then
-		return enumTypeMethods.FromName(enumType, value)
+		return state.items[value]
 	elseif type(value) == "number" then
-		return enumTypeMethods.FromValue(enumType, value)
+		return enumMethods.FromValue(state.proxy, value)
+	elseif Types.is(value, "EnumItem") and value.EnumType == state.proxy then
+		return value
 	end
 	return nil
 end
 
-local rootMethods = {}
+-- The item an enum-typed property holds when nothing better is known: value 0, else the lowest value.
+function Enums.first(enumName: string): any
+	local state = stateFor(enumName)
+	return state and state.list[1]
+end
 
-function rootMethods.GetEnums()
-	local names = {}
-	local seen = {}
-	for _, raw in RawEnum:GetEnums() do
-		local name = tostring(raw)
-		name = string.match(name, "([%w_]+)$") or name
-		if not seen[name] then
-			seen[name] = true
-			table.insert(names, name)
-		end
-	end
-	for _, name in ApiDump.enumNames() do
-		if not seen[name] then
-			seen[name] = true
-			table.insert(names, name)
-		end
-	end
-	table.sort(names)
+local rootMethods: { [string]: any } = {}
+
+function rootMethods.GetEnums(): { any }
 	local list = {}
-	for _, name in names do
-		local enumType = Enums.type(name)
-		if enumType then
-			table.insert(list, enumType)
-		end
+	for _, name in ApiDump.enumNames() do
+		table.insert(list, Enums.type(name))
 	end
 	return list
 end
 
 -- The `Enum` global.
 Enums.root = Types.proxy("Enums", {
-	__index = function(_, key)
-		local method = rootMethods[key]
-		if method then
-			return method
+	__index = function(_self: any, key: any): any
+		if type(key) == "string" then
+			local state = stateFor(key)
+			if state then
+				return state.proxy
+			end
+			local method = rootMethods[key]
+			if method ~= nil then
+				return method
+			end
 		end
-		local enumType = if type(key) == "string" then Enums.type(key) else nil
-		if enumType == nil then
-			error(`{tostring(key)} is not a valid member of "Enum"`, 2)
-		end
-		return enumType
+		error(`{tostring(key)} is not a valid member of "Enum"`, 2)
 	end,
-	__newindex = function(_, key)
-		error(`{tostring(key)} cannot be assigned to`, 2)
-	end,
-	__tostring = function()
+	__newindex = readOnly,
+	__tostring = function(): string
 		return "Enums"
 	end,
 })

@@ -1,3 +1,4 @@
+--!strict
 -- Deterministic virtual-time scheduler built on plain Luau coroutines.
 --
 -- Nothing here touches real time or @lune/task.  Time only moves when the harness advances the shared clock; the
@@ -7,7 +8,7 @@
 
 local Errors = require("./Errors")
 
-local Scheduler = {}
+local Scheduler: any = {}
 Scheduler.__index = Scheduler
 
 export type Context = { kind: string, name: string, dead: boolean, [string]: any }
@@ -15,14 +16,14 @@ export type Failure = { value: any, traceback: string }
 
 -- Returned (instead of raised) by a thread body that failed, so the error never crosses coroutine.resume, where Lune
 -- would stringify it and append its own traceback.
-local FAILED = table.freeze({ "thread failed" })
-local CANCELLED = table.freeze({ value = "cannot resume dead coroutine", traceback = "" })
+local FAILED: any = table.freeze({ "thread failed" })
+local CANCELLED: any = table.freeze({ value = "cannot resume dead coroutine", traceback = "" })
 
 -- A runaway defer loop is reported instead of hanging the test run.
 local MAX_DEFERRED_PER_FLUSH = 100000
 
-function Scheduler.new(clock: { now: number }, report: (ctx: Context?, value: any, traceback: string) -> ())
-	local self = setmetatable({}, Scheduler)
+function Scheduler.new(clock: { now: number }, report: (ctx: Context?, value: any, traceback: string) -> ()): any
+	local self: any = setmetatable({}, Scheduler)
 	self.clock = clock
 	self.report = report
 	self.current = nil :: Context? -- context of the code that is running right now
@@ -40,14 +41,14 @@ end
 
 -- Threads --------------------------------------------------------------------------------------------------------
 
-local function errorHandler(err: any): Failure
+local function errorHandler(err: any): any
 	-- Runs at the error site, so the traceback still has the failing frames.
 	return { value = Errors.clean(err), traceback = Errors.traceback(2) }
 end
 
-local function settle(info, ok: boolean, ...)
+local function settle(info: any, ok: boolean, ...: any): ...any
 	if ok then
-		local onDone = info.onDone
+		local onDone: any = info.onDone
 		if onDone then
 			info.onDone = nil
 			onDone(true, ...)
@@ -59,16 +60,16 @@ end
 
 -- Creates a suspended thread bound to `ctx`.  opts.onDone(ok, ...) is called once when the body returns or fails;
 -- opts.silent keeps a failure out of the error log (the caller handles it).
-function Scheduler:create(ctx: Context?, fn: (...any) -> ...any, opts: { onDone: any?, silent: boolean? }?): thread
-	local info = { ctx = ctx, onDone = opts and opts.onDone, silent = opts and opts.silent }
-	local thread = coroutine.create(function(...)
+function Scheduler.create(self: any, ctx: Context?, fn: (...any) -> ...any, opts: { onDone: any?, silent: boolean? }?): thread
+	local info: any = { ctx = ctx, onDone = opts and opts.onDone, silent = opts and opts.silent }
+	local thread = coroutine.create(function(...: any): ...any
 		return settle(info, xpcall(fn, errorHandler, ...))
 	end)
 	self.threads[thread] = info
 	return thread
 end
 
-local function afterResume(self, thread: thread, previous: Context?, ok: boolean, first: any, ...): (boolean, ...any)
+local function afterResume(self: any, thread: thread, previous: Context?, ok: boolean, first: any, ...: any): (boolean, ...any)
 	self.depth -= 1
 	self.current = previous
 	if not ok then
@@ -83,8 +84,8 @@ end
 
 -- Resumes a thread in its own context.  Returns true plus the yielded/returned values, or false plus a Failure.
 -- Does not report failures: see run().
-function Scheduler:resume(thread: thread, ...): (boolean, ...any)
-	local info = self.threads[thread]
+function Scheduler.resume(self: any, thread: thread, ...: any): (boolean, ...any)
+	local info: any = self.threads[thread]
 	if info == nil then
 		-- A coroutine made outside the harness (e.g. by scenario code): adopt it into the current context.
 		info = { ctx = self.current }
@@ -96,17 +97,23 @@ function Scheduler:resume(thread: thread, ...): (boolean, ...any)
 	if coroutine.status(thread) ~= "suspended" then
 		return false, { value = `cannot resume {coroutine.status(thread)} coroutine`, traceback = "" }
 	end
+	if info.timer then
+		-- Resumed early by someone else (task.spawn on a thread that is in task.wait): the timer must not resume
+		-- it a second time.
+		info.timer.cancelled = true
+		info.timer = nil
+	end
 	local previous = self.current
 	self.current = info.ctx
 	self.depth += 1
 	return afterResume(self, thread, previous, coroutine.resume(thread, ...))
 end
 
-local function handle(self, thread: thread, ok: boolean, ...): (boolean, ...any)
+local function handle(self: any, thread: thread, ok: boolean, ...: any): (boolean, ...any)
 	if ok then
 		return true, ...
 	end
-	local failure: Failure = ...
+	local failure: any = ...
 	if failure ~= CANCELLED then
 		local info = self.threads[thread]
 		local onDone = info.onDone
@@ -122,12 +129,12 @@ local function handle(self, thread: thread, ok: boolean, ...): (boolean, ...any)
 end
 
 -- Resumes a thread the way the Roblox task scheduler does: an uncaught error is logged, never propagated.
-function Scheduler:run(thread: thread, ...): (boolean, ...any)
+function Scheduler.run(self: any, thread: thread, ...: any): (boolean, ...any)
 	return handle(self, thread, self:resume(thread, ...))
 end
 
 -- The harness-managed thread that is executing, or an error explaining that `what` needs one.
-function Scheduler:currentThread(what: string): thread
+function Scheduler.currentThread(self: any, what: string): thread
 	local thread = coroutine.running()
 	if self.depth == 0 or self.threads[thread] == nil then
 		error(
@@ -139,22 +146,22 @@ function Scheduler:currentThread(what: string): thread
 	return thread
 end
 
-function Scheduler:isInsideThread(): boolean
+function Scheduler.isInsideThread(self: any): boolean
 	return self.depth > 0 and self.threads[coroutine.running()] ~= nil
 end
 
 -- Yields the running thread until someone calls run()/resume() on it.
-function Scheduler:park(): ...any
+function Scheduler.park(self: any): ...any
 	return coroutine.yield()
 end
 
 -- Stops a thread for good (task.cancel).
-function Scheduler:cancel(thread: thread)
+function Scheduler.cancel(self: any, thread: thread)
 	local status = coroutine.status(thread)
 	if status == "running" or status == "normal" then
 		error("cannot cancel thread", 0)
 	end
-	local info = self.threads[thread]
+	local info: any = self.threads[thread]
 	if info == nil then
 		info = {}
 		self.threads[thread] = info
@@ -172,14 +179,14 @@ end
 
 -- Timers ---------------------------------------------------------------------------------------------------------
 
-local function less(a, b): boolean
+local function less(a: any, b: any): boolean
 	if a.at ~= b.at then
 		return a.at < b.at
 	end
 	return a.seq < b.seq
 end
 
-local function heapPush(heap, entry)
+local function heapPush(heap: { any }, entry: any)
 	local index = #heap + 1
 	heap[index] = entry
 	while index > 1 do
@@ -193,7 +200,7 @@ local function heapPush(heap, entry)
 	end
 end
 
-local function heapPop(heap)
+local function heapPop(heap: { any }): any
 	local size = #heap
 	local top = heap[1]
 	heap[1] = heap[size]
@@ -218,7 +225,7 @@ local function heapPop(heap)
 	return top
 end
 
-function Scheduler:_addTimer(seconds: number, entry)
+function Scheduler._addTimer(self: any, seconds: number, entry: any): any
 	if seconds ~= seconds or seconds < 0 then
 		seconds = 0
 	end
@@ -234,7 +241,7 @@ function Scheduler:_addTimer(seconds: number, entry)
 end
 
 -- task.wait: yields the running thread, returns the virtual time that actually elapsed.
-function Scheduler:wait(seconds: number?): number
+function Scheduler.wait(self: any, seconds: number?): number
 	local thread = self:currentThread("task.wait")
 	local entry = self:_addTimer(seconds or 0, { thread = thread, wait = true })
 	self.threads[thread].timer = entry
@@ -242,7 +249,7 @@ function Scheduler:wait(seconds: number?): number
 end
 
 -- Same yield for mocks that model latency; returns nothing.
-function Scheduler:sleep(seconds: number, what: string?)
+function Scheduler.sleep(self: any, seconds: number, what: string?)
 	local thread = self:currentThread(what or "This call")
 	local entry = self:_addTimer(seconds, { thread = thread })
 	self.threads[thread].timer = entry
@@ -250,7 +257,7 @@ function Scheduler:sleep(seconds: number, what: string?)
 end
 
 -- task.delay
-function Scheduler:delay(seconds: number, threadOrFn: any, ...): thread
+function Scheduler.delay(self: any, seconds: number, threadOrFn: any, ...: any): thread
 	local thread = if type(threadOrFn) == "thread" then threadOrFn else self:create(self.current, threadOrFn)
 	local entry = self:_addTimer(seconds, { thread = thread, args = table.pack(...) })
 	local info = self.threads[thread]
@@ -261,14 +268,14 @@ function Scheduler:delay(seconds: number, threadOrFn: any, ...): thread
 end
 
 -- Harness-internal timer: `fn` runs on the driver thread (no context) when due.  Returns a handle with .cancelled.
-function Scheduler:after(seconds: number, fn: () -> ())
+function Scheduler.after(self: any, seconds: number, fn: () -> ()): any
 	return self:_addTimer(seconds, { fn = fn })
 end
 
-local function runInternal(self, fn)
+local function runInternal(self: any, fn: () -> ())
 	local previous = self.current
 	self.current = nil
-	local ok, failure = xpcall(fn, errorHandler)
+	local ok: boolean, failure: any = xpcall(fn, errorHandler)
 	self.current = previous
 	if not ok then
 		self.report(nil, "[harness] internal callback failed: " .. tostring(failure.value), failure.traceback)
@@ -276,10 +283,10 @@ local function runInternal(self, fn)
 end
 
 -- Runs every timer that is due at the current clock value.
-function Scheduler:runDue()
+function Scheduler.runDue(self: any)
 	local heap = self.heap
 	local now = self.clock.now + 1e-9
-	local due, held = {}, {}
+	local due: { any }, held: { any } = {}, {}
 	while heap[1] ~= nil and heap[1].at <= now do
 		local entry = heapPop(heap)
 		if not entry.cancelled then
@@ -316,7 +323,7 @@ function Scheduler:runDue()
 end
 
 -- Seconds until the next timer, or nil when nothing is scheduled.
-function Scheduler:nextDue(): number?
+function Scheduler.nextDue(self: any): number?
 	local top = self.heap[1]
 	return if top then math.max(0, top.at - self.clock.now) else nil
 end
@@ -324,33 +331,33 @@ end
 -- Deferred queue -------------------------------------------------------------------------------------------------
 
 -- task.spawn
-function Scheduler:spawn(threadOrFn: any, ...): thread
+function Scheduler.spawn(self: any, threadOrFn: any, ...: any): thread
 	local thread = if type(threadOrFn) == "thread" then threadOrFn else self:create(self.current, threadOrFn)
 	self:run(thread, ...)
 	return thread
 end
 
 -- Runs `fn` right now in a new thread bound to `ctx`.
-function Scheduler:spawnIn(ctx: Context?, fn: (...any) -> ...any, ...): thread
+function Scheduler.spawnIn(self: any, ctx: Context?, fn: (...any) -> ...any, ...: any): thread
 	local thread = self:create(ctx, fn)
 	self:run(thread, ...)
 	return thread
 end
 
 -- task.defer
-function Scheduler:defer(threadOrFn: any, ...): thread
+function Scheduler.defer(self: any, threadOrFn: any, ...: any): thread
 	local thread = if type(threadOrFn) == "thread" then threadOrFn else self:create(self.current, threadOrFn)
 	table.insert(self.deferred, { thread = thread, args = table.pack(...) })
 	return thread
 end
 
 -- Queues a harness callback for the next resumption point (runs on the driver thread, no context).
-function Scheduler:deferInternal(fn: () -> ())
+function Scheduler.deferInternal(self: any, fn: () -> ())
 	table.insert(self.deferred, { fn = fn })
 end
 
 -- A resumption point: runs everything deferred, including what those runs defer, until the queue is empty.
-function Scheduler:flush()
+function Scheduler.flush(self: any)
 	if self.depth > 0 or self.flushing then
 		return
 	end
@@ -383,7 +390,7 @@ function Scheduler:flush()
 end
 
 -- Drops every pending timer and deferred resumption (server shutdown / restart).
-function Scheduler:reset()
+function Scheduler.reset(self: any)
 	self.heap = {}
 	self.deferred = {}
 	self.deferredHead = 1

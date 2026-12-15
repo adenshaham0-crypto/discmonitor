@@ -1,3 +1,4 @@
+--!strict
 -- RaycastParams / OverlapParams: plain mutable property bags with the right typeof().
 -- Spatial queries themselves are not simulated (workspace:Raycast is not mocked); these exist so that code which
 -- merely builds its params up front does not crash.

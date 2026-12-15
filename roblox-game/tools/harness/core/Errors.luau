@@ -1,3 +1,4 @@
+--!strict
 -- Error and traceback hygiene.
 --
 -- Lune raises errors from its Rust side as `error` userdata whose tostring() is
@@ -31,7 +32,7 @@ end
 -- Turns whatever a pcall/resume produced into what a Roblox script would have received.
 function Errors.clean(err: any): any
 	local kind = type(err)
-	if kind == "userdata" and typeof(err) == "error" then
+	if kind == "userdata" and (typeof(err) :: string) == "error" then
 		return stripLuneDecoration(tostring(err))
 	elseif kind == "string" and string.sub(err, 1, 15) == "runtime error: " then
 		return stripLuneDecoration(err)

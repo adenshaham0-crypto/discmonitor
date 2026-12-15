@@ -1,3 +1,4 @@
+--!strict
 -- Parses the Roblox API surface out of tools/.cache/globalTypes.d.luau (the luau-lsp definitions file).
 --
 -- The harness needs to know, for every class: its superclass, which members are events, methods, callbacks or
@@ -34,7 +35,7 @@ local function parseMember(line: string): (string?, Member?)
 	if methodName then
 		return methodName, { kind = "method" }
 	end
-	local name, typeText = string.match(line, "^%s+([%w_]+): (.+)$")
+	local name: any, typeText: any = string.match(line, "^%s+([%w_]+): (.+)$")
 	if name == nil then
 		return nil, nil
 	end
@@ -76,14 +77,14 @@ function ApiDump.load(path: string)
 		end
 	end
 
-	local currentClass: Class? = nil
-	local currentEnum: { string }? = nil
-	local pendingDeprecation: (string | boolean)? = nil
+	local currentClass: any = nil
+	local currentEnum: any = nil
+	local pendingDeprecation: any = nil
 	for line in string.gmatch(text, "[^\n]+") do
 		local first = string.byte(line, 1)
 		if first == 100 then -- "d": a new top-level declaration
 			currentClass, currentEnum, pendingDeprecation = nil, nil, nil
-			local name, super = string.match(line, "^declare extern type ([%w_]+) extends ([%w_]+) with")
+			local name: any, super: any = string.match(line, "^declare extern type ([%w_]+) extends ([%w_]+) with")
 			if name == nil then
 				name = string.match(line, "^declare extern type ([%w_]+) with")
 			end
@@ -94,7 +95,7 @@ function ApiDump.load(path: string)
 				name = string.match(line, "^declare class ([%w_]+)")
 			end
 			if name ~= nil then
-				local enumName = string.match(name, "^Enum([%w_]+)_INTERNAL$")
+				local enumName: any = string.match(name, "^Enum([%w_]+)_INTERNAL$")
 				if enumName then
 					currentEnum = {}
 					enums[enumName] = currentEnum
@@ -177,7 +178,7 @@ function ApiDump.member(className: string, name: string): Member?
 		cache = {}
 		resolved[className] = cache
 	end
-	local hit = cache[name]
+	local hit: any = cache[name]
 	if hit == nil then
 		hit = false
 		for _, ancestor in ApiDump.chain(className) do
@@ -245,6 +246,42 @@ end
 -- Whether `name` is a global Roblox declares for scripts (game, RaycastParams, UserSettings, ...).
 function ApiDump.isGlobal(name: string): boolean
 	return globals[name] == true
+end
+
+function ApiDump.globalNames(): { string }
+	local list = {}
+	for name in globals do
+		table.insert(list, name)
+	end
+	table.sort(list)
+	return list
+end
+
+-- Every method name of a class, inherited ones included (sorted).
+function ApiDump.methods(className: string): { string }
+	local seen, list = {}, {}
+	for _, ancestor in ApiDump.chain(className) do
+		local class = classes[ancestor]
+		if class then
+			for name, member in class.members do
+				if member.kind == "method" and not seen[name] then
+					seen[name] = true
+					table.insert(list, name)
+				end
+			end
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+function ApiDump.serviceNames(): { string }
+	local list = {}
+	for name in services do
+		table.insert(list, name)
+	end
+	table.sort(list)
+	return list
 end
 
 function ApiDump.enumNames(): { string }

@@ -1,3 +1,4 @@
+--!strict
 -- Random datatype (Lune does not provide one).
 --
 -- Deterministic: Random.new() without a seed draws its seed from the harness seed sequence, so a scenario replays

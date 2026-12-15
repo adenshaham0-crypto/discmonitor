@@ -1,3 +1,4 @@
+--!strict
 -- TweenInfo datatype (Lune does not provide one).  Immutable, compared by value, typeof() == "TweenInfo".
 
 local Enums = require("../core/Enums")

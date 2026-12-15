@@ -1,3 +1,4 @@
+--!strict
 -- What happens to values when they leave a Luau VM: through a remote / bindable, or into a DataStore.
 --
 -- Remotes (per the Roblox "Remote events and callbacks" argument limitations):
@@ -78,7 +79,7 @@ local function copyRemote(value: any, options: RemoteOptions, path: string, acti
 			if options.canSee and not options.canSee(value) then
 				if options.report then
 					options.report(
-						`Instance {Instances.fullName(value)} at {path} does not replicate to the receiver and arrives as nil`
+						`Instance {Instances.fullName(Instances.record(value))} at {path} does not replicate to the receiver and arrives as nil`
 					)
 				end
 				return nil

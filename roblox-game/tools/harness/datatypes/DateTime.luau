@@ -1,3 +1,4 @@
+--!strict
 -- DateTime datatype (Lune does not provide a Roblox-compatible one).  DateTime.now() follows the virtual clock.
 -- Local time is treated as UTC: a headless run has no time zone.
 
@@ -200,7 +201,7 @@ meta = {
 
 -- `nowMillis` returns the virtual wall-clock time in milliseconds.
 function DateTime.build(nowMillis: () -> number)
-	local function fromParts(year, month, day, hour, minute, second, millisecond)
+	local function fromParts(year: any, month: any, day: any, hour: any, minute: any, second: any, millisecond: any): any
 		local days = daysFromCivil(year or 1970, month or 1, day or 1)
 		return make(
 			(days * 86400 + (hour or 0) * 3600 + (minute or 0) * 60 + (second or 0)) * 1000 + (millisecond or 0)
@@ -228,7 +229,7 @@ function DateTime.build(nowMillis: () -> number)
 			if type(text) ~= "string" then
 				return nil
 			end
-			local year, month, day, hour, minute, second =
+			local year: any, month: any, day: any, hour: any, minute: any, second: any =
 				string.match(text, "^(%d%d%d%d)-(%d%d)-(%d%d)[T ](%d%d):(%d%d):(%d%d)")
 			if year == nil then
 				year, month, day = string.match(text, "^(%d%d%d%d)-(%d%d)-(%d%d)$")
@@ -243,7 +244,8 @@ function DateTime.build(nowMillis: () -> number)
 				tonumber(day),
 				tonumber(hour),
 				tonumber(minute),
-				tonumber(second)
+				tonumber(second),
+				0
 			)
 		end,
 	}
