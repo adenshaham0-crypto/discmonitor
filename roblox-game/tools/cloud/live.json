@@ -1,14 +1,14 @@
 {
   "placeId": "92833530086514",
   "universeId": "10788007621",
-  "version": 7,
+  "version": 10,
   "askedToPublish": true,
   "isPublished": true,
   "file": "build/game.rbxl",
-  "sha256": "34766610ab65f81680b2681d16841e460e904624732ff3c49b5cd5cab7f1a51a",
-  "bytes": 131289,
-  "operation": "",
-  "at": "2026-12-15T09:00:03Z",
-  "headCommit": "c7f2814",
+  "sha256": "f2052c650471c30e0eeec527c7a98d70a69d999e26385bcac0e9b5d419aa25ac",
+  "bytes": 147672,
+  "operation": "73dacdf2-68f2-4d0c-bef6-79d03ff75338",
+  "at": "2026-12-15T22:40:18Z",
+  "headCommit": "bc92389",
   "note": "headCommit is the commit checked out when this was uploaded; the files may have held uncommitted changes. sha256 identifies the bytes."
 }
