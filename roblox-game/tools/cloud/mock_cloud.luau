@@ -1,0 +1,178 @@
+--!strict
+-- A stand-in for the handful of Open Cloud calls the scripts in this folder make. It listens on this
+-- machine only, so publish.sh, task.sh and specs.sh can be exercised end to end without Roblox:
+-- headers, the multipart upload, polling, HTTP 429 with retry-after, log paging, failures, timeouts.
+-- Usage: lune run tools/cloud/mock_cloud.luau <port> [scenario]      (tools/cloud/mocktest.sh drives it)
+--
+-- IT IS NOT ROBLOX AND PROVES NOTHING ABOUT ROBLOX. The answers are shaped after the Open Cloud
+-- description (openapi.json: Operation, LuauExecutionSessionTask, ListLuauExecutionSessionTaskLogsResponse).
+-- It never runs the script it is sent: the "result" of a task is the table selftest.luau produced for
+-- the same task script (build/cloud/selftest/<name>.task.json), found through the script's --@check line.
+--
+-- Scenarios: ok (default), rate-limited (every first request of a kind answers 429 with retry-after: 1),
+-- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload).
+
+local fs = require("@lune/fs")
+local net = require("@lune/net")
+local process = require("@lune/process")
+local serde = require("@lune/serde")
+
+local port = tonumber(process.args[1]) or 18089
+local scenario = process.args[2] or "ok"
+
+local VERSION = 7
+local RESULT_FILES = {
+	smoke1 = "build/cloud/selftest/smoke1.task.json",
+	smoke2 = "build/cloud/selftest/smoke2.task.json",
+	specs = "build/cloud/selftest/run_specs.task.json",
+}
+
+local seen: { [string]: number } = {}
+local function count(key: string): number
+	seen[key] = (seen[key] or 0) + 1
+	return seen[key]
+end
+
+local function json(status: number, value: any, headers: { [string]: string }?): net.ServeResponse
+	local all: { [string]: string } = { ["content-type"] = "application/json" }
+	for name, text in headers or {} do
+		all[name] = text
+	end
+	return { status = status, headers = all, body = serde.encode("json", value) }
+end
+
+local uploadedPublished = true
+local taskCheck: string? = nil
+
+local function handle(request: net.ServeRequest): net.ServeResponse
+	local method, path = request.method, request.path
+	local body = if type(request.body) == "string" then request.body else buffer.tostring(request.body :: any)
+	print(`mock: {method} {path}`)
+
+	local key = request.headers["x-api-key"]
+	if key == nil or key == "" then
+		return json(401, { code = "UNAUTHENTICATED", message = "mock: no x-api-key header" })
+	end
+	if scenario == "rate-limited" and count(method .. " " .. string.gsub(path, "%d+", "N")) == 1 then
+		return json(429, { message = "mock: slow down" }, { ["retry-after"] = "1" })
+	end
+
+	-- Assets_UpdateAsset
+	if method == "PATCH" and string.match(path, "^/assets/v1/assets/%d+$") then
+		if scenario == "forbidden" then
+			return json(403, { code = "PERMISSION_DENIED", message = "mock: missing scope" })
+		end
+		local contentType = request.headers["content-type"] or ""
+		local requestField = string.match(body, 'name="request"\r\n\r\n(.-)\r\n')
+		if not string.find(contentType, "multipart/form-data", 1, true) or requestField == nil then
+			return json(400, { message = "mock: expected a multipart form with a request field" })
+		end
+		local decodedOk, fields = pcall(serde.decode, "json" :: "json", requestField)
+		if not decodedOk or type(fields.assetId) ~= "number" or fields.assetType ~= "Place" then
+			return json(400, { message = "mock: bad request field: " .. requestField })
+		end
+		if not string.find(body, 'name="fileContent"', 1, true) or not string.find(body, "<roblox!", 1, true) then
+			return json(400, { message = "mock: no binary place file in fileContent" })
+		end
+		uploadedPublished = fields.published == true
+		return json(200, { path = "operations/op-123" })
+	end
+
+	-- Places_CreatePlaceVersionApiKey (publish.sh --legacy)
+	if method == "POST" and string.match(path, "^/universes/v1/%d+/places/%d+/versions$") then
+		local versionType = request.query.versionType
+		if versionType ~= "Published" and versionType ~= "Saved" then
+			return json(400, { message = "mock: versionType must be Published or Saved" })
+		elseif not string.find(body, "<roblox!", 1, true) then
+			return json(400, { message = "mock: the body is not a binary place file" })
+		end
+		return json(200, { versionNumber = VERSION })
+	end
+
+	-- Assets_GetOperation
+	if method == "GET" and path == "/assets/v1/operations/op-123" then
+		if count("operation") < 2 then
+			return json(200, { path = "operations/op-123", done = false })
+		elseif scenario == "publish-rejected" then
+			return json(200, {
+				path = "operations/op-123",
+				done = true,
+				error = { code = "INVALID_ARGUMENT", message = "mock: the file is not a place" },
+			})
+		end
+		return json(200, {
+			path = "operations/op-123",
+			done = true,
+			response = { path = "assets/1", revisionId = tostring(VERSION), isPublished = uploadedPublished },
+		})
+	end
+
+	-- Cloud_CreateLuauExecutionSessionTask__Using_Universes_Places
+	local universe, place, version =
+		string.match(path, "^/cloud/v2/universes/(%d+)/places/(%d+)/versions/(%d+)/luau%-execution%-session%-tasks$")
+	if method == "POST" and universe ~= nil then
+		local decodedOk, task = pcall(serde.decode, "json" :: "json", body)
+		if not decodedOk or type(task.script) ~= "string" or not string.match(tostring(task.timeout), "^%d+s$") then
+			return json(400, { message = "mock: expected { script, timeout }" })
+		end
+		taskCheck = string.match(task.script, "\n%-%-@check%s+(%w+)")
+		seen.task = 0
+		return json(200, {
+			path = `universes/{universe}/places/{place}/versions/{version}/luau-execution-sessions/s-1/tasks/t-1`,
+			state = "QUEUED",
+			timeout = task.timeout,
+		})
+	end
+
+	-- Cloud_GetLuauExecutionSessionTask and Cloud_ListLuauExecutionSessionTaskLogs
+	local taskPath, rest = string.match(
+		path,
+		"^/cloud/v2/(universes/%d+/places/%d+/versions/%d+/luau%-execution%-sessions/s%-1/tasks/t%-1)(.*)$"
+	)
+	if method == "GET" and taskPath ~= nil and rest == "" then
+		local polls = count("task")
+		if polls < 2 or scenario == "task-stuck" then
+			return json(200, { path = taskPath, state = "PROCESSING" })
+		elseif scenario == "task-failed" then
+			return json(200, {
+				path = taskPath,
+				state = "FAILED",
+				error = { code = "SCRIPT_ERROR", message = "mock: attempt to index nil with 'Shared'" },
+			})
+		end
+		local file = taskCheck and RESULT_FILES[taskCheck]
+		local results: { any } = { { ok = true, note = "mock: no canned result for this script" } }
+		if file ~= nil and fs.isFile(file) then
+			results = serde.decode("json", fs.readFile(file)).output.results
+		end
+		return json(200, { path = taskPath, state = "COMPLETE", output = { results = results } })
+	end
+	if method == "GET" and taskPath ~= nil and rest == "/logs" then
+		if request.query.view ~= "STRUCTURED" then
+			return json(400, { message = "mock: expected view=STRUCTURED" })
+		end
+		local function message(text: string, kind: string): any
+			return { message = text, createTime = "2026-12-15T00:00:00Z", messageType = kind }
+		end
+		if request.query.pageToken == nil then
+			return json(200, {
+				luauExecutionSessionTaskLogs = {
+					{ path = taskPath .. "/logs/1", structuredMessages = { message("mock: first page", "OUTPUT") } },
+				},
+				nextPageToken = "page two/+=",
+			})
+		elseif request.query.pageToken == "page two/+=" then
+			return json(200, {
+				luauExecutionSessionTaskLogs = {
+					{ path = taskPath .. "/logs/2", structuredMessages = { message("mock: second page", "WARNING") } },
+				},
+			})
+		end
+		return json(400, { message = "mock: unknown pageToken " .. tostring(request.query.pageToken) })
+	end
+
+	return json(404, { message = `mock: no such call: {method} {path}` })
+end
+
+net.serve(port, { address = "http://127.0.0.1", handleRequest = handle })
+print(`mock: listening on http://127.0.0.1:{port}, scenario {scenario}. This is not Roblox.`)

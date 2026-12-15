@@ -106,7 +106,7 @@ if [ -z "$VERSION" ]; then
 		die "$CLOUD_EXIT_USAGE" "give a version number: tools/cloud/task.sh $SCRIPT <version>. (None is recorded in $LIVE for place $ROBLOX_PLACE_ID.)"
 	fi
 fi
-if [ "$VERSION" != "{version}" ]; then
+if [ "$VERSION" != "{version}" ] || [ "$CLOUD_DRY_RUN" = 0 ]; then
 	case "$VERSION" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "the version must be a number, got \"$VERSION\"" ;; esac
 fi
 
@@ -196,20 +196,23 @@ TASK_FILE="$CLOUD_OUT/$NAME.v$VERSION.task.json"
 jq '.' "$CLOUD_BODY" >"$TASK_FILE"
 
 # 4. The log ------------------------------------------------------------------------------------------------
+# In a subshell: if the log cannot be read, the result below is still printed.
 LOG_FILE="$CLOUD_OUT/$NAME.v$VERSION.logs.json"
 printf '[]' >"$LOG_FILE"
-PAGE_TOKEN=""
-PAGES=0
-while :; do
-	URL="$BASE/$TASK_PATH/logs?view=STRUCTURED&maxPageSize=10000"
-	[ -z "$PAGE_TOKEN" ] || URL="$URL&pageToken=$(printf '%s' "$PAGE_TOKEN" | jq -sRr '@uri')"
-	cloud_request 60 GET "$URL"
-	jq -s '.[0] + [.[1].luauExecutionSessionTaskLogs[]? | .structuredMessages[]?]' "$LOG_FILE" "$CLOUD_BODY" >"$CLOUD_TMP/logs.next"
-	mv "$CLOUD_TMP/logs.next" "$LOG_FILE"
-	PAGE_TOKEN="$(jq -r '.nextPageToken // empty' "$CLOUD_BODY")"
-	PAGES=$((PAGES + 1))
-	[ -n "$PAGE_TOKEN" ] && [ "$PAGES" -lt 50 ] || break
-done
+(
+	PAGE_TOKEN=""
+	PAGES=0
+	while :; do
+		URL="$BASE/$TASK_PATH/logs?view=STRUCTURED&maxPageSize=10000"
+		[ -z "$PAGE_TOKEN" ] || URL="$URL&pageToken=$(printf '%s' "$PAGE_TOKEN" | jq -sRr '@uri')"
+		cloud_request 60 GET "$URL"
+		jq -s '.[0] + [.[1].luauExecutionSessionTaskLogs[]? | .structuredMessages[]?]' "$LOG_FILE" "$CLOUD_BODY" >"$CLOUD_TMP/logs.next"
+		mv "$CLOUD_TMP/logs.next" "$LOG_FILE"
+		PAGE_TOKEN="$(jq -r '.nextPageToken // empty' "$CLOUD_BODY")"
+		PAGES=$((PAGES + 1))
+		[ -n "$PAGE_TOKEN" ] && [ "$PAGES" -lt 50 ] || break
+	done
+) || log "WARNING: the task's log could not be read (see the error above). The result below does not depend on it."
 log "== log ($(jq 'length' "$LOG_FILE") messages, saved to $LOG_FILE)"
 jq -r '.[] | "   [\(.messageType // "OUTPUT")] \(.message // "")"' "$LOG_FILE" >&2
 

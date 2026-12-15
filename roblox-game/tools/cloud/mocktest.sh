@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Exercises publish.sh, task.sh and specs.sh against tools/cloud/mock_cloud.luau, a stand-in that runs on
+# this machine. Run it after changing any of the .sh files:   tools/cloud/mocktest.sh
+#
+# IT TALKS TO NOTHING BUT 127.0.0.1 AND PROVES NOTHING ABOUT ROBLOX. It proves that the scripts send what
+# they claim to send, follow the polling loops, wait out a 429, page through a log, put the game build back
+# after a spec run, and exit with the documented codes when things go wrong. Takes about a minute.
+# Everything it writes goes to build/cloud/mock/.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+
+PORT="${MOCK_PORT:-18089}"
+OUT="build/cloud/mock"
+mkdir -p "$OUT"
+export ROBLOX_API_BASE="http://127.0.0.1:$PORT"
+export ROBLOX_UNIVERSE_ID=1111 ROBLOX_PLACE_ID=2222
+export ROBLOX_SPECS_PLACE_ID=""
+export ROBLOX_ENV_FILE="$OUT/no-such.env"
+# A made-up value that must never show up in any output or file.
+export ROBLOX_API_KEY="MOCKTEST-NOT-A-REAL-KEY-0123456789"
+
+MOCK_PID=""
+FAILURES=0
+
+stop_mock() {
+	if [ -n "$MOCK_PID" ]; then
+		kill "$MOCK_PID" 2>/dev/null
+		wait "$MOCK_PID" 2>/dev/null
+		MOCK_PID=""
+	fi
+}
+trap stop_mock EXIT
+
+start_mock() {
+	stop_mock
+	lune run tools/cloud/mock_cloud.luau "$PORT" "$1" >"$OUT/mock.$1.log" 2>&1 &
+	MOCK_PID=$!
+	local tries=0
+	until grep -q "listening" "$OUT/mock.$1.log" 2>/dev/null; do
+		tries=$((tries + 1))
+		if [ "$tries" -gt 100 ] || ! kill -0 "$MOCK_PID" 2>/dev/null; then
+			echo "mocktest: the stand-in did not start (is port $PORT in use? set MOCK_PORT)"
+			cat "$OUT/mock.$1.log"
+			exit 1
+		fi
+		sleep 0.1
+	done
+}
+
+# expect <exit code> <label> <command...>: stdout goes to $OUT/stdout, stderr to $OUT/stderr.
+expect() {
+	local want="$1" label="$2"
+	shift 2
+	"$@" >"$OUT/stdout" 2>"$OUT/stderr"
+	local got=$?
+	if [ "$got" = "$want" ]; then
+		echo "ok    $label (exit $got)"
+	else
+		echo "FAIL  $label: exit $got, expected $want"
+		tail -n 15 "$OUT/stderr" | sed 's/^/        /'
+		FAILURES=$((FAILURES + 1))
+	fi
+}
+
+check() {
+	local label="$1"
+	shift
+	if "$@"; then
+		echo "ok    $label"
+	else
+		echo "FAIL  $label"
+		FAILURES=$((FAILURES + 1))
+	fi
+}
+
+echo "== build what the tasks need"
+tools/verify.sh >"$OUT/verify.log" 2>&1 || {
+	echo "mocktest: tools/verify.sh failed, see $OUT/verify.log"
+	exit 1
+}
+lune run tools/cloud/selftest.luau --full >"$OUT/selftest.log" 2>&1 || {
+	echo "mocktest: the selftest failed, see $OUT/selftest.log"
+	exit 1
+}
+
+echo "== everything answers normally"
+start_mock ok
+expect 0 "publish the game build" tools/cloud/publish.sh --no-verify
+check "publish prints the version and nothing else" test "$(cat "$OUT/stdout")" = "7"
+check "live.json records version 7" test "$(jq -r '.version' "$OUT/live.json")" = "7"
+expect 0 "SMOKE-1 on the recorded version" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau
+check "the returned table is on stdout as JSON" jq -e '.check == "SMOKE-1" and .ok == true' "$OUT/stdout"
+check "both log pages were read" test "$(jq 'length' "$OUT/smoke1.v7.logs.json")" = "2"
+expect 0 "SMOKE-2 on version 7" tools/cloud/task.sh tools/cloud/tasks/smoke2.luau 7
+expect 0 "a saved, unpublished upload" tools/cloud/publish.sh --no-verify --saved
+check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "$OUT/live.json")" = "true"
+expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
+check "it prints the version too" test "$(cat "$OUT/stdout")" = "7"
+
+echo "== the spec run on a saved version, game build put back afterwards"
+start_mock ok
+expect 0 "specs.sh" tools/cloud/specs.sh
+check "two uploads were made: the spec place, then the game build" test "$(grep -c '^mock: PATCH' "$OUT/mock.ok.log")" = "2"
+check "the last upload is the game build, saved" jq -e '.file == "build/game.rbxl" and .askedToPublish == false' "$OUT/last-upload.json"
+
+echo "== every first request is rate limited (429 with retry-after: 1)"
+start_mock rate-limited
+expect 0 "publish waits and retries" tools/cloud/publish.sh --no-verify
+expect 0 "task waits and retries" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 7
+
+echo "== failures"
+start_mock publish-rejected
+expect 1 "a rejected place file" tools/cloud/publish.sh --no-verify
+start_mock forbidden
+expect 4 "a key without the permission (403)" tools/cloud/publish.sh --no-verify
+start_mock task-failed
+expect 1 "a task that ends FAILED" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 7
+check "the error is printed" grep -q "SCRIPT_ERROR" "$OUT/stderr"
+start_mock task-stuck
+expect 3 "a task that never finishes" tools/cloud/task.sh --wait 5 tools/cloud/tasks/smoke1.luau 7
+start_mock task-failed
+expect 1 "specs.sh when the task fails" tools/cloud/specs.sh
+check "the game build is still put back" test "$(grep -c '^mock: PATCH' "$OUT/mock.task-failed.log")" = "2"
+stop_mock
+expect 4 "nothing is listening" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 7
+
+echo "== a dry run sends nothing"
+start_mock ok
+expect 0 "publish --dry-run" tools/cloud/publish.sh --dry-run
+expect 0 "task --dry-run" tools/cloud/task.sh --dry-run tools/cloud/tasks/smoke1.luau 7
+expect 0 "specs --dry-run" tools/cloud/specs.sh --dry-run
+check "the stand-in saw no request" test "$(grep -c '^mock: [A-Z]* /' "$OUT/mock.ok.log")" = "0"
+stop_mock
+
+echo "== the key"
+check "the key value is in no output and no file" sh -c "! grep -r -q -F '$ROBLOX_API_KEY' '$OUT'"
+( unset ROBLOX_API_BASE; tools/cloud/publish.sh --dry-run >"$OUT/stdout" 2>"$OUT/stderr" )
+check "a real dry run masks the key" sh -c "grep -q 'x-api-key: \*\*\*\*' '$OUT/stderr' && ! grep -q -F '$ROBLOX_API_KEY' '$OUT/stderr'"
+
+if [ "$FAILURES" -gt 0 ]; then
+	echo "mocktest: $FAILURES checks FAILED"
+	exit 1
+fi
+echo "mocktest: the scripts behave as documented against the stand-in. This is not an engine run."

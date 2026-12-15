@@ -56,7 +56,7 @@ while [ "$#" -gt 0 ]; do
 			shift
 			;;
 		-h | --help)
-			sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
+			awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 			exit 0
 			;;
 		*) die "$CLOUD_EXIT_USAGE" "unknown argument \"$1\" (try --help)" ;;
@@ -144,7 +144,7 @@ else
 	OPERATION="$(jq -r '(.path // "") | sub("^operations/"; "")' "$CLOUD_BODY")"
 	[ -n "$OPERATION" ] || OPERATION="$(jq -r '.operationId // empty' "$CLOUD_BODY")"
 	case "$OPERATION" in
-		'' | *[!A-Za-z0-9._~-]*) die "$CLOUD_EXIT_HTTP" "the upload was accepted but the answer names no usable operation: $(head -c 600 "$CLOUD_BODY")" ;;
+		'' | *[!A-Za-z0-9._~=+:@%-]*) die "$CLOUD_EXIT_HTTP" "the upload was accepted but the answer names no usable operation: $(head -c 600 "$CLOUD_BODY")" ;;
 	esac
 	log "   accepted, operation $OPERATION. Waiting for Roblox to process it."
 

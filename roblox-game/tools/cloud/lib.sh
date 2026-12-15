@@ -42,7 +42,6 @@ cloud_cleanup() {
 }
 
 cloud_init() {
-	mkdir -p "$CLOUD_OUT"
 	CLOUD_TMP="$(mktemp -d "${TMPDIR:-/tmp}/glowyard-cloud.XXXXXX")"
 	trap cloud_cleanup EXIT
 	local tool
@@ -50,17 +49,19 @@ cloud_init() {
 		command -v "$tool" >/dev/null 2>&1 || die "$CLOUD_EXIT_USAGE" "$tool is not installed"
 	done
 	# For testing these scripts against tools/cloud/mock_cloud.luau, a stand-in on this machine. Nothing
-	# else is accepted, and the real key is never sent to it.
+	# else is accepted, the real key is never sent to it, and its records are kept apart from real ones.
 	if [ -n "${ROBLOX_API_BASE:-}" ]; then
 		if [[ "$ROBLOX_API_BASE" =~ ^http://127\.0\.0\.1:[0-9]{2,5}$ ]]; then
 			CLOUD_API="$ROBLOX_API_BASE"
 			CLOUD_PROTO="=http"
 			CLOUD_MOCK=1
-			log "NOTE: talking to a local stand-in at $CLOUD_API, not to Roblox."
+			CLOUD_OUT="build/cloud/mock"
+			log "NOTE: talking to a local stand-in at $CLOUD_API, not to Roblox. Records go to $CLOUD_OUT."
 		else
 			die "$CLOUD_EXIT_USAGE" "ROBLOX_API_BASE may only be http://127.0.0.1:<port>, the local stand-in used to test these scripts"
 		fi
 	fi
+	mkdir -p "$CLOUD_OUT"
 }
 
 # Reads ROBLOX_UNIVERSE_ID, ROBLOX_PLACE_ID and ROBLOX_SPECS_PLACE_ID from tools/cloud/dev.env unless
