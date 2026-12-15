@@ -52,7 +52,7 @@ for _, moduleName in Kit.SWEEP_MODULES do
 		table.insert(modules, module)
 	end
 end
-table.sort(modules, function(a, b)
+table.sort(modules, function(a: Instance, b: Instance): boolean
 	return a:GetFullName() < b:GetFullName()
 end)
 

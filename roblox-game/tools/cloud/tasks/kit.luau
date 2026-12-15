@@ -9,6 +9,8 @@
 --   Kit.diff(expected, actual, tol, path, out)  deep comparison, differences appended to `out` as text
 --   Kit.vec(expected, actual, tol, path, out)   the same for a short list of numbers, with its own tolerance
 --   Kit.find(game, fullName)                    an instance by its full name, or nil
+--   Kit.checkSmoke1 / checkSmoke2 / checkSpecs  the pass rules, applied to what a task returns
+--   Kit.verdict(label, summary, problems)       prints "<label> OK ..." or "<label> FAIL ..." and the reasons
 --   the full names below                        where things live in the two places Rojo builds
 
 local Kit = {}
@@ -141,11 +143,13 @@ function Kit.probe(req: (path: string) -> any): { [string]: any }
 	local rng = Rng.new(12345)
 	local ints: { number } = {}
 	for _ = 1, 5 do
-		table.insert(ints, rng:nextInt(1, 1000000))
+		local draw: number = rng:nextInt(1, 1000000)
+		table.insert(ints, draw)
 	end
 	local floats: { number } = {}
 	for _ = 1, 3 do
-		table.insert(floats, rng:nextNumber())
+		local draw: number = rng:nextNumber()
+		table.insert(floats, draw)
 	end
 	out.rng =
 		{ ints = ints, floats = floats, hash = Rng.hashString("Glowyard"), fork = rng:fork("yard"):nextInt(1, 1000) }
@@ -238,6 +242,198 @@ function Kit.probe(req: (path: string) -> any): { [string]: any }
 	out.refused = { ok = refused.ok, reason = refused.reason or "", layout = session.data.layout }
 
 	return out
+end
+
+-- The verdicts ---------------------------------------------------------------------------------------------
+-- Each check takes the expected values (one section of golden.json) and the table a task returns, and
+-- appends every problem it finds to `problems`. The task calls it inside Roblox to print its own OK or
+-- FAIL line. tools/cloud/compare.luau calls it again on the build machine with the returned JSON, so the
+-- verdict never rests on the engine's word alone.
+
+local function addAll(problems: { string }, prefix: string, items: { string })
+	for _, item in items do
+		table.insert(problems, prefix .. item)
+	end
+end
+
+function Kit.checkSmoke1(expected: any, result: any, problems: { string })
+	addAll(problems, "not in the place: ", result.missing or {})
+	addAll(problems, "require failed: ", result.failed or {})
+
+	-- The expected list comes from the same Rojo project, so a difference here means the published file
+	-- is not the tree that was built on the build machine.
+	local listDifferences: { string } = {}
+	Kit.diff(expected.modules, result.loadedNames or {}, 0, "loaded", listDifferences)
+	if #(result.failed or {}) == 0 then
+		addAll(problems, "module list: ", listDifferences)
+	end
+
+	if result.probeError ~= nil then
+		table.insert(problems, "the probe threw: " .. tostring(result.probeError))
+	else
+		local differences: { string } = {}
+		Kit.diff(expected.probe, result.golden, Kit.TOLERANCE, "golden", differences)
+		addAll(problems, "differs from Lune: ", differences)
+	end
+
+	if result.serverMainClass ~= expected.serverMainClass then
+		table.insert(
+			problems,
+			`{Kit.SERVER_MAIN} is "{tostring(result.serverMainClass)}", expected "{expected.serverMainClass}"`
+		)
+	end
+	if result.clientMainClass ~= expected.clientMainClass then
+		table.insert(
+			problems,
+			`{Kit.CLIENT_MAIN} is "{tostring(result.clientMainClass)}", expected "{expected.clientMainClass}"`
+		)
+	end
+	if result.streaming ~= false then
+		table.insert(problems, "Workspace.StreamingEnabled is not false, the project file sets it to false")
+	end
+	if result.isServer ~= true then
+		table.insert(problems, "RunService:IsServer() is not true")
+	end
+end
+
+-- Absolute tolerances from the Yard Toy Contract, section 3.2. Every other fact is exact.
+local FACT_TOLERANCE = { boundsMin = 0.05, boundsMax = 0.05, pivot = 0.001, spawn = 0.001, sunseed = 0.001 }
+local LIGHTING_TOLERANCE = 0.01
+
+function Kit.checkSmoke2(expected: any, result: any, problems: { string }, notCompared: { string })
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+	local first, second = result.first, result.second
+	if type(first) ~= "table" then
+		table.insert(problems, "buildStage0() did not return a table of facts")
+		return
+	end
+
+	if expected.facts == nil then
+		table.insert(notCompared, "facts: make_golden had no expected facts (see the notes in golden.json)")
+	else
+		local differences: { string } = {}
+		local expectedPlain: { [string]: any } = {}
+		local actualPlain: { [string]: any } = {}
+		for key, value in expected.facts do
+			if FACT_TOLERANCE[key] == nil then
+				expectedPlain[key] = value
+			else
+				Kit.vec(value, first[key], FACT_TOLERANCE[key], "first." .. key, differences)
+			end
+		end
+		for key, value in first do
+			if FACT_TOLERANCE[key] == nil then
+				actualPlain[key] = value
+			end
+		end
+		Kit.diff(expectedPlain, actualPlain, Kit.TOLERANCE, "first", differences)
+		addAll(problems, "differs from Lune: ", differences)
+	end
+
+	if type(second) ~= "table" then
+		table.insert(problems, "the second buildStage0() did not return a table of facts")
+	else
+		local differences: { string } = {}
+		Kit.diff(first, second, 0, "second", differences)
+		addAll(problems, "the second call changed something: ", differences)
+	end
+
+	local tree: { string } = {}
+	if expected.rootName ~= nil then
+		Kit.diff({ `{expected.rootName}:Folder` }, result.created or {}, 0, "createdInWorkspace", tree)
+	end
+	if expected.classes ~= nil then
+		Kit.diff(expected.classes, result.classes or {}, 0, "classes", tree)
+	end
+	if expected.plotChildren ~= nil then
+		Kit.diff(expected.plotChildren, result.plotChildren or {}, 0, "plotChildren", tree)
+	end
+	addAll(problems, "tree: ", tree)
+
+	if expected.lighting == nil then
+		table.insert(notCompared, "lighting: default.project.json has no Lighting block")
+	elseif type(result.lighting) ~= "table" then
+		table.insert(problems, "no lighting values were returned")
+	else
+		local differences: { string } = {}
+		local want, got = expected.lighting, result.lighting
+		Kit.vec({ want.clockTime }, { got.clockTime }, LIGHTING_TOLERANCE, "lighting.clockTime", differences)
+		Kit.vec(want.ambient, got.ambient, LIGHTING_TOLERANCE, "lighting.ambient", differences)
+		Kit.diff(want.globalShadows, got.globalShadows, 0, "lighting.globalShadows", differences)
+		addAll(problems, "differs from the project file: ", differences)
+	end
+end
+
+local MAX_FAILURES_SHOWN = 5
+
+function Kit.checkSpecs(expected: any, report: any, problems: { string })
+	if report.error ~= nil then
+		table.insert(problems, tostring(report.error))
+		return
+	end
+
+	local names: { string } = {}
+	for _, spec in report.specs or {} do
+		table.insert(names, spec.name)
+	end
+	local nameDifferences: { string } = {}
+	Kit.diff(expected.names, names, 0, "specNames", nameDifferences)
+	addAll(problems, "the place does not hold the specs Lune has: ", nameDifferences)
+
+	for _, spec in report.specs or {} do
+		local name: string = spec.name
+		local skipReason = expected.skip[name]
+		if spec.status == "skipped" then
+			if skipReason == nil then
+				table.insert(problems, `{name}: skipped, but nothing says it cannot run in Roblox`)
+			end
+			continue
+		elseif skipReason ~= nil then
+			table.insert(problems, `{name}: ran, but it was meant to be skipped ({skipReason})`)
+			continue
+		end
+
+		local failures: { string } = spec.failures or {}
+		for index, failure in failures do
+			if index <= MAX_FAILURES_SHOWN then
+				table.insert(problems, failure)
+			end
+		end
+		if #failures > MAX_FAILURES_SHOWN then
+			table.insert(problems, `{name}: and {#failures - MAX_FAILURES_SHOWN} more failures (all are in the report)`)
+		end
+
+		local lune = expected.expected[name]
+		if lune == nil then
+			table.insert(problems, `{name}: Lune has no count for this spec`)
+		elseif lune.passed ~= spec.passed or lune.failed ~= spec.failed or spec.failed ~= 0 then
+			table.insert(
+				problems,
+				`{name}: {tostring(spec.passed)} passed and {tostring(spec.failed)} failed in Roblox, {lune.passed} passed and {lune.failed} failed under Lune`
+			)
+		end
+	end
+end
+
+-- Prints the one line a log reader looks for, then the reasons. Returns whether it was OK.
+function Kit.verdict(label: string, summary: string, problems: { string }): boolean
+	local ok = #problems == 0
+	if ok then
+		print(`{label} OK {summary}`)
+	else
+		print(`{label} FAIL {summary} problems={#problems}`)
+		for index, problem in problems do
+			if index > 60 then
+				print(`{label} ... and {#problems - 60} more`)
+				break
+			end
+			print(`{label} problem: {problem}`)
+		end
+	end
+	return ok
 end
 
 return Kit
