@@ -1,0 +1,32 @@
+{
+	"name": "roblox-game-specs",
+	"tree": {
+		"$className": "DataModel",
+		"ReplicatedStorage": {
+			"Repo": {
+				"$className": "Folder",
+				"src": {
+					"$className": "Folder",
+					"shared": {
+						"$path": "src/shared"
+					},
+					"server": {
+						"$className": "Folder",
+						"Logic": {
+							"$path": "src/server/Logic"
+						}
+					}
+				},
+				"tests": {
+					"$className": "Folder",
+					"lib": {
+						"$path": "tests/lib"
+					},
+					"specs": {
+						"$path": "tests/specs"
+					}
+				}
+			}
+		}
+	}
+}

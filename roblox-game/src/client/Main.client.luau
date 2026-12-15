@@ -1,47 +1,28 @@
 --!strict
--- Client entry point: the only LocalScript. It decides the boot order and nothing else.
+-- Client entry point: the only LocalScript. Boot is staged (D54 item 14): this file starts only what the
+-- current stage has built, and names it here.
 --
--- init() wires a module to the ones before it; start() connects events and begins to produce them. Every
--- controller and every screen is initialised before any controller starts, so nothing that is announced
--- (the first state snapshot, the first session) can be missed by a module that was not listening yet.
--- The order is the one in the First Playable Contract.
---
--- Client modules reach each other through `script`, not through StarterPlayer: the copies that run are the
--- ones Roblox places in this player's PlayerScripts, and requiring the StarterPlayerScripts originals would
--- load a second, separate set of modules.
+-- STAGE 0 - Engine smoke starts nothing. It waits for the yard the server built and reports what arrived.
+-- Not started yet, and not required: StateController, SessionController, YardRenderer, BuildController,
+-- FxController and every UI module. Their boot order is in the First Playable Contract.
 
-local Client = script.Parent
+local Workspace = game:GetService("Workspace")
 
-local Controllers = Client.Controllers
-local BuildController = require(Controllers.BuildController)
-local FxController = require(Controllers.FxController)
-local SessionController = require(Controllers.SessionController)
-local StateController = require(Controllers.StateController)
-local YardRenderer = require(Controllers.YardRenderer)
+local function findPlot(): Instance?
+	local root = Workspace:WaitForChild("Glowyard", 30)
+	local plots = root and root:WaitForChild("Plots", 10)
+	return plots and plots:WaitForChild("Plot1", 10)
+end
 
-local UI = Client.UI
-local AwayPanel = require(UI.AwayPanel)
-local Hud = require(UI.Hud)
-local ShopPanel = require(UI.ShopPanel)
-local SunrisePanel = require(UI.SunrisePanel)
-local Toast = require(UI.Toast)
-
-StateController.init()
-SessionController.init()
-YardRenderer.init()
-BuildController.init()
-FxController.init()
-
--- Toast first so that anything after it can already report a problem; the HUD last because its buttons open
--- the panels.
-Toast.init()
-ShopPanel.init()
-AwayPanel.init()
-SunrisePanel.init()
-Hud.init()
-
-StateController.start()
-SessionController.start()
-YardRenderer.start()
-BuildController.start()
-FxController.start()
+local plot = findPlot()
+if plot == nil then
+	warn("[Glowyard] BOOT-FAIL side=client stage=0 reason=no-plot")
+else
+	local parts = 0
+	for _, item in plot:GetDescendants() do
+		if item:IsA("BasePart") then
+			parts += 1
+		end
+	end
+	print(`[Glowyard] BOOT-OK side=client stage=0 plot={plot.Name} parts={parts}`)
+end

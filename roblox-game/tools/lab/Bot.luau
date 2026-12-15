@@ -31,6 +31,10 @@ export type Sample = { time: number, rate: number, glow: number, size: number, b
 export type Run = {
 	player: Player,
 	marks: { Mark },
+	-- "New things" in the order they happened (D28, D54 item 24): a yard expansion, the first
+	-- placement of a kind of piece that was not in the yard at the start, the first star caught,
+	-- and a reward that unlocks something. A new crystal tier is not one of them.
+	news: { Mark },
 	samples: { Sample },
 	purchases: number,
 	purchaseTimes: { number }, -- seconds into the run of every purchase
@@ -245,6 +249,29 @@ function Bot.play(player: Player, config: Config?): Run
 			table.insert(marks, { time = time, label = label })
 		end
 	end
+	-- New things are recorded once per run of the bot and are not reset by a Sunrise.
+	local news: { Mark } = {}
+	local told: { [string]: boolean } = {}
+	local function new(time: number, label: string)
+		if not told[label] then
+			told[label] = true
+			table.insert(news, { time = time, label = label })
+		end
+	end
+	-- Kinds already standing in the yard at the start are not new (the starter crystal).
+	local placedKinds: { [string]: boolean } = {}
+	for _, piece in session.pieces do
+		placedKinds[piece.kind] = true
+	end
+	local function noticePlaced(time: number)
+		for _, piece in session.pieces do
+			if not placedKinds[piece.kind] then
+				placedKinds[piece.kind] = true
+				new(time, `first {piece.kind} placed`)
+				mark(time, `first {piece.kind} placed`)
+			end
+		end
+	end
 
 	local now = session.data.settledAt
 	local start = now
@@ -282,6 +309,7 @@ function Bot.play(player: Player, config: Config?): Run
 				local reward = Game.catchStar(session, charged)
 				starGlow += reward
 				mark(elapsed, "first star")
+				new(elapsed, "first star caught")
 				charges += if charged then Balance.beacon.chargedCatch else 1
 				if charges >= Balance.beacon.chargesPerPlayer then
 					charges -= Balance.beacon.chargesPerPlayer
@@ -302,6 +330,7 @@ function Bot.play(player: Player, config: Config?): Run
 				rearrange(session, player, seed + purchases, 1)
 				tutorialDone = true
 				mark(elapsed, "first Glow")
+				noticePlaced(elapsed)
 			end
 			if target == nil or now >= rethinkAt then
 				-- Star income counts when judging how long a purchase takes to afford.
@@ -346,7 +375,9 @@ function Bot.play(player: Player, config: Config?): Run
 					mark(elapsed, `first {target.label}`)
 					if string.sub(target.label, 1, 6) == "expand" then
 						mark(elapsed, target.label)
+						new(elapsed, `yard {session.data.yardSize}x{session.data.yardSize}`)
 					end
+					noticePlaced(elapsed)
 				end
 				target = nil
 				nextAction = now + player.reaction
@@ -384,6 +415,7 @@ function Bot.play(player: Player, config: Config?): Run
 	return {
 		player = player,
 		marks = marks,
+		news = news,
 		samples = samples,
 		purchases = purchases,
 		purchaseTimes = purchaseTimes,
@@ -391,6 +423,50 @@ function Bot.play(player: Player, config: Config?): Run
 		auroraShare = auroraSeconds / played,
 		session = session,
 	}
+end
+
+-- The time of a mark, or nil if the run never got there.
+function Bot.markTime(run: Run, label: string): number?
+	for _, mark in run.marks do
+		if mark.label == label then
+			return mark.time
+		end
+	end
+	return nil
+end
+
+-- The longest stretch between `from` and `to` (seconds into the run) with no purchase.
+function Bot.longestWait(run: Run, from: number, to: number): number
+	local longest, previous = 0, from
+	for _, time in run.purchaseTimes do
+		if time > from and time <= to then
+			longest = math.max(longest, time - previous)
+			previous = time
+		end
+	end
+	return math.max(longest, to - previous)
+end
+
+-- The longest stretch between `from` and `to` with no new thing, and the second it began. The
+-- stretches before the first new thing and after the last one count too.
+function Bot.longestQuiet(run: Run, from: number, to: number): (number, number)
+	local times: { number } = {}
+	for _, item in run.news do
+		if item.time > from and item.time <= to then
+			table.insert(times, item.time)
+		end
+	end
+	table.sort(times)
+	table.insert(times, to)
+	local longest, began, previous = 0, from, from
+	for _, time in times do
+		if time - previous > longest then
+			longest = time - previous
+			began = previous
+		end
+		previous = time
+	end
+	return longest, began
 end
 
 return Bot

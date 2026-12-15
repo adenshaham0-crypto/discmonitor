@@ -1,52 +1,16 @@
 --!strict
--- Server entry point: the only Script on the server. It decides the boot order and nothing else.
+-- Server entry point: the only Script on the server. Boot is staged (D54 item 14): this file starts only
+-- what the current stage has built, and names it here.
 --
--- init() wires a service to the ones before it and must not yield; start() connects events and spawns loops.
--- Every init runs before any start, so a service may rely on everything listed above it being wired by the
--- time anything begins to happen. The order is the one in the First Playable Contract.
+-- STAGE 0 - Engine smoke starts exactly one thing: ToyWorld.buildStage0().
+-- Not started yet, and not required: Net, DataService, MonetizationService, StateService, WorldService,
+-- YardService, EventsService, StoreService. Their boot order is in the First Playable Contract.
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ToyWorld = require(script.Parent.Services.ToyWorld)
 
-local Net = require(ReplicatedStorage.Shared.Net.Net)
+local facts = ToyWorld.buildStage0()
 
-local Services = script.Parent.Services
-local DataService = require(Services.DataService)
-local EventsService = require(Services.EventsService)
-local MonetizationService = require(Services.MonetizationService)
-local StateService = require(Services.StateService)
-local StoreService = require(Services.StoreService)
-local WorldService = require(Services.WorldService)
-local YardService = require(Services.YardService)
-
--- Default save data for a new player (First Playable Contract, "Save data"). The schema version is kept by the
--- envelope, and is the length of `migrations`.
-local PROFILE: DataService.Config = {
-	storeName = "GlowyardProfiles_v1",
-	template = {
-		game = false, -- false until first join, then a Game.Data table
-		receipts = {}, -- owned by MonetizationService
-		passGrants = {}, -- owned by MonetizationService
-		products = {}, -- [productKey] = times granted
-		firstJoinAt = 0,
-	},
-	migrations = {},
-}
-
--- Remotes first: a client that joins during boot waits on ReplicatedStorage.Remotes.
-Net.setupServer()
-
-DataService.init(PROFILE)
-MonetizationService.init()
-StateService.init()
-WorldService.init()
-YardService.init()
-EventsService.init()
-StoreService.init()
-
-DataService.start()
-MonetizationService.start()
-StateService.start()
--- WorldService has no start(): the world is built in init and only changes on request after that.
-YardService.start()
-EventsService.start()
-StoreService.start()
+-- The one line a log reader looks for. If the build throws, the engine logs the error and this never prints.
+print(
+	`[Glowyard] BOOT-OK side=server stage=0 plot={facts.plotName} parts={facts.parts} size={facts.yardSize} layout={facts.layout} placeVersion={game.PlaceVersion}`
+)

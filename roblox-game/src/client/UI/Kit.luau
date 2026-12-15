@@ -5,7 +5,7 @@
 -- Responsible for the things that must be the same everywhere: parenting last, scaling for small screens,
 -- touch targets of at least 44 px after scaling, a press response on every button (never hover-only), one
 -- modal open at a time, and sounds that are the built-in rbxasset ones or nothing. Callers give every button
--- and panel a stable Name, because tests and the headless runtime find them by name.
+-- and panel a stable Name, because engine tests find them by name.
 --
 -- SKELETON: signatures are the contract (Architecture, section 5); bodies are not written yet.
 

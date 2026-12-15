@@ -7,6 +7,13 @@
 				"StreamingEnabled": false
 			}
 		},
+		"Lighting": {
+			"$properties": {
+				"ClockTime": 0,
+				"GlobalShadows": false,
+				"Ambient": [0.6, 0.6, 0.75]
+			}
+		},
 		"ReplicatedStorage": {
 			"Shared": {
 				"$path": "src/shared"
