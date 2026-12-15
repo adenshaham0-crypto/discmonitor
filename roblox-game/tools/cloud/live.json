@@ -1,14 +1,14 @@
 {
   "placeId": "92833530086514",
   "universeId": "10788007621",
-  "version": 5,
+  "version": 6,
   "askedToPublish": true,
   "isPublished": true,
   "file": "build/game.rbxl",
-  "sha256": "139fa284deaa7537757aaf1d84ca67c0033fb359abad262c54b2813549235bbb",
-  "bytes": 118054,
+  "sha256": "ba0d7774f961e06aa58e646b37eca94ac5713912cce19e3a7274f7b6e8327484",
+  "bytes": 118690,
   "operation": "",
-  "at": "2026-12-15",
-  "headCommit": "71da360",
-  "note": "Reconstructed on 2026-12-15, not written by publish.sh: the record of that publish stayed in another container. Rebuilding commit 71da360 with Rojo 7.7.0 gives 118,054 bytes, the size the vault note Verified in Engine records for version 5, and this sha256. publish.sh overwrites this file on the next publish of the game build."
+  "at": "2026-12-15T08:22:39Z",
+  "headCommit": "6a4c5d1",
+  "note": "headCommit is the commit checked out when this was uploaded; the files may have held uncommitted changes. sha256 identifies the bytes."
 }
