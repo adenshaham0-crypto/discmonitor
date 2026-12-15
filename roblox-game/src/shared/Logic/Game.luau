@@ -257,6 +257,24 @@ function Game.price(session: Session, kind: string): number?
 	return Costs.piece(kind, Game.owned(session, kind))
 end
 
+-- Price of raising the crystal on (x, y) one tier: what Game.upgrade would charge now. nil when the tile holds no
+-- crystal, the crystal is at the top tier, or (x, y) is not a tile. Changes nothing. The selected-piece bar shows
+-- it next to Upgrade (Yard Toy Contract, chunk 3).
+function Game.upgradePrice(session: Session, x: any, y: any): number?
+	if not (Guard.isInteger(x, 1, Balance.MAX_YARD) and Guard.isInteger(y, 1, Balance.MAX_YARD)) then
+		return nil
+	end
+	local piece = session.pieces[BeamSim.key(x, y)]
+	if piece == nil or piece.kind ~= "crystal" then
+		return nil
+	end
+	local tier = piece.tier or 1
+	if tier >= Balance.MAX_TIER then
+		return nil
+	end
+	return Costs.upgrade(tier)
+end
+
 local function credit(data: Data, amount: number)
 	data.glow += amount
 	data.runGlow += amount

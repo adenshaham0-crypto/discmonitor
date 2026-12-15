@@ -20,6 +20,9 @@
 --   TweenInfo.new, CFrame.lookAt (Lune's own points the wrong way), and Camera:ScreenPointToRay for a plain
 --   pinhole camera with a VIEWPORT-sized screen and no
 --   top-bar inset (Roblox's own accounts for the inset; that is one of the things a phone run checks).
+--   Chunk 3 adds: a PlayerGui in every player, and GuiButton.Activated, which fires only when the caller says
+--   so (world.activate(button)): there is no screen, so nothing here knows where a button is or whether a tap
+--   would reach it.
 --   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
 --   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
@@ -81,6 +84,8 @@ export type World = {
 	renderSteps: { [string]: { priority: number, fn: (number) -> () } },
 	inputBegan: any,
 	inputEnded: any,
+	-- The Activated signal of every GuiButton something has read it from: { button, signal } pairs.
+	buttons: { { button: any, signal: any } },
 	-- While true, an InvokeServer waits before it reaches the server. `invokesWaiting` counts the calls held.
 	holdInvokes: boolean,
 	invokesWaiting: number,
@@ -88,6 +93,7 @@ export type World = {
 	removePlayer: (player: any) -> (),
 	fireHeartbeat: () -> (),
 	fireRenderStep: () -> (),
+	activate: (button: any) -> (),
 }
 
 local active: World? = nil
@@ -284,6 +290,20 @@ local function install()
 		return copyAll(invoke(current.client, copyAll(...)))
 	end)
 
+	-- GuiButton.Activated: one signal per button. Lune hands out a new userdata for the same instance on each
+	-- read, so the button is found with ==, not used as a table key.
+	roblox.implementProperty("GuiButton", "Activated", function(self: any): any
+		local buttons = world().buttons
+		for _, entry in buttons do
+			if entry.button == self then
+				return entry.signal
+			end
+		end
+		local signal = newSignal()
+		table.insert(buttons, { button = self, signal = signal })
+		return signal
+	end)
+
 	-- A pinhole camera: the ray from the camera's position through pixel (x, y) of a VIEWPORT-sized screen,
 	-- with the camera's vertical FieldOfView. No top-bar inset. Returns a Ray with a unit direction.
 	roblox.implementMethod("Camera", "ScreenPointToRay", function(self: any, x: number, y: number, depth: number?): any
@@ -316,6 +336,7 @@ function Standin.world(placeFile: string): World
 		renderSteps = {},
 		inputBegan = newSignal(),
 		inputEnded = newSignal(),
+		buttons = {},
 		holdInvokes = false,
 		invokesWaiting = 0,
 		addPlayer = function(userId: number, name: string): any
@@ -323,6 +344,9 @@ function Standin.world(placeFile: string): World
 			player.UserId = userId
 			player.Name = name
 			player.DisplayName = name
+			local gui = roblox.Instance.new("PlayerGui")
+			gui.Name = "PlayerGui"
+			gui.Parent = player
 			player.Parent = dataModel:GetService("Players")
 			table.insert(new.players, player)
 			new.playerAdded:Fire(player)
@@ -340,6 +364,15 @@ function Standin.world(placeFile: string): World
 		end,
 		fireHeartbeat = function()
 			new.heartbeat:Fire(1 / 60)
+		end,
+		-- A tap on a GuiButton: fires its Activated signal, as Roblox does for a touch or a click on it.
+		activate = function(button: any)
+			for _, entry in new.buttons do
+				if entry.button == button then
+					entry.signal:Fire()
+					return
+				end
+			end
 		end,
 		-- Runs every bound render-step function once, lowest priority first, as the engine does each frame.
 		fireRenderStep = function()
@@ -456,13 +489,14 @@ function Standin.vm(w: World, side: string): Vm
 			end
 			local line = prefix .. table.concat(parts, " ")
 			table.insert(w.printed, `{side}: {line}`)
-			-- The boot, PIVOT and ACT lines use warn on purpose (Roblox logs keep only Warning and Error), so they are
-			-- not failures.
+			-- The boot, PIVOT, ACT and TAPMS lines use warn on purpose (Roblox logs keep only Warning and Error), so
+			-- they are not failures.
 			if
 				prefix ~= ""
 				and not string.find(line, "[Glowyard] BOOT-OK", 1, true)
 				and not string.find(line, "[Glowyard] PIVOT", 1, true)
 				and not string.find(line, "[Glowyard] ACT", 1, true)
+				and not string.find(line, "[Glowyard] TAPMS", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end

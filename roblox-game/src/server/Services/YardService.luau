@@ -22,11 +22,15 @@
 -- with fewer than 8 keys, calls act, publishes on success, and logs one ACT line per call with warn (4.6). warn,
 -- not print, because Roblox's server log keeps only Warning and Error lines. Limit: 10 calls a second, bursts
 -- of 20, per player, through Net's RateLimiter.
--- Not built yet: the one-second loop (chunk 3), the star, ready and catch (chunk 5), the recorder (chunk 6).
--- setAurora keeps throwing.
+-- Built in chunk 3: tick reports whether it changed more than Glow, and the one-second loop (`second`, run from
+-- Heartbeat each time os.time() moves to a new whole second). Every second it settles each player's session and
+-- sends the `glow` sample { value, rate, at } (contract 4.3). It sends `data` only when the tick changed more
+-- than Glow, so the full table is not resent every second.
+-- Not built yet: the star, ready and catch (chunk 5), the recorder (chunk 6). setAurora keeps throwing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 
@@ -63,6 +67,8 @@ YardService.onClosing = Signal.new() :: Signal.Signal<Player, Game.Session>
 local slots: { [number]: Slot } = {}
 local slotOf: { [Player]: Slot } = {}
 local started = false
+-- The whole second the loop last ran for (os.time()). The loop runs again when os.time() differs.
+local lastSecond: number? = nil
 
 -- The Act remote (Yard Toy Contract 4.3): 10 calls a second per player, bursts of 20.
 local ACT_LIMIT: Net.HandlerOptions = { rate = 10, burst = 20 }
@@ -182,13 +188,20 @@ function YardService.actLine(slot: Slot, action: any, outcome: Game.Outcome): st
 	return `[Glowyard] ACT plot={slot.index} type={logField(fields.type)} x={logField(fields.x)} y={logField(fields.y)} ok={outcome.ok} reason={reason} layout={slot.session.data.layout}`
 end
 
--- Adds the income earned up to `now`. From chunk 5 it also runs the star schedule. Does nothing on a closed
--- slot.
-function YardService.tick(slot: Slot, now: number)
+-- Adds the income earned up to `now` (Game.settle, so a gap longer than Game.MAX_ONLINE_GAP pays only that many
+-- seconds). Returns true when the tick changed more than Glow and the Atlas clocks: when an Atlas entry was
+-- completed, which changes the rate. Then the attributes are written again, and the player layer resends
+-- `data`. From chunk 5 it also runs the star schedule. Does nothing on a closed slot and returns false.
+function YardService.tick(slot: Slot, now: number): boolean
 	if not isOpen(slot) then
-		return
+		return false
 	end
-	Game.settle(slot.session, now)
+	local _, completed = Game.settle(slot.session, now)
+	if #completed > 0 then
+		writeYard(slot.plot, slot.session)
+		return true
+	end
+	return false
 end
 
 ----------------------------------------------------------------------------------------------------------------
@@ -260,11 +273,47 @@ local function leave(player: Player)
 	YardService.close(slot, os.time())
 end
 
+-- The `glow` sample (contract 4.3): the Glow in `data`, the base rate, and Workspace:GetServerTimeNow() at the
+-- moment of the sample. The client moves the value forward from `at` (GlowClock).
+local function publishGlow(player: Player, session: Game.Session)
+	StateService.set(player, "glow", {
+		value = session.data.glow,
+		rate = session.baseRate,
+		at = Workspace:GetServerTimeNow(),
+	})
+end
+
+-- One step of the one-second loop, for the whole second `now`: ticks every player's slot, then sends the
+-- player their `glow` sample, and `data` too when the tick changed more than Glow. Slots that belong to no
+-- player (a Luau Execution task drives those with its own fixed `now`) are left alone, so the loop cannot move
+-- a task's clock. Public so a dry run can drive it; the live game calls it from Heartbeat.
+function YardService.second(now: number)
+	for player, slot in slotOf do
+		if YardService.tick(slot, now) then
+			YardService.publish(player)
+		else
+			publishGlow(player, slot.session)
+		end
+	end
+end
+
+-- Runs every frame; does the work once per whole second, right after os.time() moves on. Running at the start
+-- of each second keeps the sample's value (settled at a whole second) and its `at` less than one frame apart,
+-- so the client's counter does not lag a fraction of a second of income behind the server.
+local function onHeartbeat()
+	local now = os.time()
+	if now == lastSecond then
+		return
+	end
+	lastSecond = now
+	YardService.second(now)
+end
+
 -- Nothing to wire before start(). ToyWorld.init() is called by Main before this.
 function YardService.init() end
 
--- Registers the Act handler, hooks PlayerAdded and PlayerRemoving, and opens a yard for every player already
--- present. The one-second loop (chunk 3), CatchStar and Ready (chunk 5) join here in their chunks.
+-- Registers the Act handler, hooks PlayerAdded and PlayerRemoving, opens a yard for every player already
+-- present, and starts the one-second loop on Heartbeat. CatchStar and Ready (chunk 5) join here in their chunk.
 function YardService.start()
 	if started then
 		return
@@ -276,6 +325,8 @@ function YardService.start()
 	for _, player in Players:GetPlayers() do
 		join(player)
 	end
+	lastSecond = os.time()
+	RunService.Heartbeat:Connect(onHeartbeat)
 end
 
 -- nil before the join sequence has opened the session, after the player has left, and when no plot was free.
@@ -317,13 +368,8 @@ function YardService.publish(player: Player)
 	if slot == nil then
 		return
 	end
-	local session = slot.session
-	StateService.set(player, "data", session.data)
-	StateService.set(player, "glow", {
-		value = session.data.glow,
-		rate = session.baseRate,
-		at = Workspace:GetServerTimeNow(),
-	})
+	StateService.set(player, "data", slot.session.data)
+	publishGlow(player, slot.session)
 end
 
 -- Not in the Toy: there is no Aurora.

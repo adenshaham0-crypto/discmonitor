@@ -20,6 +20,27 @@
 -- Every edit goes through SessionController.act, which applies the cheap ones to the mirror before the server
 -- answers. A refusal flashes the tile red; a placement the server accepts flashes it green.
 --
+-- Chunk 3, the tools and the selected-piece bar (the HUD only draws them):
+--   * the HUD tray calls setTool. After a placement the tool goes back to the mirror once the bag holds no more of
+--     the kind just placed, so a crystal is bought one tap of Crystal at a time and a later tap on an empty tile
+--     does not spend Glow on another by surprise (my choice; the contract does not say);
+--   * upgradeSelection and pickUpSelection are the bar's Upgrade and Pick up. Picking a piece up selects its
+--     kind as the tool, so the next tap on a free tile puts it back down;
+--   * YardRenderer.select marks the selected tile.
+--
+-- Tap speed (chunk 3, after the owner's chunk 2 phone run: "taps aren't instant but they're not slow"). The
+-- action still happens on release, because a press held HOLD_SECONDS is a hold and must not flip first. Two
+-- things make it feel immediate:
+--   * the tile under the finger lights on InputBegan (YardRenderer.press), before the release;
+--   * on release nothing waits: the handler calls tapTile in the same resumption, and tapTile, Game.dispatch on
+--     the mirror, `changed` and YardRenderer's redraw all run before the first yield (the Act call), so the new
+--     yard is on screen in the next frame.
+-- Each tap that redrew the yard before the server answered writes
+--   [Glowyard] TAPMS tile=<x>,<y> ms=<n> release=<n> action=<type>
+-- with warn (Roblox keeps only Warning and Error lines in the logs tools/cloud/session.sh reads). `ms` runs
+-- from InputBegan to the end of the redraw, `release` from InputEnded to the end of the redraw, both from
+-- os.clock() in milliseconds. So `ms - release` is how long the finger was down, and `release` is the code.
+--
 -- Plot space is the frame YardRenderer draws in (YardRenderer.origin): worked out from the plot's Index
 -- attribute, not GetPivot, because whether WorldPivot replicates is unconfirmed (contract 2.6). The plots are
 -- unrotated, so if the pivot does replicate the two are the same frame.
@@ -79,6 +100,10 @@ local started = false
 -- Presses in progress: os.clock() at InputBegan. Keyed by the InputObject for a touch (each finger keeps its
 -- own), and by the string "mouse" for the left button.
 local presses: { [any]: number } = {}
+-- The press whose tile is lit (YardRenderer.press), if any.
+local litPress: any = nil
+-- The type of the last action `send` passed to SessionController.act, for the TAPMS line.
+local lastSent: string? = nil
 local lastRelease: { at: number, kind: Enum.UserInputType }? = nil
 
 -- The pose for the newest (size, aspect), so a still yard costs one table lookup per frame.
@@ -126,6 +151,7 @@ local function setSelection(x: number?, y: number?)
 		return
 	end
 	selectedX, selectedY = x, y
+	YardRenderer.select(x, y)
 	BuildController.selectionChanged:fire(x, y)
 end
 
@@ -165,13 +191,16 @@ local function bagCodeFor(session: Game.Session, kind: string): string?
 end
 
 -- Sends an action and flashes the tile with the answer: red for any refusal, green for an accepted placement.
-local function send(action: { [string]: any }, x: number, y: number)
+-- Yields until the server answers; returns its Outcome.
+local function send(action: { [string]: any }, x: number, y: number): Game.Outcome
+	lastSent = action.type
 	local outcome = SessionController.act(action)
 	if not outcome.ok then
 		YardRenderer.flash(x, y, "bad")
 	elseif action.type == "place" then
 		YardRenderer.flash(x, y, "good")
 	end
+	return outcome
 end
 
 -- After every rebuild of the mirror: a selection whose piece is gone is cleared.
@@ -219,9 +248,20 @@ local function onInputBegan(input: InputObject, gameProcessedEvent: boolean)
 		return
 	end
 	local key = pressKey(input)
-	if key ~= nil then
-		presses[key] = os.clock()
+	if key == nil then
+		return
 	end
+	presses[key] = os.clock()
+	if yardViewOn then
+		-- Light the tile at once; the action waits for the release (a long press is a hold).
+		local x, y = tileAtScreen(input.Position)
+		YardRenderer.press(x, y)
+		litPress = if x ~= nil then key else nil
+	end
+end
+
+local function round1(seconds: number): string
+	return string.format("%.1f", seconds * 1000)
 end
 
 local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
@@ -231,6 +271,10 @@ local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
 	end
 	local began = presses[key]
 	presses[key] = nil
+	if litPress ~= nil and litPress == key then
+		litPress = nil
+		YardRenderer.press(nil, nil)
+	end
 	if began == nil or gameProcessedEvent or not yardViewOn then
 		return
 	end
@@ -245,11 +289,21 @@ local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
 		return
 	end
 	lastRelease = { at = now, kind = kind }
-	-- tapTile may wait for the server; the input handler must not.
 	if now - began >= HOLD_SECONDS then
 		task.spawn(BuildController.holdTile, x, y)
-	else
-		task.spawn(BuildController.tapTile, x, y)
+		return
+	end
+	-- task.spawn runs tapTile now, up to its first yield (the Act call), so an optimistic edit is already applied
+	-- to the mirror and drawn when it returns. tapTile may then wait for the server; this handler does not.
+	local drawBefore = YardRenderer.lastDraw()
+	lastSent = nil
+	task.spawn(BuildController.tapTile, x, y)
+	local drawAfter = YardRenderer.lastDraw()
+	if drawAfter ~= nil and drawAfter ~= drawBefore then
+		local done = os.clock()
+		warn(
+			`[Glowyard] TAPMS tile={x},{y} ms={round1(done - began)} release={round1(done - now)} action={lastSent or "-"}`
+		)
 	end
 end
 
@@ -314,10 +368,14 @@ function BuildController.tapTile(x: number, y: number)
 			o = Game.bestOrientation(session, tool, x, y)
 		end
 		local code = bagCodeFor(session, tool)
-		if code ~= nil then
-			send({ type = "place", code = code, x = x, y = y, o = o }, x, y)
-		else
-			send({ type = "place", kind = tool, x = x, y = y, o = o }, x, y)
+		local outcome = if code ~= nil
+			then send({ type = "place", code = code, x = x, y = y, o = o }, x, y)
+			else send({ type = "place", kind = tool, x = x, y = y, o = o }, x, y)
+		-- Back to the mirror once the bag holds no more of this kind (see the header). The mirror may have been
+		-- rebuilt while this waited, so it is read again.
+		local now = SessionController.session()
+		if outcome.ok and tool ~= "mirror" and currentTool == tool and now ~= nil and bagCodeFor(now, tool) == nil then
+			BuildController.setTool("mirror")
 		end
 		return
 	end
@@ -348,6 +406,40 @@ function BuildController.selection(): (number?, number?)
 	return selectedX, selectedY
 end
 
+-- Clears the selection (the HUD does this when a tray button is tapped).
+function BuildController.clearSelection()
+	setSelection(nil, nil)
+end
+
+-- The bar's Upgrade: raises the selected crystal one tier. A purchase, so the yard changes only when the server's
+-- `data` arrives (rule S3). Yields until the server answers; a refusal also flashes the tile. Returns the answer,
+-- or { ok = false, reason = "empty" } when nothing is selected.
+function BuildController.upgradeSelection(): Game.Outcome
+	local x, y = selectedX, selectedY
+	if x == nil or y == nil then
+		return { ok = false, reason = Game.Reason.empty }
+	end
+	return send({ type = "upgrade", x = x, y = y }, x, y)
+end
+
+-- The bar's Pick up: puts the selected piece back in the bag (applied to the mirror at once, rule S1), clears the
+-- selection, and selects that kind as the tool so the next tap on a free tile puts it back down. Yields until the
+-- server answers. Returns the answer, or { ok = false, reason = "empty" } when nothing is selected.
+function BuildController.pickUpSelection(): Game.Outcome
+	local x, y = selectedX, selectedY
+	local session = SessionController.session()
+	if x == nil or y == nil or session == nil then
+		return { ok = false, reason = Game.Reason.empty }
+	end
+	local key = tileIn(session, x, y)
+	local piece = if key ~= nil then session.pieces[key] else nil
+	if piece ~= nil and TOOLS[piece.kind] then
+		BuildController.setTool(piece.kind)
+	end
+	setSelection(nil, nil)
+	return send({ type = "pickup", x = x, y = y }, x, y)
+end
+
 -- Yard View is the fixed camera over your yard. `false` unbinds it and gives the camera back to Roblox's default
 -- (CameraType Custom). The Toy never turns it off and no check uses that path.
 function BuildController.setYardView(on: boolean)
@@ -360,6 +452,8 @@ function BuildController.setYardView(on: boolean)
 	else
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 		presses = {}
+		litPress = nil
+		YardRenderer.press(nil, nil)
 		local camera = Workspace.CurrentCamera
 		if camera ~= nil then
 			camera.CameraType = Enum.CameraType.Custom

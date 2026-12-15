@@ -20,7 +20,8 @@
 # the part counts the client draws for the starter state; make_golden.luau writes all three to golden.json
 # (`boot`), so the number is written down once, in the boot files.
 # It also prints what the client's "[Glowyard] PIVOT ... match=" line says, if any (Yard Toy Contract 2.6), and
-# every "[Glowyard] ACT" line of the server log (one per action from chunk 2, contract 4.6), with their count.
+# every "[Glowyard] ACT" line of the server log (one per action from chunk 2, contract 4.6), with their count, and
+# every "[Glowyard] TAPMS" line of the client logs (chunk 3: tap to redraw in milliseconds) with their median.
 # Saved under build/cloud/: session.v<version>.server-logs.json and session.v<version>.client-logs.json.
 #
 # Requests (openapi.json operationId, scope, documented limit, stability):
@@ -214,6 +215,23 @@ ACT_LINES="$CLOUD_TMP/act-lines.txt"
 jq -r '.[] | (.message // "") | select(contains("[Glowyard] ACT "))' "$SERVER_LOGS" >"$ACT_LINES"
 log "== $(wc -l <"$ACT_LINES" | tr -d ' ') ACT lines in the server log (one per action a player sent):"
 sed 's/^/   /' "$ACT_LINES" >&2
+# Tap speed (chunk 3): one client line per tap that redrew the yard before the server answered.
+# ms = InputBegan to the end of the redraw (includes how long the finger was down); release = InputEnded to the
+# end of the redraw (the code alone). Both in milliseconds, from os.clock() on the phone.
+TAPMS_LINES="$CLOUD_TMP/tapms-lines.txt"
+jq -r '.[] | (.message // "") | select(contains("[Glowyard] TAPMS "))' "$CLIENT_LOGS" >"$TAPMS_LINES"
+log "== $(wc -l <"$TAPMS_LINES" | tr -d ' ') TAPMS lines in the client logs (one per tap drawn before the server answered):"
+sed 's/^/   /' "$TAPMS_LINES" >&2
+if [ -s "$TAPMS_LINES" ]; then
+	TAPMS_MEDIAN="$(jq -R -s -r '
+		def median: sort | if length == 0 then "-" elif length % 2 == 1 then .[length / 2 | floor]
+			else (.[length / 2 - 1] + .[length / 2]) / 2 end;
+		split("\n") | map(select(length > 0)) as $lines
+		| [$lines[] | capture(" ms=(?<v>[0-9.]+)")? | .v | tonumber] as $ms
+		| [$lines[] | capture(" release=(?<v>[0-9.]+)")? | .v | tonumber] as $release
+		| "median ms=\($ms | median) release=\($release | median) over \($ms | length) taps"' "$TAPMS_LINES")"
+	log "== tap to redraw: $TAPMS_MEDIAN"
+fi
 if [ "$SERVER_OK" -lt 1 ]; then
 	log "error: no server line \"[Glowyard] BOOT-OK side=server stage=1 chunk=$CHUNK\" in the logs of version $VERSION"
 	STATUS="$CLOUD_EXIT_FAILED"

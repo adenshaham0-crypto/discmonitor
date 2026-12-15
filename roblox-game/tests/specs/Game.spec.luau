@@ -99,6 +99,17 @@ return function(t: TestKit.TestKit)
 			t.expect(session.data.settledAt).toBe(NOW + 86400)
 		end)
 
+		-- The chunk 3 check (Yard Toy Contract): one tick of 1000 s pays 300 s only.
+		t.it("pays a 1000 s gap as MAX_ONLINE_GAP seconds", function()
+			local session = fresh()
+			Game.place(session, "m", 3, 3, 1)
+			t.expect(Game.MAX_ONLINE_GAP).toBe(300)
+			local gain = Game.settle(session, NOW + 1000)
+			t.expect(gain).toBeCloseTo(1.15 * 300)
+			t.expect(session.data.glow).toBeCloseTo(1.15 * 300)
+			t.expect(session.data.settledAt).toBe(NOW + 1000)
+		end)
+
 		t.it("repairs a timestamp from the future", function()
 			local session = fresh()
 			session.data.settledAt = NOW + 10 * 86400
@@ -371,6 +382,41 @@ return function(t: TestKit.TestKit)
 			t.expect(Game.upgrade(session, 1, 1).reason).toBe(Reason.notCrystal)
 			t.expect(Game.upgrade(session, 2, 2).reason).toBe(Reason.empty)
 			t.expect(Game.upgrade(session, 3, 5).reason).toBe(Reason.cantAfford)
+		end)
+	end)
+
+	t.describe("Game.upgradePrice", function()
+		t.it("is the price Game.upgrade charges, tier by tier", function()
+			local session = rich()
+			for tier = 1, Balance.MAX_TIER - 1 do
+				local price = Game.upgradePrice(session, 3, 5)
+				t.expect(price).toBe(Costs.upgrade(tier))
+				local outcome = Game.upgrade(session, 3, 5)
+				t.expect(outcome.ok).toBe(true)
+				t.expect(outcome.cost).toBe(price)
+			end
+		end)
+
+		t.it("is nil at the top tier, on a piece that is not a crystal, on an empty tile and on junk", function()
+			local session = rich()
+			for _ = 1, Balance.MAX_TIER - 1 do
+				Game.upgrade(session, 3, 5)
+			end
+			t.expect(Game.upgradePrice(session, 3, 5)).toBe(nil)
+			Game.place(session, "m", 1, 1, 0)
+			t.expect(Game.upgradePrice(session, 1, 1)).toBe(nil)
+			t.expect(Game.upgradePrice(session, 2, 2)).toBe(nil)
+			t.expect(Game.upgradePrice(session, 0, 1)).toBe(nil)
+			t.expect(Game.upgradePrice(session, 0 / 0, 1)).toBe(nil)
+			t.expect(Game.upgradePrice(session, "3", 5)).toBe(nil)
+			t.expect(Game.upgradePrice(session, 3.5, 5)).toBe(nil)
+		end)
+
+		t.it("changes nothing", function()
+			local session = rich(1000)
+			local before = TableUtil.deepCopy(session.data)
+			Game.upgradePrice(session, 3, 5)
+			t.expect(session.data).toEqual(before)
 		end)
 	end)
 

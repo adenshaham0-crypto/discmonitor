@@ -5,8 +5,10 @@
 -- draw from too: dark translucent panels, one cyan accent, and a single gold (`premium`) that marks things
 -- bought with Robux and is used for nothing else.
 --
--- SKELETON: the fields are the contract (Architecture, section 5). The values are a first pass so that code
--- written against Theme type-checks; whoever builds the Kit tunes them.
+-- The fields of Architecture section 5, plus what the Yard Toy needs (Yard Toy Contract 4.1, 4.5 U1 to U3):
+-- `safeMargin`, `touchMin`, the text size limits, and the look of a button that cannot be used now. Nothing
+-- outside this file picks a colour or a font (D52). Requiring it touches no player, camera or PlayerGui, so a
+-- server task can require it.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -54,7 +56,28 @@ Theme.fontBold = Font.fromEnum(Enum.Font.GothamBold)
 
 Theme.corner = UDim.new(0, 14)
 Theme.cornerSmall = UDim.new(0, 8)
--- Pixels between a panel's edge and its content, before the screen's UIScale.
+-- Pixels between a panel's edge and its content. There is no UIScale in the Toy (U1).
 Theme.padding = 12
+
+-- Space between the safe area of the screen and everything on it, on every side (U2). The ScreenGui already keeps
+-- clear of the notch, the rounded corners and Roblox's top-bar buttons (ScreenInsets = CoreUISafeInsets); this
+-- is a little more room so nothing touches that edge. Pixels, because it is a gap, not a size: a Scale gap
+-- would be wider at the sides than at the top and bottom of a landscape phone.
+Theme.safeMargin = UDim.new(0, 8)
+
+-- The smallest a button may be, in pixels, both ways (U1). Kit puts it in each button's UISizeConstraint.
+Theme.touchMin = 44
+
+-- Text sizes in pixels. Text is scaled to its box (TextScaled) and kept between these by a UITextSizeConstraint
+-- (U1). `textMin` keeps a small phone readable; `textMax` is the default ceiling; `textBig` is for the Glow
+-- counter.
+Theme.textMin = 12
+Theme.textMax = 28
+Theme.textBig = 44
+
+-- How a button that cannot be used now looks (unaffordable, at the cap): its colours are faded by these
+-- transparencies. It still answers a tap, so the caller can flash it as a refusal (U6).
+Theme.dimBackground = 0.6
+Theme.dimText = 0.5
 
 return Theme

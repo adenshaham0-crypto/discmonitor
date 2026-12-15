@@ -289,6 +289,14 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				severity = 2,
 				stackTrace = "",
 			})
+			-- Chunk 3: one TAPMS warn per tap drawn before the server answered. The median ms is 120.5, release 1.2.
+			for _, tap in { { "3,3", "95.0", "1.0" }, { "3,3", "140.2", "1.2" }, { "1,1", "120.5", "1.4" } } do
+				table.insert(logs, {
+					message = `[Glowyard] TAPMS tile={tap[1]} ms={tap[2]} release={tap[3]} action=flip`,
+					severity = 2,
+					stackTrace = "",
+				})
+			end
 		end
 		return json(200, { clientLogs = logs })
 	end
