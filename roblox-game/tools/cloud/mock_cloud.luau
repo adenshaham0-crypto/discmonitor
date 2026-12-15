@@ -25,7 +25,7 @@ local scenario = process.args[2] or "ok"
 local VERSION = 7
 local RESULT_FILES = {
 	smoke1 = "build/cloud/selftest/smoke1.task.json",
-	smoke2 = "build/cloud/selftest/smoke2.task.json",
+	chunk1 = "build/cloud/selftest/chunk1.task.json",
 	specs = "build/cloud/selftest/run_specs.task.json",
 }
 
@@ -219,7 +219,7 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 		end
 		local logs = {
 			entry(
-				`[Glowyard] BOOT-OK side=server stage=0 plot=Plot1 parts=45 size=5 layout=c1@3,5 placeVersion={smVersion}`,
+				`[Glowyard] BOOT-OK side=server stage=1 chunk=1 plots=1 maxPlots=8 plot=Plot1 base=39 parts=40 pieces=0 beam=0 placeVersion={smVersion}`,
 				0
 			),
 		}
@@ -250,14 +250,28 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/aaaaaaaa%-bbbb%-cccc%-dddd%-eeeeeeeeeeee/logs$"
 		)
 	then
-		local parts = 45
+		local pieces, beam = 5, 2
 		if fs.isFile("build/cloud/golden.json") then
-			parts = serde.decode("json", fs.readFile("build/cloud/golden.json")).smoke2.facts.parts
+			local client = serde.decode("json", fs.readFile("build/cloud/golden.json")).chunk1.client
+			pieces, beam = client.pieces, client.beam
 		end
 		local logs = { { message = "mock: client starting", severity = 0, stackTrace = "" } }
+		if scenario == "handler-warn" then
+			-- A handler failure Signal caught and reported with warn: Warning severity, no [Glowyard] prefix.
+			table.insert(logs, {
+				message = "[Signal] handler error: ReplicatedStorage.Shared.Util.Signal:30: mock failure in onGlow",
+				severity = 2,
+				stackTrace = "",
+			})
+		end
 		if scenario ~= "boot-error" then
 			table.insert(logs, {
-				message = `[Glowyard] BOOT-OK side=client stage=0 plot=Plot1 parts={parts} pivot=0,0,0`,
+				message = "[Glowyard] PIVOT plot=Plot1 client=0,0,0 expected=0,0,0 match=true",
+				severity = 0,
+				stackTrace = "",
+			})
+			table.insert(logs, {
+				message = `[Glowyard] BOOT-OK side=client stage=1 chunk=1 plot=Plot1 pieces={pieces} beam={beam} pivot=0,0,0`,
 				severity = 0,
 				stackTrace = "",
 			})

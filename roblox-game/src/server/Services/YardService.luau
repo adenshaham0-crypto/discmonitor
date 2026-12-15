@@ -1,72 +1,276 @@
 --!strict
--- YardService: the authoritative Game.Session of every player, the plot each one stands on, the Act remote
--- and the one-second tick.
+-- YardService (Yard Toy subset): the authoritative Game.Session of every player and the plot each one owns.
+-- One yard per player, no saving, no shop, no Beacon (Yard Toy Contract 4.4).
 --
--- Responsible for the join and leave sequences, for being the only writer of sessions, and for publishing
--- every change: the player's private state (`ready`, `plot`, `data`, `glow`, `live`, `away` through
--- StateService) and the public plot attributes. It never computes a price, a reward or a rate; every rule is
--- a call into Shared.Logic.Game.
+-- Two layers:
+--   the core   open, close, act, tick. Needs no Player and takes `now` (whole unix seconds) as an argument,
+--              so a Luau Execution task can drive it with fixed values. Writes the plot attributes.
+--   the player layer   init, start, session, plotOf, mutate, publish, live, onOpened, onClosing. Connects
+--              players to the core and writes the four state keys through StateService.
 --
--- Join, each step guarded against the player leaving: DataService.loadAsync ->
--- MonetizationService.loadPlayerAsync -> create profile.game if false -> Game.open -> Game.collectAway
--- (publish `away` if 60 s or more) -> claim a free plot -> WorldService.rebuildBase -> write attributes ->
--- set player.RespawnLocation and move the character to the porch -> publish -> onOpened.
--- Leave: onClosing -> settle -> free the plot (attributes reset, Base emptied) -> DataService.releaseAsync.
+-- Join: open(player.UserId, player.DisplayName, os.time()), then player.RespawnLocation = plot.Spawn, then
+-- the state keys `ready`, `plot`, `data`, `glow`, then onOpened. A player who finds no free plot gets
+-- `ready = false`, a FULL warning in the log and no yard.
+-- Leave: onClosing, then close.
 --
--- Every action and every grant goes Game.settle(session, now, live) first, then the change, then publish.
--- `now` is os.time(). The profile saved by DataService holds the same Game.Data table the session mutates,
--- so nothing is copied back.
+-- The server builds no Pieces and no Beam: the owning client draws them under plot.Client from `data`.
+-- It never computes a price, a reward or a rate; every rule is a call into Shared.Logic.Game.
 --
--- SKELETON: signatures are the contract (First Playable Contract, "Server glue"); bodies are not written yet.
+-- Built in chunk 1: the core open and close, init, start (join and leave only), session, plotOf, publish,
+-- onOpened, onClosing. Also written, without their remotes: act and tick (core), mutate, live (empty in the
+-- Toy), and actLine (the ACT log line chunk 2 prints). Not built yet: the Act handler (chunk 2), the
+-- one-second loop (chunk 3), the star, ready and catch (chunk 5), the recorder (chunk 6). setAurora keeps
+-- throwing.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
 
 local Accrual = require(ReplicatedStorage.Shared.Logic.Accrual)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
+local StateService = require(ServerScriptService.Server.Services.StateService)
+local ToyWorld = require(ServerScriptService.Server.Services.ToyWorld)
 
 local YardService = {}
+
+-- ends = 0: the star waits until it is caught. Chunk 5.
+export type Star = { id: number, x: number, y: number, ends: number }
+
+export type Slot = {
+	index: number, -- the plot index, 1 to ToyWorld.MAX_PLOTS
+	plot: Model,
+	session: Game.Session,
+	openedAt: number, -- the `now` passed to open
+	readyAt: number?, -- chunk 5
+	star: Star?, -- chunk 5
+	starCount: number, -- chunk 5
+	nextStarAt: number?, -- chunk 5
+	-- rec: Recording.Stream? joins in chunk 6, with the Recording module.
+}
 
 -- fire(player, session) at the end of the join sequence.
 YardService.onOpened = Signal.new() :: Signal.Signal<Player, Game.Session>
 -- fire(player, session) at the start of the leave sequence, while the session can still be changed.
 YardService.onClosing = Signal.new() :: Signal.Signal<Player, Game.Session>
 
-function YardService.init()
-	error("not implemented: YardService.init")
+-- The open slots by plot index. A slot is open while slots[slot.index] is that slot.
+local slots: { [number]: Slot } = {}
+local slotOf: { [Player]: Slot } = {}
+local started = false
+
+local function isOpen(slot: Slot): boolean
+	return type(slot) == "table" and slots[slot.index] == slot
 end
 
--- Hooks PlayerAdded / PlayerRemoving (and players already present), serves Act, starts the tick.
+local function numberAttribute(plot: Model, name: string): number
+	local value = plot:GetAttribute(name)
+	return if type(value) == "number" then value else 0
+end
+
+-- The attributes that follow the session: everything but the owner.
+local function writeYard(plot: Model, session: Game.Session)
+	local data = session.data
+	plot:SetAttribute("YardSeed", data.yardSeed)
+	plot:SetAttribute("YardSize", data.yardSize)
+	plot:SetAttribute("Layout", data.layout)
+	plot:SetAttribute("Rate", session.baseRate)
+end
+
+-- Rebuilds the plot's Base when the session's yard is not the one the Base was built for.
+local function matchBase(plot: Model, session: Game.Session)
+	local data = session.data
+	if numberAttribute(plot, "YardSize") ~= data.yardSize or numberAttribute(plot, "YardSeed") ~= data.yardSeed then
+		ToyWorld.rebuildBase(plot, data.yardSize, session.terrain)
+	end
+end
+
+----------------------------------------------------------------------------------------------------------------
+-- The core
+
+-- Claims the lowest free plot, 1 to ToyWorld.MAX_PLOTS, for a new starter session. Returns nil when every plot
+-- is taken. `key` is the player's UserId (it seeds the yards the player is offered later), `name` their
+-- DisplayName.
+function YardService.open(key: number, name: string, now: number): Slot?
+	local index: number? = nil
+	for candidate = 1, ToyWorld.MAX_PLOTS do
+		if slots[candidate] == nil then
+			index = candidate
+			break
+		end
+	end
+	if index == nil then
+		return nil
+	end
+
+	local session = Game.open(Game.newData(key, now))
+	local plot = ToyWorld.plot(index)
+	matchBase(plot, session)
+	plot:SetAttribute("OwnerUserId", key)
+	plot:SetAttribute("OwnerName", name)
+	writeYard(plot, session)
+
+	local slot: Slot = {
+		index = index,
+		plot = plot,
+		session = session,
+		openedAt = now,
+		starCount = 0,
+	}
+	slots[index] = slot
+	return slot
+end
+
+-- Frees the slot's plot: free attributes, and the starter Base if the yard had grown. Closing a slot that is
+-- already closed does nothing.
+function YardService.close(slot: Slot, _now: number)
+	if not isOpen(slot) then
+		return
+	end
+	slots[slot.index] = nil
+	ToyWorld.free(slot.plot)
+end
+
+-- Settles, applies one action, then updates the attributes (and the Base if the yard size changed). Never
+-- throws on bad input: Game.dispatch refuses anything malformed. A closed slot refuses with bad_request.
+function YardService.act(slot: Slot, action: any, now: number): Game.Outcome
+	if not isOpen(slot) then
+		return { ok = false, reason = Game.Reason.badRequest }
+	end
+	local session = slot.session
+	Game.settle(session, now)
+	local outcome = Game.dispatch(session, action, now)
+	if outcome.ok then
+		matchBase(slot.plot, session)
+		writeYard(slot.plot, session)
+	end
+	return outcome
+end
+
+-- The log line for one action (Yard Toy Contract 4.6), made after `act` returned `outcome`:
+--   [Glowyard] ACT plot=<i> type=<t> x=<x> y=<y> ok=<bool> reason=<r> layout=<text>
+-- The chunk 2 Act handler prints it, until the recorder replaces it in chunk 6. `action` is untrusted, so every
+-- field is shown with tostring and a missing one reads "nil". `reason` is "-" when there is none.
+function YardService.actLine(slot: Slot, action: any, outcome: Game.Outcome): string
+	local fields = if type(action) == "table" then action else {}
+	local reason = if outcome.reason ~= nil then outcome.reason else "-"
+	return `[Glowyard] ACT plot={slot.index} type={tostring(fields.type)} x={tostring(fields.x)} y={tostring(fields.y)} ok={outcome.ok} reason={reason} layout={slot.session.data.layout}`
+end
+
+-- Adds the income earned up to `now`. From chunk 5 it also runs the star schedule. Does nothing on a closed
+-- slot.
+function YardService.tick(slot: Slot, now: number)
+	if not isOpen(slot) then
+		return
+	end
+	Game.settle(slot.session, now)
+end
+
+----------------------------------------------------------------------------------------------------------------
+-- The player layer
+
+local function join(player: Player)
+	if slotOf[player] ~= nil then
+		return
+	end
+	local slot = YardService.open(player.UserId, player.DisplayName, os.time())
+	if slot == nil then
+		StateService.set(player, "ready", false)
+		warn(`[Glowyard] FULL plots={ToyWorld.MAX_PLOTS} players={#Players:GetPlayers()}`)
+		return
+	end
+	slotOf[player] = slot
+
+	local spawn = slot.plot:FindFirstChild("Spawn")
+	if spawn ~= nil and spawn:IsA("SpawnLocation") then
+		-- Whether this applies to the very first spawn is unconfirmed (Yard Toy Contract 4.4).
+		player.RespawnLocation = spawn
+	end
+
+	StateService.set(player, "plot", slot.index)
+	YardService.publish(player)
+	StateService.set(player, "ready", true)
+	YardService.onOpened:fire(player, slot.session)
+end
+
+local function leave(player: Player)
+	local slot = slotOf[player]
+	if slot == nil then
+		return
+	end
+	YardService.onClosing:fire(player, slot.session)
+	slotOf[player] = nil
+	YardService.close(slot, os.time())
+end
+
+-- Nothing to wire before start(). ToyWorld.init() is called by Main before this.
+function YardService.init() end
+
+-- Hooks PlayerAdded and PlayerRemoving, and opens a yard for every player already present. The Act handler
+-- (chunk 2), the one-second loop (chunk 3), CatchStar and Ready (chunk 5) join here in their chunks.
 function YardService.start()
-	error("not implemented: YardService.start")
+	if started then
+		return
+	end
+	started = true
+	Players.PlayerAdded:Connect(join)
+	Players.PlayerRemoving:Connect(leave)
+	for _, player in Players:GetPlayers() do
+		join(player)
+	end
 end
 
--- nil until the join sequence has opened the session, and after the player has left.
+-- nil before the join sequence has opened the session, after the player has left, and when no plot was free.
 function YardService.session(player: Player): Game.Session?
-	error("not implemented: YardService.session")
+	local slot = slotOf[player]
+	return if slot then slot.session else nil
 end
 
 function YardService.plotOf(player: Player): Model?
-	error("not implemented: YardService.plotOf")
+	local slot = slotOf[player]
+	return if slot then slot.plot else nil
 end
 
--- The live multipliers that apply to this player right now: Entitlements plus the current Aurora.
-function YardService.live(player: Player): Accrual.Live
-	error("not implemented: YardService.live")
+-- No live multipliers in the Toy: no passes, no Aurora, no friends bonus.
+function YardService.live(_player: Player): Accrual.Live
+	return {}
 end
 
--- Settle, run `fn`, publish. How every other service changes a session.
+-- Settle, run `fn`, write the attributes, publish. How another service changes a session. Does nothing for a
+-- player without a session.
 function YardService.mutate(player: Player, fn: (session: Game.Session, now: number) -> ())
-	error("not implemented: YardService.mutate")
+	local slot = slotOf[player]
+	if slot == nil then
+		return
+	end
+	local now = os.time()
+	Game.settle(slot.session, now)
+	fn(slot.session, now)
+	matchBase(slot.plot, slot.session)
+	writeYard(slot.plot, slot.session)
+	YardService.publish(player)
 end
 
--- Pushes `data` and `glow` to the player and the public attributes to their plot.
+-- Sends `data` and `glow` to the player (Yard Toy Contract 4.3). `glow` is { value, rate, at }: the Glow in
+-- `data`, the base rate, and Workspace:GetServerTimeNow() at the moment of the sample. Does nothing for a
+-- player without a session.
 function YardService.publish(player: Player)
-	error("not implemented: YardService.publish")
+	local slot = slotOf[player]
+	if slot == nil then
+		return
+	end
+	local session = slot.session
+	StateService.set(player, "data", session.data)
+	StateService.set(player, "glow", {
+		value = session.data.glow,
+		rate = session.baseRate,
+		at = Workspace:GetServerTimeNow(),
+	})
 end
 
--- Called by EventsService. Settles everyone first, so the boost applies only from now on.
-function YardService.setAurora(active: boolean)
+-- Not in the Toy: there is no Aurora.
+function YardService.setAurora(_active: boolean)
 	error("not implemented: YardService.setAurora")
 end
 

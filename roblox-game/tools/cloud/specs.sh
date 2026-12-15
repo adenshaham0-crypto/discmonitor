@@ -18,7 +18,7 @@
 #      does not, this script stops and says so, and nothing has changed for players.
 #   3. --publish-over-dev: the spec place is PUBLISHED over the DEV place for the length of the run
 #      (a few minutes), then the game build is published again. During that window anyone who opens the
-#      game gets an empty place. The game comes back as a NEW version number, so SMOKE-1 and SMOKE-2 have
+#      game gets an empty place. The game comes back as a NEW version number, so SMOKE-1 and CHUNK-1 have
 #      to be run again on that number before the phone test. Never use this while someone is testing.
 # In modes 2 and 3 the game build is put back even when the run fails.
 #
@@ -80,7 +80,7 @@ restore_game() {
 		if version="$(tools/cloud/publish.sh ${PASS[@]+"${PASS[@]}"} "${flags[@]}")"; then
 			if [ "$MODE" = "published" ]; then
 				log "== The game is live again as version $version. This is a NEW version number:"
-				log "== run SMOKE-1 and SMOKE-2 on $version before anyone opens the game for the phone test."
+				log "== run SMOKE-1 and CHUNK-1 (tasks/chunk1.luau) on $version before anyone opens the game for the phone test."
 			else
 				log "== The newest saved version ($version) is the game build again. The published version never changed."
 			fi

@@ -9,7 +9,8 @@
 --   Kit.diff(expected, actual, tol, path, out)  deep comparison, differences appended to `out` as text
 --   Kit.vec(expected, actual, tol, path, out)   the same for a short list of numbers, with its own tolerance
 --   Kit.find(game, fullName)                    an instance by its full name, or nil
---   Kit.checkSmoke1 / checkSmoke2 / checkSpecs  the pass rules, applied to what a task returns
+--   Kit.CHUNK1                                  the fixed script of the chunk 1 check (keys, names, `now`)
+--   Kit.checkSmoke1 / checkChunk1 / checkSpecs  the pass rules, applied to what a task returns
 --   Kit.verdict(label, summary, problems)       prints "<label> OK ..." or "<label> FAIL ..." and the reasons
 --   the full names below                        where things live in the two places Rojo builds
 
@@ -30,10 +31,26 @@ Kit.SWEEP_FOLDERS = {
 Kit.SWEEP_MODULES = {
 	"ReplicatedStorage.Shared.World.YardBlueprint",
 	"ReplicatedStorage.Shared.World.WorldGen",
+	"ReplicatedStorage.Shared.World.PlotGrid",
 }
 Kit.SERVER_MAIN = "ServerScriptService.Server.Main"
 Kit.CLIENT_MAIN = "StarterPlayer.StarterPlayerScripts.Client.Main"
 Kit.TOY_WORLD = "ServerScriptService.Server.Services.ToyWorld"
+Kit.YARD_SERVICE = "ServerScriptService.Server.Services.YardService"
+
+-- The chunk 1 check (Yard Toy Contract, chunk 1, Route A) drives YardService's core with these fixed values.
+-- tools/cloud/tasks/chunk1.luau runs them in Roblox and make_golden.luau runs the same sessions under Lune.
+-- `first` and `second` are opened, `first` is closed, `third` is opened and must get the freed plot, then
+-- players `fill + 1`, `fill + 2`, ... are opened until open returns nil.
+Kit.CHUNK1 = {
+	now = 1800000000,
+	first = { key = 101, name = "Ada" },
+	second = { key = 202, name = "Bo" },
+	third = { key = 303, name = "Cy" },
+	fill = 1000,
+	-- open is tried at most this many times while filling, so a broken "full" rule cannot loop forever.
+	maxFillTries = 12,
+}
 
 -- The spec place (specs.project.json).
 Kit.SPECS_FOLDER = "ReplicatedStorage.Repo.tests.specs"
@@ -300,59 +317,34 @@ end
 local FACT_TOLERANCE = { boundsMin = 0.05, boundsMax = 0.05, pivot = 0.001, spawn = 0.001, sunseed = 0.001 }
 local LIGHTING_TOLERANCE = 0.01
 
-function Kit.checkSmoke2(expected: any, result: any, problems: { string }, notCompared: { string })
-	if result.error ~= nil then
-		table.insert(problems, tostring(result.error))
+-- One plot's ToyWorld.describe facts against what Lune computed: positions and bounds within FACT_TOLERANCE,
+-- everything else exact, and a key missing on either side is a difference.
+local function compareFacts(expected: any, actual: any, path: string, problems: { string })
+	if type(actual) ~= "table" then
+		table.insert(problems, `{path}: no facts were returned`)
 		return
 	end
-	local first, second = result.first, result.second
-	if type(first) ~= "table" then
-		table.insert(problems, "buildStage0() did not return a table of facts")
-		return
-	end
-
-	if expected.facts == nil then
-		table.insert(notCompared, "facts: make_golden had no expected facts (see the notes in golden.json)")
-	else
-		local differences: { string } = {}
-		local expectedPlain: { [string]: any } = {}
-		local actualPlain: { [string]: any } = {}
-		for key, value in expected.facts do
-			if FACT_TOLERANCE[key] == nil then
-				expectedPlain[key] = value
-			else
-				Kit.vec(value, first[key], FACT_TOLERANCE[key], "first." .. key, differences)
-			end
+	local differences: { string } = {}
+	local expectedPlain: { [string]: any } = {}
+	local actualPlain: { [string]: any } = {}
+	for key, value in expected do
+		if FACT_TOLERANCE[key] == nil then
+			expectedPlain[key] = value
+		else
+			Kit.vec(value, actual[key], FACT_TOLERANCE[key], `{path}.{key}`, differences)
 		end
-		for key, value in first do
-			if FACT_TOLERANCE[key] == nil then
-				actualPlain[key] = value
-			end
+	end
+	for key, value in actual do
+		if FACT_TOLERANCE[key] == nil then
+			actualPlain[key] = value
 		end
-		Kit.diff(expectedPlain, actualPlain, Kit.TOLERANCE, "first", differences)
-		addAll(problems, "differs from Lune: ", differences)
 	end
+	Kit.diff(expectedPlain, actualPlain, Kit.TOLERANCE, path, differences)
+	addAll(problems, "differs from Lune: ", differences)
+end
 
-	if type(second) ~= "table" then
-		table.insert(problems, "the second buildStage0() did not return a table of facts")
-	else
-		local differences: { string } = {}
-		Kit.diff(first, second, 0, "second", differences)
-		addAll(problems, "the second call changed something: ", differences)
-	end
-
-	local tree: { string } = {}
-	if expected.rootName ~= nil then
-		Kit.diff({ `{expected.rootName}:Folder` }, result.created or {}, 0, "createdInWorkspace", tree)
-	end
-	if expected.classes ~= nil then
-		Kit.diff(expected.classes, result.classes or {}, 0, "classes", tree)
-	end
-	if expected.plotChildren ~= nil then
-		Kit.diff(expected.plotChildren, result.plotChildren or {}, 0, "plotChildren", tree)
-	end
-	addAll(problems, "tree: ", tree)
-
+-- The Lighting block of default.project.json, as the published place carries it.
+local function compareLighting(expected: any, result: any, problems: { string }, notCompared: { string })
 	if expected.lighting == nil then
 		table.insert(notCompared, "lighting: default.project.json has no Lighting block")
 	elseif type(result.lighting) ~= "table" then
@@ -365,6 +357,67 @@ function Kit.checkSmoke2(expected: any, result: any, problems: { string }, notCo
 		Kit.diff(want.globalShadows, got.globalShadows, 0, "lighting.globalShadows", differences)
 		addAll(problems, "differs from the project file: ", differences)
 	end
+end
+
+-- Chunk 1, Route A (Yard Toy Contract, chunk 1). `result` is what tools/cloud/tasks/chunk1.luau returns.
+function Kit.checkChunk1(expected: any, result: any, problems: { string }, notCompared: { string })
+	addAll(problems, "require failed: ", result.requireFailed or {})
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+
+	-- Every module the chunk 1 boot scripts require, by full name.
+	local loaded: { string } = {}
+	Kit.diff(expected.bootModules, result.bootModules or {}, 0, "bootModules", loaded)
+	addAll(problems, "boot modules: ", loaded)
+
+	-- The plot ToyWorld.init() leaves, each opened plot, and the closed plot, against Lune.
+	local facts = result.facts or {}
+	compareFacts(expected.facts.free, facts.initial, "initial", problems)
+	compareFacts(expected.facts.first, facts.first, "first", problems)
+	compareFacts(expected.facts.second, facts.second, "second", problems)
+	compareFacts(expected.facts.free, facts.freed, "freed", problems)
+
+	-- Which plot each open claimed: 0 is an open that returned nil.
+	local order: { string } = {}
+	Kit.diff(expected.indexes, result.indexes or {}, 0, "indexes", order)
+	addAll(problems, "plot assignment: ", order)
+	if result.reusedSamePlot ~= true then
+		table.insert(problems, "the third open did not get the very plot the closed slot had")
+	end
+
+	-- Pivots 120 studs apart along X, measured on the plots themselves.
+	local first, second = facts.first, facts.second
+	if type(first) == "table" and type(second) == "table" and first.pivot and second.pivot then
+		local apart: { string } = {}
+		Kit.vec(
+			{ expected.spacing, 0, 0 },
+			{ second.pivot[1] - first.pivot[1], second.pivot[2] - first.pivot[2], second.pivot[3] - first.pivot[3] },
+			FACT_TOLERANCE.pivot,
+			"Plot2.pivot - Plot1.pivot",
+			apart
+		)
+		addAll(problems, "plot spacing: ", apart)
+	end
+
+	-- The owner attributes, and every yard attribute against the session that owns the plot.
+	local owners: { string } = {}
+	Kit.diff(expected.owners, result.owners or {}, 0, "owners", owners)
+	addAll(problems, "owner attributes: ", owners)
+	addAll(problems, "attributes differ from the session: ", result.attributeMismatches or {})
+
+	-- The server draws no pieces and no beam: nothing named Pieces, Beam or Client under any plot.
+	addAll(problems, "drawn on the server: ", result.serverDrawn or {})
+
+	local tree: { string } = {}
+	Kit.diff({ `{expected.rootName}:Folder` }, result.created or {}, 0, "createdInWorkspace", tree)
+	Kit.diff(expected.classesWhenFull, result.classesWhenFull or {}, 0, "classesWhenFull", tree)
+	Kit.diff(expected.plotChildren, result.plotChildren or {}, 0, "plotChildren", tree)
+	Kit.diff(expected.freeAtEnd, result.freeAtEnd or {}, 0, "freeAtEnd", tree)
+	addAll(problems, "tree: ", tree)
+
+	compareLighting(expected, result, problems, notCompared)
 end
 
 local MAX_FAILURES_SHOWN = 5

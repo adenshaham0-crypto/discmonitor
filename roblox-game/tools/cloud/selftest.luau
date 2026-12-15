@@ -9,13 +9,15 @@
 -- What it does:
 --   1. runs make_golden.luau, then bundles every task script exactly as task.sh would (the bundler also
 --      checks that the result compiles).
---   2. runs the bundled SMOKE-1, SMOKE-2 and spec-run scripts under Lune. `game` is the place file Rojo
+--   2. runs the bundled SMOKE-1, CHUNK-1 and spec-run scripts under Lune. `game` is the place file Rojo
 --      built, read with Lune's roblox library, so the instance names, classes and Lighting properties
---      are the real ones. `require` of a ModuleScript loads the file it was built from, through Lune.
---      SMOKE-2 gets a stand-in ToyWorld that creates an empty tree of the right shape and returns the
---      expected facts, because the real one needs the engine.
+--      are the real ones. For SMOKE-1 and the spec run, `require` of a ModuleScript loads the file it was
+--      built from, through Lune. CHUNK-1 runs the real ToyWorld and YardService from the place's own module
+--      sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods Lune
+--      lacks (GetPivot, GetBoundingBox, ...).
 --   3. feeds each returned table through compare.luau, as task.sh does.
 --   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time.
+--   5. runs tools/cloud/dryrun_chunk1.luau: both chunk 1 boot scripts, one player joins, the client draws.
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
 --
 -- Without --full (this is what tools/verify.sh runs, in well under a second) the spec run is only bundled
@@ -29,6 +31,7 @@ local process = require("@lune/process")
 local roblox = require("@lune/roblox")
 local serde = require("@lune/serde")
 
+local Standin = require("./engine_standin")
 local Kit = require("./tasks/kit")
 
 local OUT = "build/cloud/selftest"
@@ -75,6 +78,20 @@ local function filesOf(project: string): { [string]: string }
 	end
 	walk(root, "")
 	return files
+end
+
+-- Calls a loaded task script and returns the task as Roblox would report it.
+local function asTask(chunk: (...any) -> ...any): any
+	local ok, result = pcall(chunk)
+	if not ok then
+		return { state = "FAILED", error = { code = "SCRIPT_ERROR", message = tostring(result) } }
+	end
+	-- Through JSON and back, as the real result is: this also proves the table can be serialised.
+	local encodedOk, encoded = pcall(serde.encode, "json", { state = "COMPLETE", output = { results = { result } } })
+	if not encodedOk then
+		return { state = "FAILED", error = { code = "NOT_JSON", message = tostring(encoded) } }
+	end
+	return serde.decode("json", encoded)
 end
 
 -- Runs a bundled task script against a place file. Returns the task as Roblox would report it, and
@@ -156,51 +173,26 @@ local function runTask(
 	}
 
 	local chunk = luau.load(fs.readFile(bundleFile), { debugName = bundleFile, environment = environment })
-	local ok, result = pcall(chunk)
-	if not ok then
-		return { state = "FAILED", error = { code = "SCRIPT_ERROR", message = tostring(result) } }, printed
-	end
-	-- Through JSON and back, as the real result is: this also proves the table can be serialised.
-	local encodedOk, encoded = pcall(serde.encode, "json", { state = "COMPLETE", output = { results = { result } } })
-	if not encodedOk then
-		return { state = "FAILED", error = { code = "NOT_JSON", message = tostring(encoded) } }, printed
-	end
-	return serde.decode("json", encoded), printed
+	return asTask(chunk), printed
 end
 
--- A ToyWorld that makes the tree SMOKE-2 expects without real parts logic, and reports the given facts.
-local function standInToyWorld(facts: any, classes: any, rootName: string): (dataModel: any) -> { [string]: any }
-	return function(dataModel: any): { [string]: any }
-		local Instance = roblox.Instance
-		local function make(className: string, name: string, parent: any): any
-			local instance = Instance.new(className)
-			instance.Name = name
-			instance.Parent = parent
-			return instance
+-- Runs a bundled task script against a place file with the real game modules, through engine_standin.luau.
+local function runTaskInStandin(bundleFile: string, placeFile: string): (any, { string })
+	local world = Standin.world(placeFile)
+	local vm = Standin.vm(world, "task")
+	local printed: { string } = {}
+	vm.env.print = function(...: any)
+		local parts: { string } = {}
+		for _, value in { ... } do
+			table.insert(parts, tostring(value))
 		end
-		local ToyWorld = { ROOT_NAME = rootName }
-		function ToyWorld.buildStage0(): any
-			local workspace = dataModel:GetService("Workspace")
-			if workspace:FindFirstChild(rootName) == nil then
-				local root = make("Folder", rootName, nil)
-				local plot = make("Model", "Plot1", make("Folder", "Plots", root))
-				plot:SetAttribute("Index", 1)
-				local base = make("Model", "Base", plot)
-				make("Model", "Pieces", plot)
-				make("Model", "Beam", plot)
-				for index = 1, classes.Part do
-					local part = make("Part", "Part" .. index, base)
-					if index <= classes.PointLight then
-						make("PointLight", "PointLight", part)
-					end
-				end
-				make("SpawnLocation", "Spawn", plot)
-				root.Parent = workspace
-			end
-			return table.clone(facts)
-		end
-		return { [Kit.TOY_WORLD] = ToyWorld }
+		table.insert(printed, table.concat(parts, " "))
 	end
+	local reported = asTask(vm.load(fs.readFile(bundleFile), bundleFile))
+	for _, line in world.errors do
+		table.insert(printed, line)
+	end
+	return reported, printed
 end
 
 local function lastLine(printed: { string }): string
@@ -232,7 +224,7 @@ end
 must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
-local TASKS = { "smoke1", "smoke2", "smoke3", "run_specs" }
+local TASKS = { "smoke1", "chunk1", "smoke3", "run_specs" }
 for _, name in TASKS do
 	must("lune", {
 		"run",
@@ -260,11 +252,11 @@ type Case = {
 	place: string,
 	project: string,
 	overrides: ((dataModel: any) -> { [string]: any })?,
+	standin: boolean?,
 	spoil: (golden: any) -> (),
 	rerunWhenSpoiled: boolean,
 }
 
-local smoke2 = golden.smoke2
 local cases: { Case } = {
 	{
 		name = "smoke1",
@@ -278,22 +270,18 @@ local cases: { Case } = {
 		rerunWhenSpoiled = true,
 	},
 }
-if smoke2.facts ~= nil then
-	table.insert(cases, {
-		name = "smoke2",
-		label = "SMOKE-2",
-		kind = "smoke2",
-		place = "build/game.rbxl",
-		project = "default.project.json",
-		overrides = standInToyWorld(smoke2.facts, smoke2.classes, smoke2.rootName),
-		spoil = function(copy: any)
-			copy.smoke2.facts.boundsMax[2] += 0.5
-		end,
-		rerunWhenSpoiled = true,
-	})
-else
-	print("selftest: SMOKE-2 not exercised, there are no expected facts (ToyWorld.luau is missing)")
-end
+table.insert(cases, {
+	name = "chunk1",
+	label = "CHUNK-1",
+	kind = "chunk1",
+	place = "build/game.rbxl",
+	project = "default.project.json",
+	standin = true,
+	spoil = function(copy: any)
+		copy.chunk1.facts.second.boundsMax[2] += 0.5
+	end,
+	rerunWhenSpoiled = true,
+})
 if FULL then
 	table.insert(cases, {
 		name = "run_specs",
@@ -316,7 +304,13 @@ for _, case in cases do
 	local bundle = `{OUT}/{case.name}.bundle.luau`
 	local taskFile = `{OUT}/{case.name}.task.json`
 
-	local task, printed = runTask(bundle, case.place, case.project, case.overrides)
+	local function runCase(file: string): (any, { string })
+		if case.standin then
+			return runTaskInStandin(file, case.place)
+		end
+		return runTask(file, case.place, case.project, case.overrides)
+	end
+	local task, printed = runCase(bundle)
 	fs.writeFile(taskFile, serde.encode("json", task, true))
 	local result = if task.state == "COMPLETE" then task.output.results[1] else nil
 	local line = verdictLine(printed, case.label)
@@ -346,7 +340,7 @@ for _, case in cases do
 			"--golden",
 			wrong,
 		})
-		local wrongTask, wrongPrinted = runTask(wrongBundle, case.place, case.project, case.overrides)
+		local wrongTask, wrongPrinted = runCase(wrongBundle)
 		local wrongResult = if wrongTask.state == "COMPLETE" then wrongTask.output.results[1] else nil
 		local wrongLine = verdictLine(wrongPrinted, case.label)
 		check(
@@ -362,12 +356,24 @@ for _, case in cases do
 	check(not wrongCompared, `compare.luau accepted the {case.name} result against a changed expected value`)
 end
 
+-- 5. Both chunk 1 boot scripts, against the same stand-in ------------------------------------------------------
+
+local dryOk, dryOutput = run("lune", { "run", "tools/cloud/dryrun_chunk1.luau", "--golden", GOLDEN })
+check(dryOk, `dryrun_chunk1.luau failed:\n{dryOutput}`)
+if dryOk then
+	for line in string.gmatch(dryOutput, "[^\n]+") do
+		if string.find(line, "BOOT-OK", 1, true) or string.find(line, "dryrun: OK", 1, true) then
+			print(`selftest: {line}`)
+		end
+	end
+end
+
 if failures > 0 then
 	print(`selftest: {failures} checks failed`)
 	process.exit(1)
 end
 print(
-	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins{if FULL
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 1 boot dry run passed{if FULL
 		then ""
 		else " (the spec run was not exercised, use --full)"}`
 )

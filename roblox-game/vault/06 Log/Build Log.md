@@ -175,3 +175,42 @@ Dated record of what actually happened, including what went wrong.
 **Next**
 - Publish the current tree, run SMOKE-1 and SMOKE-2 on the new version, then the spec run. Ask the owner for `universe:read` and `universe:write` on the key, restart the servers, and read a real boot's logs after the owner opens the game on the phone.
 
+## 2026-12-15 - Yard Toy chunk 1: draw the yard and beam from state (not yet run in Roblox)
+
+**What chunk 1 built** ([[Yard Toy Contract]] section 5, chunk 1)
+- The server now builds plots, not one fixed yard. `ToyWorld` makes `Workspace.Glowyard.Plots.Plot1` at boot (Base and Spawn) and more plots on demand, 120 studs apart, up to 8. `buildStage0` is deleted.
+- `YardService` gives each joining player the lowest free plot and a starter session, sets their spawn to the plot's pad, and sends the `ready`, `plot`, `data` and `glow` keys in one update. When they leave, the plot is reset and reused. A ninth player gets `ready = false` and a warning.
+- On the client, `SessionController` keeps a mirror of the session (`Game.open` on a copy of the newest `data`), and `YardRenderer` draws the pieces and the beam on the player's own device under `Plot1.Client`. It redraws only when the plot, size, seed or layout changed.
+- `YardBlueprint` adds marker parts: `Waiting_<x>_<y>` on each unlit crystal, `BeamEnd_<n>` where the beam ends. Their look is decided on screen in the engine run.
+- New pure modules `PlotGrid` and `GlowClock`. The builders' other differences from the contract are listed in the contract's chunk 1 section.
+
+**Fixes after two reviews** (no blocker or major was found)
+- `session.sh logs` now also counts and shows caught handler failures as failures: `[Signal] handler error`, `[Net] handler ...`, `[Glowyard] BOOT-FAIL` and `[Glowyard] MIRROR-FAIL`. Before, a crash inside a handler (for example the one that reads `glow`) was logged only as a warning, and the run still ended with "no errors". The local mock test has a new case for this.
+- `SessionController` now reads the newest `glow` sample before it rebuilds the mirror from `data`. The two keys usually arrive in one update, and their handlers run in no fixed order. Before, code listening to `changed` could compute Glow from the old sample. Nothing in chunk 1 does that, but chunk 2 and 3 will.
+- The dry run now checks the redraw rule: the same `data` sent again redraws nothing and keeps the same `Pieces` folder; a new layout (`m1@3,3;c1@3,5`) redraws once, with the piece, beam, `Waiting_` and `BeamEnd_` counts Lune computes (7, 3, 0, 1). I broke the rule on purpose once to see the check fail; it did.
+- A rule for chunk 2 is written into the contract: client modules must not touch the local player or the camera when they are required, because CHUNK-1 requires them inside a server task.
+
+**Checked on the build machine (Lune and stand-ins only)**
+- `tools/verify.sh` passes: formatting, sourcemap, strict type-check, 554 specs in 24 files, the place build, and the cloud selftest.
+- CHUNK-1 against the task stand-in: OK, 10 opens (plots 1, 2, 1 again, 3 to 8, then nil), base 39 parts.
+- Dry run of both boot scripts: server `BOOT-OK ... base=39 parts=40 pieces=0 beam=0`, client `BOOT-OK ... pieces=5 beam=2 pivot=0,0,0`, the PIVOT line says `match=true`, and the plot is free again after the player leaves.
+- `tools/cloud/mocktest.sh` passes. It talks only to a stand-in on 127.0.0.1.
+
+**Not yet run in Roblox**
+- Nothing from chunk 1. Place version 5 holds the Stage 0 code.
+- Still **unconfirmed**: the client path on a real device; whether `WorldPivot` replicates (the PIVOT line will tell); whether `RespawnLocation` set at join applies to the first spawn; that client logs can be read with `session.sh`. The stand-in shares one DataModel between server and client, so it cannot show that `Plot1.Client` stays off the server.
+
+**What the lead runs** (from `/home/user/discmonitor/roblox-game`; close Studio on the DEV place first)
+```
+tools/cloud/check_access.sh
+N=$(tools/cloud/publish.sh)
+tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
+tools/cloud/session.sh restart
+```
+Then the owner's phone check: open the DEV game on the phone, look at the yard, walk onto the tiles, take a screenshot. It should look like SMOKE-4 plus a marker where the beam ends. Then:
+```
+tools/cloud/session.sh logs "$N"
+```
+It passes with the server `BOOT-OK ... chunk=1` line, the client `BOOT-OK ... chunk=1 ... pieces=5 beam=2` line, and no failure entry. Note what the PIVOT line says. `session.sh` needs `universe:read` and `universe:write` on the key.
+

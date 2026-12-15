@@ -10,6 +10,12 @@
 --   base   slab, tiles, rocks, geode shells, Sunseed       (changes when the yard grows)
 --   pieces mirrors, crystals, prisms, lenses, tunnels      (changes with the layout)
 --   beam   the light itself                                (changes with the layout)
+--
+-- Two kinds of marker parts have fixed names so engine checks can count them (Yard Toy Contract, chunk 1):
+--   Waiting_<x>_<y>  in pieces: one per crystal the beam does not reach
+--   BeamEnd_<n>      in beam: one per segment whose end is not the start of another segment; n is the
+--                    segment's index in result.segments
+-- How they look is a greybox guess, settled on screen in chunk 1's engine run.
 
 local Balance = require("../Config/Balance")
 local Palette = require("../Config/Palette")
@@ -190,7 +196,18 @@ function YardBlueprint.pieces(
 		local x, y = BeamSim.xy(key)
 		local wx, wz = YardBlueprint.tileCenter(x, y)
 		if piece.kind == "crystal" then
-			crystal(bp, wx, wz, piece.tier or 1, pay[key] ~= nil, terrain.seed * 977 + key, tileName("Crystal", x, y))
+			local lit = pay[key] ~= nil
+			crystal(bp, wx, wz, piece.tier or 1, lit, terrain.seed * 977 + key, tileName("Crystal", x, y))
+			if not lit then
+				-- A faint gold ring under a dull crystal: this one is waiting for the beam.
+				bp:cylinder(4.6, 0.12, { wx, 0.27, wz }, Palette.mix(Palette.dull, Palette.beam, 0.5), {
+					material = "Neon",
+					transparency = 0.55,
+					name = tileName("Waiting", x, y),
+					collide = false,
+					shadow = false,
+				})
+			end
 		elseif piece.kind == "mirror" then
 			-- "/" runs from south-west to north-east, "\" from north-west to south-east.
 			local yaw = if piece.o == 1 then -45 else 45
@@ -303,6 +320,24 @@ function YardBlueprint.beam(result: BeamSim.Result): Blueprint.Blueprint
 					name = `Beam_{index}`,
 				}
 			)
+		end
+	end
+
+	-- Where the light stops: every segment end that does not start another segment (a wall, a rock, a loop,
+	-- a tunnel mouth). Added after all the bars, so bar n is still bp.parts[n].
+	local starts: { [string]: boolean } = {}
+	for _, segment in result.segments do
+		starts[`{segment.x1},{segment.y1}`] = true
+	end
+	for index, segment in result.segments do
+		if not starts[`{segment.x2},{segment.y2}`] then
+			local wx, wz = YardBlueprint.tileCenter(segment.x2, segment.y2)
+			bp:ball(1.4, { wx, height, wz }, if segment.power > 1 then Palette.beamFocused else Palette.beam, {
+				material = "Neon",
+				collide = false,
+				shadow = false,
+				name = `BeamEnd_{index}`,
+			})
 		end
 	end
 	return bp

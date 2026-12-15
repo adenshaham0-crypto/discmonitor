@@ -1,29 +1,174 @@
 --!strict
--- YardRenderer: draws the pieces, the beam and the star of every plot from that plot's public attributes.
+-- YardRenderer: draws the local player's pieces and beam on their own device.
 --
--- Responsible for each plot's local, non-replicated folder (Workspace.Glowyard.Plots.PlotN.Client). The
--- server builds the collidable Base; everything a layout adds is drawn here, on each client, from the same
--- pure functions (Layout.decode, YardGen, BeamSim, YardBlueprint through BlueprintBuilder). It reads
--- attributes only, so every yard is drawn the same way whether or not it is the local player's.
+-- Yard Toy Contract 4.2 and chunk 1. The server builds each plot's Base. This module builds the plot's
+-- `Client` folder, which only this client has: Instances a client creates are not sent to the server or to
+-- other players. It holds `Pieces` and `Beam`, drawn from SessionController's mirror session with the same
+-- pure functions the server used for Stage 0 (YardBlueprint through BlueprintBuilder). Other players' plots
+-- show their Base only (the Toy leaves them out).
 --
--- SKELETON: signatures are the contract (First Playable Contract, "Client glue"); bodies are not written yet.
+-- A redraw happens only when the plot, the yard size, the yard seed or the layout text changed; Glow ticking
+-- alone never rebuilds a part.
+--
+-- Built in chunk 1: init, start, tileToWorld, drawn, lastDraw. Chunk 2 adds flash, chunk 5 the star.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BlueprintBuilder = require(ReplicatedStorage.Shared.World.BlueprintBuilder)
+local Game = require(ReplicatedStorage.Shared.Logic.Game)
+local PlotGrid = require(ReplicatedStorage.Shared.World.PlotGrid)
+local Signal = require(ReplicatedStorage.Shared.Util.Signal)
+local YardBlueprint = require(ReplicatedStorage.Shared.World.YardBlueprint)
+
+local SessionController = require(script.Parent.SessionController)
+
+export type Draw = { plot: Model, pieces: number, beam: number }
+
+local CLIENT_FOLDER = "Client"
+-- How far GetPivot() may sit from the expected origin and still count as the same (contract 2.6).
+local PIVOT_TOLERANCE = 0.01
 
 local YardRenderer = {}
 
-function YardRenderer.init()
-	error("not implemented: YardRenderer.init")
+-- fire(plot, pieceParts, beamParts) after every redraw. The client boot line is printed from the first one.
+YardRenderer.drawn = Signal.new() :: Signal.Signal<Model, number, number>
+
+local drawnPlot: Model? = nil
+local drawnKey: string? = nil
+local drawnFolder: Folder? = nil
+local last: Draw? = nil
+local pivotChecked: { [Model]: true } = setmetatable({}, { __mode = "k" }) :: any
+local started = false
+
+local function countParts(root: Instance): number
+	local total = 0
+	for _, item in root:GetDescendants() do
+		if item:IsA("BasePart") then
+			total += 1
+		end
+	end
+	return total
 end
 
--- Watches Workspace.Glowyard.Plots and rebuilds a plot's Client folder when its Layout, YardSize, YardSeed or
--- Star* attributes change.
+-- Prints once per plot what GetPivot() shows on this client next to the origin used, which settles the
+-- unconfirmed replication of WorldPivot (contract 2.6). The drawing never depends on the answer.
+local function checkPivot(plot: Model, expected: Vector3)
+	if pivotChecked[plot] then
+		return
+	end
+	pivotChecked[plot] = true
+	local seen = plot:GetPivot().Position
+	local function xyz(v: Vector3): string
+		-- "+ 0" turns a negative zero into "0".
+		return string.format("%g,%g,%g", v.X + 0, v.Y + 0, v.Z + 0)
+	end
+	local match = (seen - expected).Magnitude <= PIVOT_TOLERANCE
+	print(`[Glowyard] PIVOT plot={plot.Name} client={xyz(seen)} expected={xyz(expected)} match={match}`)
+end
+
+-- The plot's origin: worked out from its `Index` attribute, as ToyWorld.origin places it on the server. Only a
+-- plot without a valid Index falls back to GetPivot, whose replication is unconfirmed.
+local function originOf(plot: Model): CFrame
+	local index = plot:GetAttribute("Index")
+	if PlotGrid.isIndex(index) then
+		local x, y, z = PlotGrid.origin(index :: number)
+		local origin = CFrame.new(x, y, z)
+		checkPivot(plot, origin.Position)
+		return origin
+	end
+	return plot:GetPivot()
+end
+
+local function drawKey(session: Game.Session): string
+	local data = session.data
+	return `{data.yardSize}|{data.yardSeed}|{data.layout}`
+end
+
+local function clearDrawn()
+	local folder = drawnFolder
+	if folder then
+		folder:Destroy()
+	end
+	drawnPlot, drawnKey, drawnFolder, last = nil, nil, nil, nil
+end
+
+local function folderFor(plot: Model): Folder
+	local existing = plot:FindFirstChild(CLIENT_FOLDER)
+	if existing and existing:IsA("Folder") then
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = CLIENT_FOLDER
+	folder.Parent = plot
+	return folder
+end
+
+local function redraw()
+	local plot = SessionController.plot()
+	local session = SessionController.session()
+	if plot ~= drawnPlot then
+		clearDrawn()
+	end
+	if plot == nil or session == nil then
+		return
+	end
+
+	local key = drawKey(session)
+	local folder = drawnFolder
+	if key == drawnKey and folder ~= nil and folder.Parent == plot then
+		return
+	end
+
+	folder = folderFor(plot)
+	for _, name in { "Pieces", "Beam" } do
+		local old = folder:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+
+	-- No yield from here to the end, so the old and the new drawing are never on screen together.
+	local origin = originOf(plot)
+	local size, terrain = session.data.yardSize, session.terrain
+	local pieces = BlueprintBuilder.build(
+		YardBlueprint.pieces(size, terrain, session.pieces, session.result),
+		origin,
+		folder,
+		{ name = "Pieces" }
+	)
+	local beam = BlueprintBuilder.build(YardBlueprint.beam(session.result), origin, folder, { name = "Beam" })
+
+	drawnPlot, drawnKey, drawnFolder = plot, key, folder
+	local draw: Draw = { plot = plot, pieces = countParts(pieces), beam = countParts(beam) }
+	last = draw
+	YardRenderer.drawn:fire(plot, draw.pieces, draw.beam)
+end
+
+-- Nothing to wire; present so Main can drive every controller through the same init/start sequence.
+function YardRenderer.init() end
+
+-- Redraws whenever the mirror session or the local player's plot changes. SessionController must be started
+-- too (in any order).
 function YardRenderer.start()
-	error("not implemented: YardRenderer.start")
+	if started then
+		return
+	end
+	started = true
+	SessionController.changed:connect(redraw)
+	SessionController.plotChanged:connect(redraw)
+	redraw()
 end
 
--- World position of the centre of tile (x, y) on the slab top of `plot`: the plot's pivot applied to
--- YardBlueprint.tileCenter(x, y).
+-- World position of the centre of tile (x, y) on the slab top of `plot` (plot-local Y = 0). Works for
+-- fractional tile coordinates too.
 function YardRenderer.tileToWorld(plot: Model, x: number, y: number): Vector3
-	error("not implemented: YardRenderer.tileToWorld")
+	local wx, wz = YardBlueprint.tileCenter(x, y)
+	return originOf(plot) * Vector3.new(wx, 0, wz)
+end
+
+-- The newest drawing and its part counts, nil before the first one (or after the plot was lost).
+function YardRenderer.lastDraw(): Draw?
+	return last
 end
 
 return YardRenderer

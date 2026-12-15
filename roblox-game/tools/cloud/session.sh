@@ -10,9 +10,11 @@
 #                                            of that version (default: the version in tools/cloud/live.json)
 #   add --dry-run to either: print the exact requests, send nothing
 #
-# `logs` exits 0 only if it finds one server line "[Glowyard] BOOT-OK side=server", one client line
-# "[Glowyard] BOOT-OK side=client ... parts=<the SMOKE-2 part count>" and no entry of severity Error.
-# It also prints the pivot the client reported, if any (expected 0,0,0; see Yard Toy Contract 2.6).
+# `logs` exits 0 only if it finds one server line "[Glowyard] BOOT-OK side=server stage=1 chunk=1", one client line
+# "[Glowyard] BOOT-OK side=client stage=1 chunk=1 ... pieces=<P> beam=<B>" with P and B the part counts the
+# client draws for the starter state (make_golden.luau, chunk1.client), and no failure entry: none of severity Error,
+# and no "[Signal] handler error", "[Net] handler", "[Glowyard] BOOT-FAIL" or "[Glowyard] MIRROR-FAIL" warning.
+# It also prints what the client's "[Glowyard] PIVOT ... match=" line says, if any (Yard Toy Contract 2.6).
 # Saved under build/cloud/: session.v<version>.server-logs.json and session.v<version>.client-logs.json.
 #
 # Requests (openapi.json operationId, scope, documented limit, stability):
@@ -93,12 +95,14 @@ if [ "$VERSION" != "{version}" ]; then
 	case "$VERSION" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "the version must be a number, got \"$VERSION\"" ;; esac
 fi
 
-# The part count the client line must show is the one SMOKE-2 expects, computed from the files.
-PARTS=""
+# The part counts the client line must show are the ones Lune computes for the starter state, from the files.
+PIECES=""
+BEAM=""
 if [ "$CLOUD_DRY_RUN" = 0 ]; then
 	lune run tools/cloud/make_golden.luau >/dev/null 2>&1 || die "$CLOUD_EXIT_USAGE" "make_golden.luau failed (run it on its own to see why)"
-	PARTS="$(jq -r '.smoke2.facts.parts' build/cloud/golden.json)"
-	case "$PARTS" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no SMOKE-2 part count" ;; esac
+	PIECES="$(jq -r '.chunk1.client.pieces' build/cloud/golden.json)"
+	BEAM="$(jq -r '.chunk1.client.beam' build/cloud/golden.json)"
+	case "$PIECES$BEAM" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no chunk 1 client part counts" ;; esac
 fi
 
 SM="$CLOUD_API/server-management/v1/universes/$ROBLOX_UNIVERSE_ID/places/$ROBLOX_PLACE_ID"
@@ -173,41 +177,44 @@ done
 
 # What a reader looks for --------------------------------------------------------------------------------------
 IS_ERROR='(.severity == 3 or .severity == "3" or .severity == "Error" or .severity == "error")'
+# Signal and Net catch a failing handler and report it with warn (Warning severity, no [Glowyard] prefix), and the
+# boot scripts report their own failures with warn too. Those count as failures, the same as an Error entry.
+IS_CAUGHT='((.message // "") | (contains("[Signal] handler error") or contains("[Net] handler") or contains("[Glowyard] BOOT-FAIL") or contains("[Glowyard] MIRROR-FAIL")))'
+IS_FAIL="($IS_ERROR or $IS_CAUGHT)"
 show() {
-	jq -r "map(select(((.message // \"\") | contains(\"[Glowyard]\")) or $IS_ERROR))
+	jq -r "map(select(((.message // \"\") | contains(\"[Glowyard]\")) or $IS_FAIL))
 		| .[] | \"   [\(.severity)] \(.message // \"\")\(if $IS_ERROR and (.stackTrace // \"\") != \"\" then \"\n      \" + .stackTrace else \"\" end)\"" "$1" >&2
 }
-log "== server log ($(jq 'length' "$SERVER_LOGS") entries, saved to $SERVER_LOGS): [Glowyard] lines and errors"
+log "== server log ($(jq 'length' "$SERVER_LOGS") entries, saved to $SERVER_LOGS): [Glowyard] lines and failures"
 show "$SERVER_LOGS"
-log "== client logs ($(jq 'length' "$CLIENT_LOGS") entries, saved to $CLIENT_LOGS): [Glowyard] lines and errors"
+log "== client logs ($(jq 'length' "$CLIENT_LOGS") entries, saved to $CLIENT_LOGS): [Glowyard] lines and failures"
 show "$CLIENT_LOGS"
 
 STATUS=0
-SERVER_OK="$(jq '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=server "))] | length' "$SERVER_LOGS")"
-CLIENT_OK="$(jq --arg parts "$PARTS" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=client .*parts=" + $parts + "( |$)"))] | length' "$CLIENT_LOGS")"
-ERRORS="$(jq -s "[.[][] | select($IS_ERROR)] | length" "$SERVER_LOGS" "$CLIENT_LOGS")"
-PIVOT="$(jq -r '[.[] | (.message // "") | capture("\\[Glowyard\\] BOOT-OK side=client .*pivot=(?<p>[^ ]+)")? | .p] | first // empty' "$CLIENT_LOGS")"
+SERVER_OK="$(jq '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=server stage=1 chunk=1 "))] | length' "$SERVER_LOGS")"
+CLIENT_OK="$(jq --arg pieces "$PIECES" --arg beam "$BEAM" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=client stage=1 chunk=1 .*pieces=" + $pieces + " beam=" + $beam + "( |$)"))] | length' "$CLIENT_LOGS")"
+ERRORS="$(jq -s "[.[][] | select($IS_FAIL)] | length" "$SERVER_LOGS" "$CLIENT_LOGS")"
+PIVOT="$(jq -r '[.[] | (.message // "") | capture("\\[Glowyard\\] PIVOT (?<p>.*match=[a-z]+)")? | .p] | first // empty' "$CLIENT_LOGS")"
 if [ "$SERVER_OK" -lt 1 ]; then
-	log "error: no server line \"[Glowyard] BOOT-OK side=server\" in the logs of version $VERSION"
+	log "error: no server line \"[Glowyard] BOOT-OK side=server stage=1 chunk=1\" in the logs of version $VERSION"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ "$CLIENT_OK" -lt 1 ]; then
-	log "error: no client line \"[Glowyard] BOOT-OK side=client ... parts=$PARTS\" in the logs of version $VERSION. Has someone joined this version since the restart?"
+	log "error: no client line \"[Glowyard] BOOT-OK side=client stage=1 chunk=1 ... pieces=$PIECES beam=$BEAM\" in the logs of version $VERSION. Has someone joined this version since the restart?"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ "$ERRORS" -gt 0 ]; then
-	log "error: $ERRORS log entries of severity Error (listed above)"
+	log "error: $ERRORS failure entries: severity Error, a caught handler failure, BOOT-FAIL or MIRROR-FAIL (listed above)"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ -n "$PIVOT" ]; then
-	if [ "$PIVOT" = "0,0,0" ]; then
-		log "== the client sees the plot pivot at 0,0,0, as the server set it"
-	else
-		log "NOTE: the client sees the plot pivot at $PIVOT, not 0,0,0. Chunk 2 must not use GetPivot on the client (Yard Toy Contract 2.6)."
-	fi
+	case "$PIVOT" in
+	*match=true) log "== the client sees the plot pivot the server set ($PIVOT)" ;;
+	*) log "NOTE: the client does not see the plot pivot the server set ($PIVOT). The drawing does not use it, but nothing on the client may use GetPivot (Yard Toy Contract 2.6)." ;;
+	esac
 fi
 if [ "$STATUS" = 0 ]; then
-	log "== a real boot of version $VERSION: server BOOT-OK, client BOOT-OK with parts=$PARTS, no errors"
+	log "== a real boot of version $VERSION: server BOOT-OK, client BOOT-OK with pieces=$PIECES beam=$BEAM, no failures"
 else
 	log "== the boot of version $VERSION is NOT confirmed by the logs"
 fi

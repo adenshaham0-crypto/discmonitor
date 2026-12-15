@@ -2,6 +2,7 @@
 local TestKit = require("../lib/TestKit")
 local Balance = require("../../src/shared/Config/Balance")
 local BeamSim = require("../../src/shared/Logic/BeamSim")
+local Game = require("../../src/shared/Logic/Game")
 local Blueprint = require("../../src/shared/Logic/Blueprint")
 local Layout = require("../../src/shared/Logic/Layout")
 local Palette = require("../../src/shared/Config/Palette")
@@ -206,7 +207,7 @@ return function(t: TestKit.TestKit)
 			local _, result = traced(5, terrain, "m1@3,3;c1@3,5")
 			local bp = YardBlueprint.beam(result)
 			t.expect(bp:validate()).toEqual({})
-			t.expect(#bp.parts).toBe(#result.segments)
+			t.expect(#named(bp, "Beam_")).toBe(#result.segments)
 			for _, part in bp.parts do
 				t.expect(part.material).toBe("Neon")
 				t.expect(part.pos[2]).toBe(YardBlueprint.BEAM_HEIGHT)
@@ -233,10 +234,135 @@ return function(t: TestKit.TestKit)
 			local terrain = YardGen.generate(8, { rockDensity = 0, entrySide = "W", entryIndex = 3 })
 			local _, result = traced(9, terrain, "l@2,3")
 			local bp = YardBlueprint.beam(result)
-			t.expect(#bp.parts).toBe(3)
+			t.expect(#named(bp, "Beam_")).toBe(3)
 			t.expect(bp.parts[2].size[2] > bp.parts[1].size[2]).toBe(true)
 			t.expect(bp.parts[2].color).toEqual(Palette.beamFocused)
 			t.expect(bp.parts[1].color).toEqual(Palette.beam)
+		end)
+	end)
+
+	t.describe("YardBlueprint markers (chunk 1)", function()
+		-- Segment ends that start no other segment, worked out here independently of YardBlueprint.
+		local function openEnds(result: BeamSim.Result): { number }
+			local found: { number } = {}
+			for index, segment in result.segments do
+				local continues = false
+				for _, other in result.segments do
+					if other.x1 == segment.x2 and other.y1 == segment.y2 then
+						continues = true
+					end
+				end
+				if not continues then
+					table.insert(found, index)
+				end
+			end
+			return found
+		end
+
+		t.it("marks the starter's dull crystal and the end of its beam", function()
+			local session = Game.open(Game.newData(0, 0))
+			local data = session.data
+			local pieces = YardBlueprint.pieces(data.yardSize, session.terrain, session.pieces, session.result)
+			local waiting = named(pieces, "Waiting_")
+			t.expect(#waiting).toBe(1)
+			t.expect(waiting[1].name).toBe("Waiting_3_5")
+			local wx, wz = YardBlueprint.tileCenter(3, 5)
+			t.expect(waiting[1].pos[1]).toBe(wx)
+			t.expect(waiting[1].pos[3]).toBe(wz)
+			t.expect(waiting[1].collide).toBe(false)
+
+			local beam = YardBlueprint.beam(session.result)
+			local ends = named(beam, "BeamEnd_")
+			t.expect(#ends).toBe(1)
+			t.expect(ends[1].name).toBe("BeamEnd_1")
+			-- The starter beam runs west to east along row 3 and leaves the yard half a tile past the edge.
+			local ex, ez = YardBlueprint.tileCenter(5.5, 3)
+			t.expect(ends[1].pos).toEqual({ ex, YardBlueprint.BEAM_HEIGHT, ez })
+			t.expect(ends[1].collide).toBe(false)
+		end)
+
+		t.it("gives the starter state the part counts the chunk 1 checks use", function()
+			local session = Game.open(Game.newData(0, 0))
+			local data = session.data
+			t.expect(YardBlueprint.base(data.yardSize, session.terrain):count()).toBe(39)
+			-- three crystal shards, one geode seam, one Waiting ring
+			t.expect(YardBlueprint.pieces(data.yardSize, session.terrain, session.pieces, session.result):count())
+				.toBe(5)
+			-- one bar, one end marker
+			t.expect(YardBlueprint.beam(session.result):count()).toBe(2)
+		end)
+
+		t.it("drops the Waiting ring once the beam reaches the crystal", function()
+			local terrain = YardGen.starter()
+			local pieces, result = traced(5, terrain, "m1@3,3;c1@3,5")
+			t.expect(#named(YardBlueprint.pieces(5, terrain, pieces, result), "Waiting_")).toBe(0)
+			-- Without a trace every crystal counts as unlit.
+			local mixed = Layout.decode("c1@3,5;c2@1,1") :: Layout.Pieces
+			local bp = YardBlueprint.pieces(5, terrain, mixed, nil)
+			t.expect(#named(bp, "Waiting_3_5")).toBe(1)
+			t.expect(#named(bp, "Waiting_1_1")).toBe(1)
+		end)
+
+		t.it("puts no end marker where a mirror turns the beam", function()
+			local terrain = YardGen.starter()
+			local _, result = traced(5, terrain, "m1@3,3")
+			t.expect(#result.segments).toBe(2)
+			local ends = named(YardBlueprint.beam(result), "BeamEnd_")
+			t.expect(#ends).toBe(1)
+			t.expect(ends[1].name).toBe("BeamEnd_2")
+			local ex, ez = YardBlueprint.tileCenter(3, 5.5)
+			t.expect(ends[1].pos[1]).toBe(ex)
+			t.expect(ends[1].pos[3]).toBe(ez)
+		end)
+
+		t.it("marks each branch a prism makes", function()
+			local terrain = YardGen.generate(8, { rockDensity = 0, entrySide = "W", entryIndex = 3 })
+			local _, result = traced(7, terrain, "p0@3,3")
+			local ends = named(YardBlueprint.beam(result), "BeamEnd_")
+			t.expect(#ends).toBe(2)
+			t.expect(#ends).toBe(#openEnds(result))
+		end)
+
+		t.it("marks exactly the open segment ends on random yards", function()
+			local rng = Rng.new(2024)
+			for _ = 1, 60 do
+				local size = rng:nextInt(Balance.START_YARD, Balance.MAX_YARD)
+				local terrain = YardGen.generate(rng:nextInt(1, 100000))
+				local pieces: Layout.Pieces = {}
+				for _ = 1, rng:nextInt(0, 20) do
+					local x, y = rng:nextInt(1, size), rng:nextInt(1, size)
+					if YardGen.isFree(terrain, size, x, y) then
+						local roll = rng:nextInt(1, 4)
+						pieces[BeamSim.key(x, y)] = if roll == 1
+							then { kind = "mirror", o = rng:nextInt(0, 1) }
+							elseif roll == 2 then { kind = "crystal", tier = 1 }
+							elseif roll == 3 then { kind = "prism", o = rng:nextInt(0, 1) }
+							else { kind = "tunnel", id = 1 }
+					end
+				end
+				local result = BeamSim.trace(Layout.toGrid(size, terrain, pieces))
+				local beam = YardBlueprint.beam(result)
+				local expected: { string } = {}
+				for _, index in openEnds(result) do
+					table.insert(expected, `BeamEnd_{index}`)
+				end
+				local actual: { string } = {}
+				for _, part in named(beam, "BeamEnd_") do
+					table.insert(actual, part.name :: string)
+				end
+				t.expect(actual).toEqual(expected)
+				t.expect(#beam.parts).toBe(#result.segments + #expected)
+
+				local waiting = 0
+				for key, piece in pieces do
+					if piece.kind == "crystal" and result.pay[key] == nil then
+						waiting += 1
+						local x, y = BeamSim.xy(key)
+						t.expect(#named(YardBlueprint.pieces(size, terrain, pieces, result), `Waiting_{x}_{y}`)).toBe(1)
+					end
+				end
+				t.expect(#named(YardBlueprint.pieces(size, terrain, pieces, result), "Waiting_")).toBe(waiting)
+			end
 		end)
 	end)
 

@@ -93,7 +93,7 @@ check "live.json records version 7" test "$(jq -r '.version' "$OUT/live.json")" 
 expect 0 "SMOKE-1 on the recorded version" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau
 check "the returned table is on stdout as JSON" jq -e '.check == "SMOKE-1" and .ok == true' "$OUT/stdout"
 check "both log pages were read" test "$(jq 'length' "$OUT/smoke1.v7.logs.json")" = "2"
-expect 0 "SMOKE-2 on version 7" tools/cloud/task.sh tools/cloud/tasks/smoke2.luau 7
+expect 0 "CHUNK-1 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk1.luau 7
 expect 0 "a saved, unpublished upload" tools/cloud/publish.sh --no-verify --saved
 check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "$OUT/live.json")" = "true"
 expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
@@ -104,7 +104,7 @@ expect 0 "restart the servers" tools/cloud/session.sh restart
 expect 0 "read the boot lines of the recorded version" tools/cloud/session.sh logs
 check "both BOOT-OK lines are shown" sh -c "grep -q 'BOOT-OK side=server' '$OUT/stderr' && grep -q 'BOOT-OK side=client' '$OUT/stderr'"
 check "the server log was read over two pages" test "$(jq 'length' "$OUT/session.v7.server-logs.json")" = "2"
-check "the client pivot is reported" grep -q "pivot at 0,0,0" "$OUT/stderr"
+check "the client pivot is reported" grep -q "sees the plot pivot the server set" "$OUT/stderr"
 
 echo "== the spec run on a saved version, game build put back afterwards"
 start_mock ok
@@ -129,6 +129,9 @@ expect 5 "a key without the permission (403 on the upload)" tools/cloud/publish.
 start_mock boot-error
 expect 1 "session logs with no client line and an error" tools/cloud/session.sh logs 7
 check "the error is shown" grep -q "attempt to index nil" "$OUT/stderr"
+start_mock handler-warn
+expect 1 "session logs with both BOOT-OK lines and a caught handler failure" tools/cloud/session.sh logs 7
+check "the caught handler failure is shown" grep -q "\[Signal\] handler error" "$OUT/stderr"
 start_mock bad-key
 expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
 expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose

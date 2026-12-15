@@ -1,6 +1,6 @@
 --!strict
 -- Judges, on the build machine, what a task returned from Roblox against what Lune computed.
--- Usage: lune run tools/cloud/compare.luau <smoke1|smoke2|specs> <task.json> [--version N] [--golden <file>]
+-- Usage: lune run tools/cloud/compare.luau <smoke1|chunk1|specs> <task.json> [--version N] [--golden <file>]
 --
 -- <task.json> is the task as Roblox returns it once it has finished (tools/cloud/task.sh saves it under
 -- build/cloud/). The returned table is output.results[1]. The pass rules are the same functions the task
@@ -42,7 +42,7 @@ while index <= #process.args do
 	index += 1
 end
 if kind == nil or taskFile == nil then
-	fail("usage: lune run tools/cloud/compare.luau <smoke1|smoke2|specs> <task.json> [--version N]")
+	fail("usage: lune run tools/cloud/compare.luau <smoke1|chunk1|specs> <task.json> [--version N]")
 end
 assert(kind and taskFile)
 for _, file in { taskFile, goldenFile } do
@@ -55,7 +55,7 @@ local golden = serde.decode("json", fs.readFile(goldenFile))
 local task = serde.decode("json", fs.readFile(taskFile))
 local expected = golden[kind]
 if expected == nil then
-	fail(`unknown check "{kind}": use smoke1, smoke2 or specs`)
+	fail(`unknown check "{kind}": use smoke1, chunk1 or specs`)
 end
 
 local problems: { string } = {}
@@ -72,9 +72,10 @@ elseif type(result) ~= "table" then
 elseif kind == "smoke1" then
 	Kit.checkSmoke1(expected, result, problems)
 	summary = `{tostring(result.loaded)} of {expected.moduleCount} modules loaded, probe values within {Kit.TOLERANCE}`
-elseif kind == "smoke2" then
-	Kit.checkSmoke2(expected, result, problems, notes)
-	summary = `{tostring(expected.facts and expected.facts.parts)} parts, second call built nothing`
+elseif kind == "chunk1" then
+	Kit.checkChunk1(expected, result, problems, notes)
+	summary =
+		`{expected.maxPlots} plots {expected.spacing} studs apart, {tostring(expected.facts.free.baseParts)} base parts each, nothing drawn on the server`
 elseif kind == "specs" then
 	Kit.checkSpecs(expected, result, problems)
 	summary = `{expected.specCount} specs, {expected.caseCount} cases`

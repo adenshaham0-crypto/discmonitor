@@ -616,6 +616,16 @@ Each Route A task for a chunk runs a short script of `open`, `act`, `tick` calls
 **Acceptance:** a joining player sees a yard whose pieces and beam were drawn on their own device from the `data` key, with part counts equal to the Lune counts for the starter state, and two slots can be open at once without an error.
 **Leaves out:** input, camera, HUD, Glow ticking, drawing other players' pieces.
 
+> [!note] What the chunk 1 builders did differently (2026-12-15, not yet run in Roblox)
+> - Two new pure modules, not in 4.1: `Shared/World/PlotGrid` (plot names, origins 120 studs apart, 8 plots) and `Shared/Logic/GlowClock` (reads a `glow` sample and moves Glow forward). Both have Lune specs.
+> - `ToyWorld` also has `free(plot)`, which `YardService.close` uses to reset the attributes and the Base.
+> - `YardService.act`, `tick`, `mutate`, `live` and `actLine` (the `ACT` log line) are written already. No remote calls `act` until chunk 2.
+> - Extra members: `SessionController.plotChanged`, `YardRenderer.drawn` and `YardRenderer.lastDraw`. `Main.client` uses them for its boot line.
+> - The client places the drawing from the plot's `Index` attribute (through `PlotGrid`), not from `GetPivot()`, because WorldPivot replication is **unconfirmed** (2.6). The client prints `[Glowyard] PIVOT ... match=<bool>` once, so the engine run settles it.
+> - The boot lines carry more fields than 4.6 names: the server adds `plots`, `maxPlots`, `base`, `parts`, `placeVersion`; the client adds `pivot`. The client prints `[Glowyard] BOOT-FAIL ... reason=no-draw` if nothing is drawn after 60 s, and `[Glowyard] MIRROR-FAIL` if the mirror cannot be built.
+> - SMOKE-2 is retired with `buildStage0`; `tools/cloud/tasks/chunk1.luau` (CHUNK-1) replaces it.
+> - Route A "requiring every module this chunk boots" reads the list from both Main files, so CHUNK-1 also requires the client modules inside a server task, where there is no local player. **Rule from chunk 2 on:** a client module must not touch `Players.LocalPlayer`, the camera or `PlayerGui` when it is required. It does that in `init` or `start`. Otherwise CHUNK-1 fails with "require failed" although the game works.
+
 ### Chunk 2. Camera, tap a tile, place and flip through the server
 
 **After it:** the game opens looking down at the yard. A tap on an empty tile places a mirror from the bag. A tap on a mirror flips it. The beam redraws at once. The avatar stands still.

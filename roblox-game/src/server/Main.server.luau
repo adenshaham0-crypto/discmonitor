@@ -1,16 +1,32 @@
 --!strict
 -- Server entry point: the only Script on the server. Boot is staged (D54 item 14): this file starts only
--- what the current stage has built, and names it here.
+-- what the current stage or chunk has built, and names it here.
 --
--- STAGE 0 - Engine smoke starts exactly one thing: ToyWorld.buildStage0().
--- Not started yet, and not required: Net, DataService, MonetizationService, StateService, WorldService,
--- YardService, EventsService, StoreService. Their boot order is in the First Playable Contract.
+-- STAGE 1, CHUNK 1 (Yard Toy Contract 4.6) starts, in this order:
+--   Net.setupServer()            the remotes; StateSync and GetState are the ones chunk 1 uses
+--   StateService.init/start      the `ready`, `plot`, `data` and `glow` keys reach the client through it
+--   ToyWorld.init()              Workspace.Glowyard.Plots.Plot1 with its Base and Spawn, before anyone joins
+--   YardService.init/start       one starter session and one plot per player who joins
+-- Not started, and not required: DataService, MonetizationService, WorldService, EventsService, StoreService,
+-- Telemetry. Their boot order is in the First Playable Contract (Stage 2).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net.Net)
+local StateService = require(script.Parent.Services.StateService)
 local ToyWorld = require(script.Parent.Services.ToyWorld)
+local YardService = require(script.Parent.Services.YardService)
 
-local facts = ToyWorld.buildStage0()
+Net.setupServer()
+StateService.init()
+StateService.start()
+ToyWorld.init()
+YardService.init()
+YardService.start()
 
--- The one line a log reader looks for. If the build throws, the engine logs the error and this never prints.
+-- The one line a log reader looks for. If any step above throws, the engine logs the error and this never
+-- prints. The facts are those of Plot1 as the boot left it: free, unless a player was already present.
+local facts = ToyWorld.describe(ToyWorld.plot(1))
 print(
-	`[Glowyard] BOOT-OK side=server stage=0 plot={facts.plotName} parts={facts.parts} size={facts.yardSize} layout={facts.layout} placeVersion={game.PlaceVersion}`
+	`[Glowyard] BOOT-OK side=server stage=1 chunk=1 plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
 )

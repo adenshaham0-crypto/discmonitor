@@ -5,7 +5,9 @@
 -- Nothing in the output is typed by hand. Each value comes from the real modules in src/, from the place
 -- trees Rojo would build (rojo sourcemap), or from the spec files themselves:
 --   smoke1  the ModuleScripts the sweep must load, and the probe values (tools/cloud/tasks/kit.luau)
---   smoke2  the facts ToyWorld.describe should report for the Stage 0 yard, and the Lighting block
+--   chunk1  the facts ToyWorld.describe should report for a free and an owned plot, which plot each open
+--           gets, the instances when every plot is taken, the modules the chunk 1 boot requires, the part
+--           counts the client draws for the starter state, and the Lighting block
 --   specs   which specs cannot run in Roblox and why, and the pass counts of the others under Lune
 --
 -- It is run again before every engine check, so the expected values always match the code just published.
@@ -16,7 +18,10 @@ local fs = require("@lune/fs")
 local process = require("@lune/process")
 local serde = require("@lune/serde")
 
+local Balance = require("../../src/shared/Config/Balance")
 local Game = require("../../src/shared/Logic/Game")
+local YardGen = require("../../src/shared/Logic/YardGen")
+local PlotGrid = require("../../src/shared/World/PlotGrid")
 local YardBlueprint = require("../../src/shared/World/YardBlueprint")
 local TestKit = require("../../tests/lib/TestKit")
 local Kit = require("./tasks/kit")
@@ -99,7 +104,7 @@ local function smoke1(game: { [string]: Node }): { [string]: any }
 	}
 end
 
--- SMOKE-2 -----------------------------------------------------------------------------------------------
+-- Plot geometry ------------------------------------------------------------------------------------------
 
 -- Half the size of a part's box along the world axes, after BasePart.Orientation (degrees; Y, then X, then Z).
 local function worldHalfExtents(size: { number }, rot: { number }?): (number, number, number)
@@ -128,7 +133,111 @@ local function toyWorldNumber(source: string, name: string): number
 	return value
 end
 
-local function smoke2(): { [string]: any }
+-- The modules a boot script requires, by full name: `require(script.Parent.X.Y)` and
+-- `require(ReplicatedStorage.X.Y)` lines, read from the file the place builds the script from.
+local function bootModules(game: { [string]: Node }, mainName: string): { string }
+	local main = game[mainName]
+	local file = main and main.filePaths and main.filePaths[1]
+	if file == nil then
+		return fail(`{mainName} is not in the place Rojo builds`)
+	end
+	local parent = string.match(mainName, "^(.*)%.[^%.]+$") or ""
+	local names: { string } = {}
+	local source = fs.readFile(file)
+	for path in string.gmatch(source, "require%(%s*script%.Parent%.([%w_%.]+)%s*%)") do
+		table.insert(names, `{parent}.{path}`)
+	end
+	for path in string.gmatch(source, "require%(%s*ReplicatedStorage%.([%w_%.]+)%s*%)") do
+		table.insert(names, `ReplicatedStorage.{path}`)
+	end
+	if string.find(source, "require%(%s*[\"']") then
+		fail(`{file} has a string require; make_golden.luau only reads instance-path requires`)
+	end
+	for _, name in names do
+		if game[name] == nil or game[name].className ~= "ModuleScript" then
+			fail(`{file} requires {name}, which is not a ModuleScript in the place Rojo builds`)
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+-- CHUNK-1 ----------------------------------------------------------------------------------------------
+
+type Layer = { name: string, blueprint: any }
+
+-- What ToyWorld.describe should report for plot `index` holding `layers` (the server builds the Base only),
+-- with the given attribute values. The same arithmetic as ToyWorld: plot origin from PlotGrid, unrotated.
+local function plotFacts(
+	rootName: string,
+	index: number,
+	layers: { Layer },
+	spawnTile: { number },
+	attributes: { yardSize: number, yardSeed: number, layout: string, rate: number }
+): ({ [string]: any }, { [string]: number })
+	local ox, oy, oz = PlotGrid.origin(index)
+	local spawnX, spawnZ = YardBlueprint.tileCenter(spawnTile[1], spawnTile[2])
+	local spawnPos = { ox + spawnX, oy - 0.5, oz + spawnZ }
+	local spawnSize = { 6, 1, 6 }
+
+	local counts: { [string]: number } = { Base = 0, Pieces = 0, Beam = 0 }
+	local tiles, lights = 0, 0
+	local sunseed: { number }? = nil
+	local min = { math.huge, math.huge, math.huge }
+	local max = { -math.huge, -math.huge, -math.huge }
+	local function grow(pos: { number }, hx: number, hy: number, hz: number)
+		local half = { hx, hy, hz }
+		for axis = 1, 3 do
+			min[axis] = math.min(min[axis], pos[axis] - half[axis])
+			max[axis] = math.max(max[axis], pos[axis] + half[axis])
+		end
+	end
+	local partCount = 0
+	for _, layer in layers do
+		for _, spec in layer.blueprint.parts do
+			counts[layer.name] += 1
+			partCount += 1
+			if spec.light ~= nil then
+				lights += 1
+			end
+			local name = spec.name or spec.shape
+			local pos = { ox + spec.pos[1], oy + spec.pos[2], oz + spec.pos[3] }
+			if string.sub(name, 1, 5) == "Tile_" then
+				tiles += 1
+			elseif name == "Sunseed" then
+				sunseed = pos
+			end
+			grow(pos, worldHalfExtents(spec.size, spec.rot))
+		end
+	end
+	grow(spawnPos, worldHalfExtents(spawnSize, nil))
+
+	local plotName = PlotGrid.plotName(index)
+	local facts = {
+		plotName = plotName,
+		plotPath = `Workspace.{rootName}.Plots.{plotName}`,
+		index = index,
+		yardSize = attributes.yardSize,
+		yardSeed = attributes.yardSeed,
+		layout = attributes.layout,
+		rate = attributes.rate,
+		parts = partCount + 1,
+		baseParts = counts.Base,
+		pieceParts = counts.Pieces,
+		beamParts = counts.Beam,
+		tiles = tiles,
+		lights = lights,
+		unanchored = 0,
+		boundsMin = min,
+		boundsMax = max,
+		pivot = { ox, oy, oz },
+		spawn = spawnPos,
+		sunseed = sunseed or {},
+	}
+	return facts, { parts = partCount, lights = lights }
+end
+
+local function chunk1(game: { [string]: Node }): { [string]: any }
 	local notes: { string } = {}
 	local out: { [string]: any } = { entry = Kit.TOY_WORLD, notes = notes }
 
@@ -145,95 +254,94 @@ local function smoke2(): { [string]: any }
 		table.insert(notes, "default.project.json has no Lighting block, so lighting is reported but not compared")
 	end
 
-	if not fs.isFile(TOY_WORLD) then
-		table.insert(notes, `{TOY_WORLD} does not exist, so there are no expected facts`)
-		return out
-	end
 	local source = fs.readFile(TOY_WORLD)
 	local rootName = string.match(source, 'ToyWorld%.ROOT_NAME%s*=%s*"([^"]+)"')
 	if rootName == nil then
-		fail(`could not read ToyWorld.ROOT_NAME from {TOY_WORLD}`)
+		return fail(`could not read ToyWorld.ROOT_NAME from {TOY_WORLD}`)
 	end
-	local spawnTileX = toyWorldNumber(source, "SPAWN_TILE_X")
-	local spawnTileY = toyWorldNumber(source, "SPAWN_TILE_Y")
+	local spawnTile = { toyWorldNumber(source, "SPAWN_TILE_X"), toyWorldNumber(source, "SPAWN_TILE_Y") }
 
-	-- The same calls ToyWorld.buildStage0 makes, with plot 1 at the world origin.
-	local session = Game.open(Game.newData(0, 0))
-	local data = session.data
-	local layers = {
-		{ name = "Base", blueprint = YardBlueprint.base(data.yardSize, session.terrain) },
-		{
-			name = "Pieces",
-			blueprint = YardBlueprint.pieces(data.yardSize, session.terrain, session.pieces, session.result),
-		},
-		{ name = "Beam", blueprint = YardBlueprint.beam(session.result) },
-	}
-
-	local spawnX, spawnZ = YardBlueprint.tileCenter(spawnTileX, spawnTileY)
-	local spawnPos = { spawnX, -0.5, spawnZ }
-	local spawnSize = { 6, 1, 6 }
-
-	local counts = { Base = 0, Pieces = 0, Beam = 0 }
-	local tiles, lights = 0, 0
-	local sunseed: { number }? = nil
-	local min = { math.huge, math.huge, math.huge }
-	local max = { -math.huge, -math.huge, -math.huge }
-	local function grow(pos: { number }, hx: number, hy: number, hz: number)
-		local half = { hx, hy, hz }
-		for axis = 1, 3 do
-			min[axis] = math.min(min[axis], pos[axis] - half[axis])
-			max[axis] = math.max(max[axis], pos[axis] + half[axis])
-		end
+	-- A free plot: the starter Base, free attributes (Yard Toy Contract 4.2).
+	local starterBase = YardBlueprint.base(Balance.START_YARD, YardGen.starter())
+	local function free(index: number): ({ [string]: any }, { [string]: number })
+		return plotFacts(
+			rootName,
+			index,
+			{ { name = "Base", blueprint = starterBase } },
+			spawnTile,
+			{ yardSize = Balance.START_YARD, yardSeed = 0, layout = "", rate = 0 }
+		)
 	end
-	for _, layer in layers do
-		for _, spec in layer.blueprint.parts do
-			counts[layer.name] += 1
-			if spec.light ~= nil then
-				lights += 1
-			end
-			local name = spec.name or spec.shape
-			if string.sub(name, 1, 5) == "Tile_" then
-				tiles += 1
-			elseif name == "Sunseed" then
-				sunseed = spec.pos
-			end
-			grow(spec.pos, worldHalfExtents(spec.size, spec.rot))
-		end
+	-- An owned plot: the Base of the session's yard, the session's attributes. The same Game calls
+	-- YardService.open makes.
+	local plan = Kit.CHUNK1
+	local function owned(index: number, key: number, now: number): ({ [string]: any }, any)
+		local session = Game.open(Game.newData(key, now))
+		local data = session.data
+		local facts = plotFacts(
+			rootName,
+			index,
+			{ { name = "Base", blueprint = YardBlueprint.base(data.yardSize, session.terrain) } },
+			spawnTile,
+			{ yardSize = data.yardSize, yardSeed = data.yardSeed, layout = data.layout, rate = session.baseRate }
+		)
+		return facts, session
 	end
-	grow(spawnPos, worldHalfExtents(spawnSize, nil))
 
-	local partCount = counts.Base + counts.Pieces + counts.Beam
-	out.facts = {
-		plotName = "Plot1",
-		plotPath = `Workspace.{rootName}.Plots.Plot1`,
-		index = 1,
-		yardSize = data.yardSize,
-		yardSeed = data.yardSeed,
-		layout = data.layout,
-		rate = session.baseRate,
-		parts = partCount + 1,
-		baseParts = counts.Base,
-		pieceParts = counts.Pieces,
-		beamParts = counts.Beam,
-		tiles = tiles,
-		lights = lights,
-		unanchored = 0,
-		boundsMin = min,
-		boundsMax = max,
-		pivot = { 0, 0, 0 },
-		spawn = spawnPos,
-		sunseed = sunseed or {},
-	}
-	-- Everything under Workspace.<root>, the root included, by class.
-	out.classes = {
-		Folder = 2,
-		Model = 4,
-		Part = partCount,
-		PointLight = lights,
-		SpawnLocation = 1,
-	}
+	local freeFacts, freeCounts = free(1)
+	local firstFacts, firstSession = owned(1, plan.first.key, plan.now)
+	local secondFacts = owned(2, plan.second.key, plan.now + 1)
+	out.facts = { free = freeFacts, first = firstFacts, second = secondFacts }
+	out.spacing = PlotGrid.SPACING
+	out.maxPlots = PlotGrid.MAX_PLOTS
 	out.rootName = rootName
-	out.plotChildren = { "Base:Model", "Beam:Model", "Pieces:Model", "Spawn:SpawnLocation" }
+
+	-- Lowest free plot wins: 1 and 2, then 1 again after the close, then the rest, then nil (0 here).
+	local indexes = { 1, 2, 1 }
+	for index = 3, PlotGrid.MAX_PLOTS do
+		table.insert(indexes, index)
+	end
+	table.insert(indexes, 0)
+	out.indexes = indexes
+
+	out.owners = {
+		{ "Plot1", plan.first.key, plan.first.name },
+		{ "Plot2", plan.second.key, plan.second.name },
+		{ "Plot1", 0, "" },
+	}
+	out.plotChildren = { "Base:Model", "Spawn:SpawnLocation" }
+
+	-- Every plot built and taken: each is a Model with a Base Model, the starter base parts and a Spawn.
+	local plots = PlotGrid.MAX_PLOTS
+	out.classesWhenFull = {
+		Folder = 2,
+		Model = 2 * plots,
+		Part = freeCounts.parts * plots,
+		PointLight = freeCounts.lights * plots,
+		SpawnLocation = plots,
+	}
+	local freeAtEnd: { string } = {}
+	for index = 1, plots do
+		table.insert(
+			freeAtEnd,
+			`{PlotGrid.plotName(index)} owner=0 name= layout= size={Balance.START_YARD} seed=0 rate=0 base={freeFacts.baseParts}`
+		)
+	end
+	out.freeAtEnd = freeAtEnd
+
+	out.bootModules = {
+		server = bootModules(game, Kit.SERVER_MAIN),
+		client = bootModules(game, Kit.CLIENT_MAIN),
+	}
+
+	-- What the owning client draws under plot.Client for the starter state (contract chunk 1, routes C1 and B):
+	-- the same YardBlueprint calls YardRenderer makes.
+	local data = firstSession.data
+	out.client = {
+		pieces = #YardBlueprint.pieces(data.yardSize, firstSession.terrain, firstSession.pieces, firstSession.result).parts,
+		beam = #YardBlueprint.beam(firstSession.result).parts,
+		layout = data.layout,
+	}
 	return out
 end
 
@@ -373,9 +481,10 @@ if quick and outFile == DEFAULT_OUT then
 	fail(`--quick must be given with --out, so that {DEFAULT_OUT} always holds the Lune pass counts`)
 end
 
+local gameTree = index(sourcemap("default.project.json"))
 local golden = {
-	smoke1 = smoke1(index(sourcemap("default.project.json"))),
-	smoke2 = smoke2(),
+	smoke1 = smoke1(gameTree),
+	chunk1 = chunk1(gameTree),
 	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
 
@@ -390,12 +499,17 @@ else
 		table.insert(skipped, name)
 	end
 	table.sort(skipped)
-	local facts = golden.smoke2.facts
+	local chunk = golden.chunk1
+	local free = chunk.facts.free
 	print(`golden: {golden.smoke1.moduleCount} modules to load, probe layout {golden.smoke1.probe.starter.layout}`)
 	print(
-		if facts
-			then `golden: stage 0 yard {facts.parts} parts ({facts.baseParts} base, {facts.pieceParts} pieces, {facts.beamParts} beam, 1 spawn)`
-			else "golden: no stage 0 facts (ToyWorld.luau is missing)"
+		`golden: chunk 1 server plot {free.parts} parts ({free.baseParts} base, 1 spawn), {chunk.maxPlots} plots {chunk.spacing} studs apart`
+	)
+	print(
+		`golden: chunk 1 client draws {chunk.client.pieces} piece parts and {chunk.client.beam} beam parts for layout {chunk.client.layout}`
+	)
+	print(
+		`golden: chunk 1 boot requires {#chunk.bootModules.server} server and {#chunk.bootModules.client} client modules`
 	)
 	print(
 		if quick

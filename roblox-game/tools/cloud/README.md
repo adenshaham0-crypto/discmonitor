@@ -4,6 +4,8 @@ These are the tools for Route A in the vault note "Real Engine Testing": I uploa
 
 **Status on 2026-12-15.** I wrote these scripts without access to Roblox. Later that day they were used against Roblox from another session: after a refused key, a missing publish permission and an open Team Create session were fixed, `publish.sh` published place version 5, and `task.sh` ran SMOKE-1 and SMOKE-2 on it, both passing (vault note "Verified in Engine"). Since then I changed the scripts after a review (a private copy of the place file is uploaded, exit code 5, the committed `live.json`, the stricter `dev.env` reader, the spec-run skip rule) and added `session.sh`. Those changes, `specs.sh`, `session.sh` and `tasks/smoke3.luau` have run only against the stand-in on this machine. The last section lists what is and is not covered.
 
+**Chunk 1 of the Yard Toy (later on 2026-12-15).** `ToyWorld.buildStage0` is gone, so SMOKE-2 is retired. Its job (build the yard in a task and compare with Lune) moved to `tasks/chunk1.luau`, the Route A check of chunk 1. The boot lines are now the chunk 1 lines, and `session.sh logs` looks for those. None of this has run in Roblox yet.
+
 ## What the owner provides, once
 
 | What | Secret? | Where it goes |
@@ -48,8 +50,8 @@ N=$(tools/cloud/publish.sh)
 # 3. SMOKE-1: the pure modules load in Roblox and compute what Lune computes.
 tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
 
-# 4. SMOKE-2: the Stage 0 yard is built, and only once.
-tools/cloud/task.sh tools/cloud/tasks/smoke2.luau "$N"
+# 4. CHUNK-1: plots are built, opened, freed and reused by the real ToyWorld and YardService.
+tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
 
 # 5. The spec run. Does not change the published game (see "The spec run" below).
 tools/cloud/specs.sh
@@ -58,11 +60,13 @@ tools/cloud/specs.sh
 tools/cloud/session.sh restart
 
 # 7. After the owner has joined and played a minute: the boot lines and errors of that real session.
-#    Needs universe:read. Exits 0 only with both BOOT-OK lines (client parts=45) and no error.
+#    Needs universe:read. Exits 0 only with both chunk 1 BOOT-OK lines (client pieces and beam equal to the
+#    Lune counts, 5 and 2 for the starter yard) and no failure: no Error entry, and no warning from a caught
+#    handler failure ("[Signal] handler error", "[Net] handler") or "[Glowyard] BOOT-FAIL" / "MIRROR-FAIL".
 tools/cloud/session.sh logs "$N"
 ```
 
-After step 4 passes, version N is the one for the owner's phone test (SMOKE-4 in the Yard Toy Contract). Steps 6 and 7 need two permissions the key does not have yet (`universe:write`, `universe:read`); each is one owner request (D54 item 17). If Roblox refuses the log calls for a private one-player game, a Studio console (Route B) is the fallback.
+After step 4 passes, version N is the one for the owner's phone test (route C1 of chunk 1 in the Yard Toy Contract). Steps 6 and 7 need two permissions the key does not have yet (`universe:write`, `universe:read`); each is one owner request (D54 item 17). If Roblox refuses the log calls for a private one-player game, a Studio console (Route B) is the fallback.
 
 `publish.sh` records the published game build in `tools/cloud/live.json`. Commit that file after a publish: `task.sh` reads it to tell whether the files you are testing are the ones that are live, and warns when it cannot tell.
 
@@ -77,15 +81,17 @@ Later, not part of Stage 0: `tools/cloud/task.sh tools/cloud/tasks/smoke3.luau "
 | `check_access.sh` | Two read-only calls: is the key accepted, are the ids right. `--diagnose` for a refused key |
 | `publish.sh` | Runs `tools/verify.sh`, copies `build/game.rbxl` to a private folder and uploads the copy, waits for Roblox to process it, prints the version number and records it in `live.json`. `--saved` saves without publishing. `--legacy` uses the older endpoint if the first is refused |
 | `live.json` | Committed. The last game build published to the DEV place: place, version, sha256 of the bytes, size, time. The entry for version 5 was reconstructed by rebuilding commit 71da360 (same size as the upload) |
-| `session.sh restart`, `session.sh logs [version]` | Restarts the servers; reads the `[Glowyard]` lines and errors from the live server and client logs of a version |
+| `session.sh restart`, `session.sh logs [version]` | Restarts the servers; reads the `[Glowyard]` lines and failures (errors and caught handler failures) from the live server and client logs of a version |
 | `task.sh <script.luau> [version]` | Bundles the script, creates a Luau Execution task on that version, waits, prints the returned table (stdout, JSON) and the log lines (stderr), then has `compare.luau` judge the result |
 | `specs.sh` | Uploads the spec place, runs every spec in it, compares with Lune, puts the game build back |
 | `tasks/kit.luau` | The code both sides share: the probe that computes the golden values, the comparison, and the pass rules. It runs under Lune and is pasted into every task |
-| `tasks/smoke1.luau` | SMOKE-1. Requires the 25 pure modules by instance path, runs the probe, reports the environment |
-| `tasks/smoke2.luau` | SMOKE-2. Calls `ToyWorld.buildStage0()` twice, returns the facts, the instances by class, the top of the tree, the Lighting values |
+| `tasks/smoke1.luau` | SMOKE-1. Requires the pure modules by instance path (27 today), runs the probe, reports the environment |
+| `tasks/chunk1.luau` | CHUNK-1, the Route A check of Yard Toy chunk 1. Requires every module the chunk 1 boot scripts require. Calls `ToyWorld.init()`, opens two slots with `YardService.open` and fixed values (`Kit.CHUNK1`), describes both plots, closes the first, opens again (it must get Plot1 back), opens until the ninth returns nil, counts the instances by class, looks for anything the server must not draw, closes everything. Returns the facts, the plot each open got, the owner attributes and the Lighting values |
 | `tasks/smoke3.luau` | SMOKE-3. One DataStore key set, read, removed and read again in a throwaway store. Belongs to chunk 6 |
 | `tasks/run_specs.luau` | Runs the spec modules of the spec place with TestKit and returns counts and failure messages per spec |
 | `make_golden.luau` | Lune. Computes every expected value from the real modules and writes `build/cloud/golden.json` |
+| `engine_standin.luau` | Lune. Lets the real game modules run against the built place file: stands in for the few engine methods Lune lacks (GetPivot, GetBoundingBox, WaitForChild, GetServerTimeNow, the remotes, Players, RunService). One DataModel for server and client. Not Roblox |
+| `dryrun_chunk1.luau` | Lune. Both chunk 1 boot scripts through `engine_standin.luau`: the server boots, one player joins, the client draws, the player leaves. Checks both BOOT-OK lines and the client's part counts against Lune. `selftest.luau` runs it. Not Roblox |
 | `bundle.luau` | Lune. Pastes the kit and the expected values into a task script, and checks that the result compiles |
 | `compare.luau` | Lune. Applies the pass rules on the build machine to what Roblox returned |
 | `selftest.luau` | Lune. Runs the task scripts against the built place file with stand-ins. `tools/verify.sh` runs it. Not an engine run |
@@ -110,14 +116,14 @@ Everything else a run produces is under `build/cloud/`, which Git ignores: `gold
 
 ## How a check is judged
 
-1. `make_golden.luau` computes the expected values under Lune from the files as they are now. Nothing is typed in: the probe values come from the real modules, the list of modules and the spec list come from the trees Rojo builds, the Stage 0 facts come from the same blueprint calls `ToyWorld` makes, the Lighting values come from `default.project.json`.
+1. `make_golden.luau` computes the expected values under Lune from the files as they are now. Nothing is typed in: the probe values come from the real modules, the list of modules and the spec list come from the trees Rojo builds, the chunk 1 plot facts come from the same `Game` sessions and blueprint calls `YardService` and `ToyWorld` make (plot origins from `PlotGrid`), the boot module list is read from the two `Main` files, the Lighting values come from `default.project.json`. The fixed inputs of the chunk 1 script (player keys, names, `now`) are `Kit.CHUNK1`, shared by both sides.
 2. `bundle.luau` pastes those values and `tasks/kit.luau` into the task script. A task can only require what is inside the place, so everything else has to travel with it.
 3. Inside Roblox the task gathers facts, applies the pass rules, prints one line (`SMOKE-1 OK ...` or `SMOKE-1 FAIL ...` followed by the reasons) and returns one table with `ok` and `problems`.
 4. Back here, `compare.luau` applies the same rules to the returned facts. So the verdict does not rest on the line the engine printed.
 
 `task.sh` warns if the source files have changed since the version was published, and also when `live.json` has no record of that version, because then a difference could be an edit and not Roblox.
 
-**What a task is, and what the scripts avoid.** A task is not a running game: no Script has run, there is no player, and `RunService:IsRunning()` is false. Nobody has confirmed that a waiting call is ever resumed there. So SMOKE-1, SMOKE-2 and the spec run do not wait for anything: no `task.wait`, no `WaitForChild`, no DataStore call. SMOKE-3 has to wait, because DataStore calls do. Its guard is the task's own time limit (90 seconds, the `--@timeout` line in the script): if a call never comes back, Roblox ends the task and the log shows the last step reached.
+**What a task is, and what the scripts avoid.** A task is not a running game: no Script has run, there is no player, and `RunService:IsRunning()` is false. Nobody has confirmed that a waiting call is ever resumed there. So SMOKE-1, CHUNK-1 and the spec run do not wait for anything: no `task.wait`, no `WaitForChild`, no DataStore call. SMOKE-3 has to wait, because DataStore calls do. Its guard is the task's own time limit (90 seconds, the `--@timeout` line in the script): if a call never comes back, Roblox ends the task and the log shows the last step reached.
 
 ## The spec run
 
@@ -136,13 +142,13 @@ ReplicatedStorage.Repo
 
 A spec's `require("../../src/shared/Util/Rng")` and `require("../lib/TestKit")` are meant to resolve there exactly as they do on disk.
 
-**Skipped specs.** `make_golden.luau` reads each spec and everything it requires. A spec that needs something that is not in the spec place is skipped with the reason, and is never loaded. Today that is `Pacing` (requires `tools/lab/Bot`, which is deliberately not mirrored) and `Signal` (requires `@lune/fs`, which only exists under Lune). Those two are the only skips allowed (`Kit.ALLOWED_SKIPS`): a skip of any other spec, or a run in which no spec ran, fails, and `make_golden.luau` stops if every spec would be skipped. 20 specs run in the engine. The exact number of cases is computed at run time and printed by `make_golden.luau`, since other work keeps adding cases.
+**Skipped specs.** `make_golden.luau` reads each spec and everything it requires. A spec that needs something that is not in the spec place is skipped with the reason, and is never loaded. Today that is `Pacing` (requires `tools/lab/Bot`, which is deliberately not mirrored) and `Signal` (requires `@lune/fs`, which only exists under Lune). Those two are the only skips allowed (`Kit.ALLOWED_SKIPS`): a skip of any other spec, or a run in which no spec ran, fails, and `make_golden.luau` stops if every spec would be skipped. 22 specs run in the engine (24 under Lune, less those two). The exact number of cases is computed at run time and printed by `make_golden.luau`, since other work keeps adding cases.
 
 **Where the spec place is uploaded, and what it means for the phone.** `specs.sh` has three ways:
 
 1. **Default: a saved, unpublished version of the DEV place.** The published version, which is what a phone gets, does not change. Afterwards the game build is saved again, so the newest saved version is the game. Not confirmed: whether Roblox lets a task run on a version that was saved but never published. If it does not, the script stops and says so, and nothing has changed for players.
 2. **A second place** (set `ROBLOX_SPECS_PLACE_ID`). The DEV place is never touched. It costs the owner one step: in Studio, File > Publish to Roblox As, pick DEV - Glowyard, "Add as a new place". The same key covers it.
-3. **`--publish-over-dev`.** The spec place is published over the DEV place for a few minutes, then the game is published again. Anyone opening the game in that window gets an empty place. The game comes back under a new version number, so SMOKE-1 and SMOKE-2 must be run again on that number before the phone test. Never while someone is testing.
+3. **`--publish-over-dev`.** The spec place is published over the DEV place for a few minutes, then the game is published again. Anyone opening the game in that window gets an empty place. The game comes back under a new version number, so SMOKE-1 and CHUNK-1 must be run again on that number before the phone test. Never while someone is testing.
 
 In ways 1 and 3 the game build is put back even when the run fails, unless the spec place never reached Roblox (exit code 5 or 2 from the upload), in which case there is nothing to put back. If putting it back fails too, the script prints a boxed warning with the one command that fixes it. Both place files are copied right after the verify, and only the copies are uploaded.
 
@@ -163,7 +169,7 @@ The contract was written the same day by the architect and names files slightly 
 | `run_task.sh <place> <task> [--saved]` | `publish.sh` and `task.sh`, with `specs.sh` for the spec run |
 | `probe.luau` | `Kit.probe` in `tasks/kit.luau` |
 | `golden.luau` | `make_golden.luau` |
-| `smoke1.task.luau`, `smoke2.task.luau`, `specs.task.luau` | `tasks/smoke1.luau`, `tasks/smoke2.luau`, `tasks/run_specs.luau` |
+| `smoke1.task.luau`, `smoke2.task.luau`, `specs.task.luau` | `tasks/smoke1.luau`, `tasks/smoke2.luau` (retired in chunk 1, replaced by `tasks/chunk1.luau`), `tasks/run_specs.luau` |
 | `tests.project.json` | `specs.project.json` (same tree) |
 | `tests/lib/SpecRunner.luau`, used by the task | Not used. `run_specs.luau` carries the same loop and returns the same report shape, so it does not depend on a file that does not exist yet |
 | "A task only returns facts" | A task returns the facts and also judges them itself, so its log line is meaningful. The build machine judges them again |
@@ -175,13 +181,15 @@ The contract has since been updated to these names.
 Checked on the build machine:
 - The shell scripts pass `bash -n` and ShellCheck 0.11.
 - The task scripts pass the strict type check against Roblox's API definitions, bundle, and compile.
-- `selftest.luau`: SMOKE-1, SMOKE-2 and the spec run execute under Lune against the place files Rojo built, report OK, and report FAIL when one expected value is changed. SMOKE-2 runs against a stand-in for `ToyWorld`, because the real one needs the engine.
+- `selftest.luau`: SMOKE-1, CHUNK-1 and the spec run execute under Lune against the place files Rojo built, report OK, and report FAIL when one expected value is changed. CHUNK-1 runs the real `ToyWorld` and `YardService` from the place's module sources, through `engine_standin.luau`; only the engine methods Lune lacks are stood in for (the list is at the top of that file).
+- `dryrun_chunk1.luau` (run by `selftest.luau`): both chunk 1 boot scripts run under the same stand-in, one player joins, both BOOT-OK lines print, and the client's parts under `Plot1.Client.Pieces` and `Plot1.Client.Beam` equal the Lune counts. Server and client share one DataModel there, so it cannot show that the `Client` folder stays on the client; route B of chunk 1 checks that.
 - `mocktest.sh`: the shell scripts, driven against a stand-in on this machine, send the upload as the guide describes it, follow the polling, wait out a 429, read a two-page log, put the game back after a spec run, and exit with the documented codes on a rejected file, a refused key, a failed task and a task that never finishes.
 - Every endpoint, field name, permission and limit was taken from Roblox's Open Cloud description and publishing guide. The operation names are quoted at the top of each script.
 
 Confirmed against Roblox on 2026-12-15, with the scripts as they were then (vault note "Verified in Engine"): the Assets upload with `published: true` and its operation, the key sent from `ROBLOX_API_KEY` (the Build Log says so), a task on a named version returning its table and its log, `game.PlaceVersion` 5 inside a task on version 5, and `./` and `../` requires.
 
 Not verified:
+- Anything of chunk 1 in Roblox: `tasks/chunk1.luau`, both chunk 1 boot lines, the `PIVOT` line, and `session.sh logs` reading them. `mocktest.sh` covers `chunk1`, the new boot lines and a caught handler failure, and passed on 2026-12-15 against the local stand-in only.
 - Anything changed since: the private copy, exit code 5, the committed `live.json`, the stricter `dev.env` reader, the skip rule. Only the stand-in has seen them.
 - `session.sh`: that the restart and the three log endpoints (two BETA, one EXPERIMENTAL) accept the key and answer in the shape the description gives, and that a private one-player game's logs are kept at all.
 - The proxy route for the key (a placeholder replaced by the network proxy), `--saved`, `--legacy`, and a 429 from the real service.
