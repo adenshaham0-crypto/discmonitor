@@ -10,12 +10,16 @@
 -- A redraw happens only when the plot, the yard size, the yard seed or the layout text changed; Glow ticking
 -- alone never rebuilds a part.
 --
--- Built in chunk 1: init, start, tileToWorld, drawn, lastDraw. Chunk 2 adds flash, chunk 5 the star.
+-- Built in chunk 1: init, start, tileToWorld, drawn, lastDraw. Chunk 2 adds flash and origin (BuildController
+-- places the camera and reads taps against the same origin the drawing uses). Chunk 5 adds the star.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
+local Blueprint = require(ReplicatedStorage.Shared.Logic.Blueprint)
 local BlueprintBuilder = require(ReplicatedStorage.Shared.World.BlueprintBuilder)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
+local Palette = require(ReplicatedStorage.Shared.Config.Palette)
 local PlotGrid = require(ReplicatedStorage.Shared.World.PlotGrid)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local YardBlueprint = require(ReplicatedStorage.Shared.World.YardBlueprint)
@@ -27,6 +31,9 @@ export type Draw = { plot: Model, pieces: number, beam: number }
 local CLIENT_FOLDER = "Client"
 -- How far GetPivot() may sit from the expected origin and still count as the same (contract 2.6).
 local PIVOT_TOLERANCE = 0.01
+-- A flash is a thin neon plate on the tile that fades out over this many seconds.
+local FLASH_SECONDS = 0.35
+local FLASH_TRANSPARENCY = 0.3
 
 local YardRenderer = {}
 
@@ -166,6 +173,41 @@ end
 function YardRenderer.tileToWorld(plot: Model, x: number, y: number): Vector3
 	local wx, wz = YardBlueprint.tileCenter(x, y)
 	return originOf(plot) * Vector3.new(wx, 0, wz)
+end
+
+-- The plot's origin as the drawing uses it: tile centres are YardBlueprint.tileCenter in this frame, on the
+-- slab top (local Y = 0). Worked out from the plot's Index attribute, not GetPivot (contract 2.6, chunk 1 note).
+function YardRenderer.origin(plot: Model): CFrame
+	return originOf(plot)
+end
+
+-- Briefly lights tile (x, y) of the local player's plot: "good" green, "bad" red (rule U6: a refusal flashes the
+-- tile; there is no text). The plate lives in the plot's Client folder and removes itself.
+function YardRenderer.flash(x: number, y: number, kind: "good" | "bad")
+	local plot = SessionController.plot()
+	if plot == nil then
+		return
+	end
+	local wx, wz = YardBlueprint.tileCenter(x, y)
+	local side = YardBlueprint.TILE - 0.4
+	local spec: Blueprint.PartSpec = {
+		shape = "Block",
+		size = { side, 0.1, side },
+		-- The tile plates' top is at 0.2; this sits just on it.
+		pos = { wx, 0.26, wz },
+		color = if kind == "good" then Palette.good else Palette.bad,
+		material = "Neon",
+		transparency = FLASH_TRANSPARENCY,
+		collide = false,
+		shadow = false,
+		name = `Flash_{x}_{y}`,
+	}
+	local part = BlueprintBuilder.createPart(spec, originOf(plot))
+	part.Parent = folderFor(plot)
+	TweenService:Create(part, TweenInfo.new(FLASH_SECONDS), { Transparency = 1 }):Play()
+	task.delay(FLASH_SECONDS, function()
+		part:Destroy()
+	end)
 end
 
 -- The newest drawing and its part counts, nil before the first one (or after the plot was lost).

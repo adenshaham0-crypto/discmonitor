@@ -4,7 +4,9 @@ These are the tools for Route A in the vault note "Real Engine Testing": I uploa
 
 **Status on 2026-12-15.** I wrote these scripts without access to Roblox. Later that day they were used against Roblox from another session: after a refused key, a missing publish permission and an open Team Create session were fixed, `publish.sh` published place version 5, and `task.sh` ran SMOKE-1 and SMOKE-2 on it, both passing (vault note "Verified in Engine"). Since then I changed the scripts after a review (a private copy of the place file is uploaded, exit code 5, the committed `live.json`, the stricter `dev.env` reader, the spec-run skip rule) and added `session.sh`. Those changes, `specs.sh`, `session.sh` and `tasks/smoke3.luau` have run only against the stand-in on this machine. The last section lists what is and is not covered.
 
-**Chunk 1 of the Yard Toy (later on 2026-12-15).** `ToyWorld.buildStage0` is gone, so SMOKE-2 is retired. Its job (build the yard in a task and compare with Lune) moved to `tasks/chunk1.luau`, the Route A check of chunk 1. The boot lines are now the chunk 1 lines, and `session.sh logs` looks for those. None of this has run in Roblox yet.
+**Chunk 1 of the Yard Toy (later on 2026-12-15).** `ToyWorld.buildStage0` is gone, so SMOKE-2 is retired. Its job (build the yard in a task and compare with Lune) moved to `tasks/chunk1.luau`, the Route A check of chunk 1. The boot lines are now the chunk 1 lines, and `session.sh logs` looks for those. Chunk 1 later passed on place version 7 (vault note "Verified in Engine"). On that version `session.sh restart` worked and `session.sh logs 7` found no failure, but no BOOT-OK line either: they were `print` lines then, and Roblox's logs keep only Warning and Error. They are `warn` lines now, which no real log has shown yet.
+
+**Chunk 2 of the Yard Toy (still 2026-12-15, not run in Roblox).** `tasks/chunk2.luau` is the Route A check of chunk 2: it sends a fixed list of actions through `YardService.act` and compares every outcome, `Layout` and `Rate` with Lune and with the values the contract names. `tasks/chunk1.luau` stays as a regression check. The boot lines now say `chunk=2`. The chunk number is written once, as `local CHUNK = 2` in each `Main` file; `make_golden.luau` checks the two agree and writes it to `golden.json` (`boot.chunk`), where `session.sh logs` reads it. `session.sh logs` also lists the `[Glowyard] ACT` lines (one per action). Roblox keeps only Warning and Error entries in the server and client logs, so every line a check reads is a `warn`. `dryrun_chunk1.luau` became `dryrun_chunk2.luau`, which also taps the yard through a stand-in camera.
 
 ## What the owner provides, once
 
@@ -50,8 +52,11 @@ N=$(tools/cloud/publish.sh)
 # 3. SMOKE-1: the pure modules load in Roblox and compute what Lune computes.
 tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
 
-# 4. CHUNK-1: plots are built, opened, freed and reused by the real ToyWorld and YardService.
+# 4. CHUNK-1: plots are built, opened, freed and reused by the real ToyWorld and YardService (a regression check now).
 tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
+
+# 4b. CHUNK-2: place, flip, flip back, bag empty, junk and a closed slot, through YardService.act.
+tools/cloud/task.sh tools/cloud/tasks/chunk2.luau "$N"
 
 # 5. The spec run. Does not change the published game (see "The spec run" below).
 tools/cloud/specs.sh
@@ -60,13 +65,16 @@ tools/cloud/specs.sh
 tools/cloud/session.sh restart
 
 # 7. After the owner has joined and played a minute: the boot lines and errors of that real session.
-#    Needs universe:read. Exits 0 only with both chunk 1 BOOT-OK lines (client pieces and beam equal to the
-#    Lune counts, 5 and 2 for the starter yard) and no failure: no Error entry, and no warning from a caught
-#    handler failure ("[Signal] handler error", "[Net] handler") or "[Glowyard] BOOT-FAIL" / "MIRROR-FAIL".
+#    Needs universe:read. Exits 0 only with both BOOT-OK lines of the chunk the boot files name (chunk=2 now;
+#    client pieces and beam equal to the Lune counts, 5 and 2 for the starter yard) and no failure: no Error
+#    entry, and no warning from a caught handler failure ("[Signal] handler error", "[Net] handler") or
+#    "[Glowyard] BOOT-FAIL" / "MIRROR-FAIL". Also lists every "[Glowyard] ACT" line, so the taps of the phone
+#    test (the place at (3,3), the two flips, the four corners) can be read from the log.
+#    --chunk N looks for the lines of another chunk.
 tools/cloud/session.sh logs "$N"
 ```
 
-After step 4 passes, version N is the one for the owner's phone test (route C1 of chunk 1 in the Yard Toy Contract). Steps 6 and 7 need two permissions the key does not have yet (`universe:write`, `universe:read`); each is one owner request (D54 item 17). If Roblox refuses the log calls for a private one-player game, a Studio console (Route B) is the fallback.
+After steps 4 and 4b pass, version N is the one for the owner's phone test (route C1 of chunk 2 in the Yard Toy Contract). Steps 6 and 7 need two permissions the key does not have yet (`universe:write`, `universe:read`); each is one owner request (D54 item 17). If Roblox refuses the log calls for a private one-player game, a Studio console (Route B) is the fallback.
 
 `publish.sh` records the published game build in `tools/cloud/live.json`. Commit that file after a publish: `task.sh` reads it to tell whether the files you are testing are the ones that are live, and warns when it cannot tell.
 
@@ -81,17 +89,18 @@ Later, not part of Stage 0: `tools/cloud/task.sh tools/cloud/tasks/smoke3.luau "
 | `check_access.sh` | Two read-only calls: is the key accepted, are the ids right. `--diagnose` for a refused key |
 | `publish.sh` | Runs `tools/verify.sh`, copies `build/game.rbxl` to a private folder and uploads the copy, waits for Roblox to process it, prints the version number and records it in `live.json`. `--saved` saves without publishing. `--legacy` uses the older endpoint if the first is refused |
 | `live.json` | Committed. The last game build published to the DEV place: place, version, sha256 of the bytes, size, time. The entry for version 5 was reconstructed by rebuilding commit 71da360 (same size as the upload) |
-| `session.sh restart`, `session.sh logs [version]` | Restarts the servers; reads the `[Glowyard]` lines and failures (errors and caught handler failures) from the live server and client logs of a version |
+| `session.sh restart`, `session.sh logs [--chunk N] [version]` | Restarts the servers; reads the `[Glowyard]` lines and failures (errors and caught handler failures) from the live server and client logs of a version, checks both BOOT-OK lines of the chunk in `golden.json` (`boot.chunk`), and lists the `ACT` lines |
 | `task.sh <script.luau> [version]` | Bundles the script, creates a Luau Execution task on that version, waits, prints the returned table (stdout, JSON) and the log lines (stderr), then has `compare.luau` judge the result |
 | `specs.sh` | Uploads the spec place, runs every spec in it, compares with Lune, puts the game build back |
 | `tasks/kit.luau` | The code both sides share: the probe that computes the golden values, the comparison, and the pass rules. It runs under Lune and is pasted into every task |
 | `tasks/smoke1.luau` | SMOKE-1. Requires the pure modules by instance path (27 today), runs the probe, reports the environment |
 | `tasks/chunk1.luau` | CHUNK-1, the Route A check of Yard Toy chunk 1. Requires every module the chunk 1 boot scripts require. Calls `ToyWorld.init()`, opens two slots with `YardService.open` and fixed values (`Kit.CHUNK1`), describes both plots, closes the first, opens again (it must get Plot1 back), opens until the ninth returns nil, counts the instances by class, looks for anything the server must not draw, closes everything. Returns the facts, the plot each open got, the owner attributes and the Lighting values |
+| `tasks/chunk2.luau` | CHUNK-2, the Route A check of Yard Toy chunk 2. Requires every module the chunk 2 boot scripts require (BuildController is new). Reads the three project-file properties (`DevTouchMovementMode`, `DevComputerMovementMode`, `ScreenOrientation`). Opens one slot and sends the twelve actions of `Kit.CHUNK2` through `YardService.act` with fixed `now` values: place a mirror at (3,3) with `o = 1`, flip, flip back, the other two bag mirrors, a fourth (`none_in_bag`), five junk actions (nil, a number, `{}`, a bad code, a NaN coordinate), then an act on the closed slot. Returns every outcome, the `Layout`, `Rate` and `YardSize` after it, and the `ACT` line `YardService.actLine` makes. Judged against Lune and against the contract's own values (`Kit.chunk2Contract`: Layout `m1@3,3;c1@3,5`, `m0@3,3;c1@3,5`, back; Rate 1.15, 0, 1.15) |
 | `tasks/smoke3.luau` | SMOKE-3. One DataStore key set, read, removed and read again in a throwaway store. Belongs to chunk 6 |
 | `tasks/run_specs.luau` | Runs the spec modules of the spec place with TestKit and returns counts and failure messages per spec |
 | `make_golden.luau` | Lune. Computes every expected value from the real modules and writes `build/cloud/golden.json` |
-| `engine_standin.luau` | Lune. Lets the real game modules run against the built place file: stands in for the few engine methods Lune lacks (GetPivot, GetBoundingBox, WaitForChild, GetServerTimeNow, the remotes, Players, RunService). One DataModel for server and client. Not Roblox |
-| `dryrun_chunk1.luau` | Lune. Both chunk 1 boot scripts through `engine_standin.luau`: the server boots, one player joins, the client draws, the player leaves. Checks both BOOT-OK lines and the client's part counts against Lune. `selftest.luau` runs it. Not Roblox |
+| `engine_standin.luau` | Lune. Lets the real game modules run against the built place file: stands in for the few engine methods Lune lacks (GetPivot, GetBoundingBox, WaitForChild, GetServerTimeNow, the remotes, Players, RunService with BindToRenderStep, UserInputService input events, TweenService, a pinhole `Camera:ScreenPointToRay` on a 667 x 375 screen, and a `CFrame.lookAt` that matches Roblox's, since Lune's points the wrong way). It can hold an `InvokeServer` back, which stands in for network delay. Every remote hands the receiver copies of its tables, both ways, as Roblox does. One DataModel for server and client. Not Roblox |
+| `dryrun_chunk2.luau` | Lune. Both boot scripts through `engine_standin.luau`: the server boots, one player joins, the client draws, the redraw rule, then taps. A touch on the screen point of tile (3,3) goes through BuildController, the camera ray, `YardView.tileUnder`, `SessionController.act`, the Act remote and `YardService.act`. While the remote call is held back, the client must already show the new beam (rule S1) and the server must not; afterwards both must agree. A second tap flips the mirror; then the four corner tiles must reach the server as exactly those tiles. Then rule S5 (a flip the server refuses is undone at once and the tile flashes), rule S4 (an older `data` during a wait does not undo a place), the `Act` handler's key limit (8 keys refused, 7 accepted) and the cleaning of the `ACT` line's fields. `no_reply` is not covered (it takes 10 s). `selftest.luau` runs it. Not Roblox |
 | `bundle.luau` | Lune. Pastes the kit and the expected values into a task script, and checks that the result compiles |
 | `compare.luau` | Lune. Applies the pass rules on the build machine to what Roblox returned |
 | `selftest.luau` | Lune. Runs the task scripts against the built place file with stand-ins. `tools/verify.sh` runs it. Not an engine run |
@@ -116,14 +125,14 @@ Everything else a run produces is under `build/cloud/`, which Git ignores: `gold
 
 ## How a check is judged
 
-1. `make_golden.luau` computes the expected values under Lune from the files as they are now. Nothing is typed in: the probe values come from the real modules, the list of modules and the spec list come from the trees Rojo builds, the chunk 1 plot facts come from the same `Game` sessions and blueprint calls `YardService` and `ToyWorld` make (plot origins from `PlotGrid`), the boot module list is read from the two `Main` files, the Lighting values come from `default.project.json`. The fixed inputs of the chunk 1 script (player keys, names, `now`) are `Kit.CHUNK1`, shared by both sides.
+1. `make_golden.luau` computes the expected values under Lune from the files as they are now. Nothing is typed in: the probe values come from the real modules, the list of modules and the spec list come from the trees Rojo builds, the chunk 1 plot facts come from the same `Game` sessions and blueprint calls `YardService` and `ToyWorld` make (plot origins from `PlotGrid`), the boot module list is read from the two `Main` files, the Lighting values come from `default.project.json`. The fixed inputs of the chunk 1 script (player keys, names, `now`) are `Kit.CHUNK1`, shared by both sides. The chunk 2 actions are `Kit.CHUNK2`; under Lune they go straight through `Game.settle` and `Game.dispatch`, and `make_golden.luau` stops if Lune's own results differ from the values the contract names (`Kit.CHUNK2.contract`), so a change in the rules cannot quietly become the expected value.
 2. `bundle.luau` pastes those values and `tasks/kit.luau` into the task script. A task can only require what is inside the place, so everything else has to travel with it.
 3. Inside Roblox the task gathers facts, applies the pass rules, prints one line (`SMOKE-1 OK ...` or `SMOKE-1 FAIL ...` followed by the reasons) and returns one table with `ok` and `problems`.
 4. Back here, `compare.luau` applies the same rules to the returned facts. So the verdict does not rest on the line the engine printed.
 
 `task.sh` warns if the source files have changed since the version was published, and also when `live.json` has no record of that version, because then a difference could be an edit and not Roblox.
 
-**What a task is, and what the scripts avoid.** A task is not a running game: no Script has run, there is no player, and `RunService:IsRunning()` is false. Nobody has confirmed that a waiting call is ever resumed there. So SMOKE-1, CHUNK-1 and the spec run do not wait for anything: no `task.wait`, no `WaitForChild`, no DataStore call. SMOKE-3 has to wait, because DataStore calls do. Its guard is the task's own time limit (90 seconds, the `--@timeout` line in the script): if a call never comes back, Roblox ends the task and the log shows the last step reached.
+**What a task is, and what the scripts avoid.** A task is not a running game: no Script has run, there is no player, and `RunService:IsRunning()` is false. Nobody has confirmed that a waiting call is ever resumed there. So SMOKE-1, CHUNK-1, CHUNK-2 and the spec run do not wait for anything: no `task.wait`, no `WaitForChild`, no DataStore call. SMOKE-3 has to wait, because DataStore calls do. Its guard is the task's own time limit (90 seconds, the `--@timeout` line in the script): if a call never comes back, Roblox ends the task and the log shows the last step reached.
 
 ## The spec run
 
@@ -181,15 +190,16 @@ The contract has since been updated to these names.
 Checked on the build machine:
 - The shell scripts pass `bash -n` and ShellCheck 0.11.
 - The task scripts pass the strict type check against Roblox's API definitions, bundle, and compile.
-- `selftest.luau`: SMOKE-1, CHUNK-1 and the spec run execute under Lune against the place files Rojo built, report OK, and report FAIL when one expected value is changed. CHUNK-1 runs the real `ToyWorld` and `YardService` from the place's module sources, through `engine_standin.luau`; only the engine methods Lune lacks are stood in for (the list is at the top of that file).
-- `dryrun_chunk1.luau` (run by `selftest.luau`): both chunk 1 boot scripts run under the same stand-in, one player joins, both BOOT-OK lines print, and the client's parts under `Plot1.Client.Pieces` and `Plot1.Client.Beam` equal the Lune counts. Server and client share one DataModel there, so it cannot show that the `Client` folder stays on the client; route B of chunk 1 checks that.
+- `selftest.luau`: SMOKE-1, CHUNK-1, CHUNK-2 and the spec run execute under Lune against the place files Rojo built, report OK, and report FAIL when one expected value is changed. CHUNK-1 and CHUNK-2 run the real `ToyWorld` and `YardService` from the place's module sources, through `engine_standin.luau`; only the engine methods Lune lacks are stood in for (the list is at the top of that file). It also changes one contract value at a time in a copy of Lune's chunk 2 steps and requires `Kit.chunk2Contract` to object.
+- `dryrun_chunk2.luau` (run by `selftest.luau`): both boot scripts run under the same stand-in, one player joins, both BOOT-OK lines print with `chunk=2`, the client's parts under `Plot1.Client.Pieces` and `Plot1.Client.Beam` equal the Lune counts, and the taps described in the table above behave. Server and client share one DataModel there, so it cannot show that the `Client` folder stays on the client; route B of chunk 1 checks that. The stand-in camera has no top-bar inset and the tap's screen point is worked out with the same pinhole model, so the dry run proves the wiring, not Roblox's camera.
 - `mocktest.sh`: the shell scripts, driven against a stand-in on this machine, send the upload as the guide describes it, follow the polling, wait out a 429, read a two-page log, put the game back after a spec run, and exit with the documented codes on a rejected file, a refused key, a failed task and a task that never finishes.
 - Every endpoint, field name, permission and limit was taken from Roblox's Open Cloud description and publishing guide. The operation names are quoted at the top of each script.
 
 Confirmed against Roblox on 2026-12-15, with the scripts as they were then (vault note "Verified in Engine"): the Assets upload with `published: true` and its operation, the key sent from `ROBLOX_API_KEY` (the Build Log says so), a task on a named version returning its table and its log, `game.PlaceVersion` 5 inside a task on version 5, and `./` and `../` requires.
 
 Not verified:
-- Anything of chunk 1 in Roblox: `tasks/chunk1.luau`, both chunk 1 boot lines, the `PIVOT` line, and `session.sh logs` reading them. `mocktest.sh` covers `chunk1`, the new boot lines and a caught handler failure, and passed on 2026-12-15 against the local stand-in only.
+- A BOOT-OK, PIVOT or ACT line read from a real session's log by `session.sh logs` (all are `warn` since version 7).
+- Anything of chunk 2 in Roblox: `tasks/chunk2.luau`, the `chunk=2` boot lines, the `ACT` lines in a real server log, and `session.sh logs` reading them. `mocktest.sh` covers `chunk2`, the chunk number from `golden.json`, `--chunk` and the `ACT` listing against the local stand-in only.
 - Anything changed since: the private copy, exit code 5, the committed `live.json`, the stricter `dev.env` reader, the skip rule. Only the stand-in has seen them.
 - `session.sh`: that the restart and the three log endpoints (two BETA, one EXPERIMENTAL) accept the key and answer in the shape the description gives, and that a private one-player game's logs are kept at all.
 - The proxy route for the key (a placeholder replaced by the network proxy), `--saved`, `--legacy`, and a 429 from the real service.

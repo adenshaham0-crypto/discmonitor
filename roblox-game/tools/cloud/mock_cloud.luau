@@ -26,6 +26,7 @@ local VERSION = 7
 local RESULT_FILES = {
 	smoke1 = "build/cloud/selftest/smoke1.task.json",
 	chunk1 = "build/cloud/selftest/chunk1.task.json",
+	chunk2 = "build/cloud/selftest/chunk2.task.json",
 	specs = "build/cloud/selftest/run_specs.task.json",
 }
 
@@ -41,6 +42,18 @@ local function json(status: number, value: any, headers: { [string]: string }?):
 		all[name] = text
 	end
 	return { status = status, headers = all, body = serde.encode("json", value) }
+end
+
+-- What the boot lines say: the chunk number and the client's part counts, from golden.json if it is there.
+local function bootFacts(): (number, number, number)
+	local chunk, pieces, beam = 2, 5, 2
+	if fs.isFile("build/cloud/golden.json") then
+		local boot = serde.decode("json", fs.readFile("build/cloud/golden.json")).boot
+		if type(boot) == "table" then
+			chunk, pieces, beam = boot.chunk, boot.pieces, boot.beam
+		end
+	end
+	return chunk, pieces, beam
 end
 
 local uploadedPublished = true
@@ -217,11 +230,16 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				nextPageToken = "logs page two",
 			})
 		end
+		local chunk = bootFacts()
+		-- The boot line and the ACT lines are warn lines (severity 2): Roblox keeps only Warning and Error.
 		local logs = {
 			entry(
-				`[Glowyard] BOOT-OK side=server stage=1 chunk=1 plots=1 maxPlots=8 plot=Plot1 base=39 parts=40 pieces=0 beam=0 placeVersion={smVersion}`,
-				0
+				`[Glowyard] BOOT-OK side=server stage=1 chunk={chunk} plots=1 maxPlots=8 plot=Plot1 base=39 parts=40 pieces=0 beam=0 placeVersion={smVersion}`,
+				2
 			),
+			entry("[Glowyard] ACT plot=1 type=place x=3 y=3 ok=true reason=- layout=m1@3,3;c1@3,5", 2),
+			entry("[Glowyard] ACT plot=1 type=flip x=3 y=3 ok=true reason=- layout=m0@3,3;c1@3,5", 2),
+			entry("[Glowyard] ACT plot=1 type=place x=1 y=1 ok=true reason=- layout=m0@1,1;m0@3,3;c1@3,5", 2),
 		}
 		if scenario == "boot-error" then
 			table.insert(logs, entry("mock: ServerScriptService.Server.Main:3: attempt to index nil", 3))
@@ -250,11 +268,7 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/aaaaaaaa%-bbbb%-cccc%-dddd%-eeeeeeeeeeee/logs$"
 		)
 	then
-		local pieces, beam = 5, 2
-		if fs.isFile("build/cloud/golden.json") then
-			local client = serde.decode("json", fs.readFile("build/cloud/golden.json")).chunk1.client
-			pieces, beam = client.pieces, client.beam
-		end
+		local chunk, pieces, beam = bootFacts()
 		local logs = { { message = "mock: client starting", severity = 0, stackTrace = "" } }
 		if scenario == "handler-warn" then
 			-- A handler failure Signal caught and reported with warn: Warning severity, no [Glowyard] prefix.
@@ -267,12 +281,12 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 		if scenario ~= "boot-error" then
 			table.insert(logs, {
 				message = "[Glowyard] PIVOT plot=Plot1 client=0,0,0 expected=0,0,0 match=true",
-				severity = 0,
+				severity = 2,
 				stackTrace = "",
 			})
 			table.insert(logs, {
-				message = `[Glowyard] BOOT-OK side=client stage=1 chunk=1 plot=Plot1 pieces={pieces} beam={beam} pivot=0,0,0`,
-				severity = 0,
+				message = `[Glowyard] BOOT-OK side=client stage=1 chunk={chunk} plot=Plot1 pieces={pieces} beam={beam} pivot=0,0,0`,
+				severity = 2,
 				stackTrace = "",
 			})
 		end

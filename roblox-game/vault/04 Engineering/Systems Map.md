@@ -25,10 +25,20 @@ Every module of the game, what it is for, where it stands, and which stage of th
 
 The stage is where the module is first needed. For the glue modules it is my reading of the chunk list in the plan. Which of them the Toy uses, and in what reduced form, is settled by [[Yard Toy Contract]], which is the first step of Stage 1 and builds on [[First Playable Contract]].
 
-**Counts today:** 53 source files. 13 are skeletons. `tools/verify.sh` passes with 554 specs in 24 files and builds the place file.
+**Counts today:** 54 source files. 12 are skeletons. `tools/verify.sh` passes with 574 specs in 25 files and builds the place file.
 
 > [!note] Yard Toy chunk 1 (2026-12-15, later)
-> Chunk 1 is written and passes every check on the build machine (Lune specs, the CHUNK-1 task against a stand-in, a dry run of both boot scripts). **None of it has run in Roblox.** Place version 5 holds the Stage 0 code, not chunk 1. The rows below marked "chunk 1" describe code that is newer than anything in [[Verified in Engine]].
+> Chunk 1 is written and passes every check on the build machine (Lune specs, the CHUNK-1 task against a stand-in, a dry run of both boot scripts). It then passed on place version 7: the CHUNK-1 task, and the owner's iPhone 16 drew the yard and beam from the `data` key ([[Verified in Engine]]).
+
+> [!note] Yard Toy chunk 2 (2026-12-15, later still)
+> Chunk 2 is written and passes every check on the build machine: Lune specs, the CHUNK-2 task against a stand-in, and a dry run in which a tap on tile (3,3) goes through the camera, BuildController, SessionController, the `Act` remote and YardService. **None of chunk 2 has run in Roblox.** The rows below marked "chunk 2" describe code that is newer than anything in [[Verified in Engine]].
+>
+> What chunk 2 added, in one place:
+> - **New module:** `Shared/World/YardView` (pure, 12 cases): the fixed camera pose, the tap-to-tile maths and the tile size on screen.
+> - **Changed modules:** `Game.bestOrientation` (pure); `YardService` handles the `Act` remote and writes one `ACT` line per call; `SessionController.act` (rules S1 to S5); `BuildController` (Yard View camera, tap and hold, place and flip); `YardRenderer.flash` and `origin`; `YardBlueprint` makes the `BeamEnd_<n>` marker a small cap.
+> - **State:** no new state keys. The client still gets `ready`, `plot`, `data` and `glow`. New remote: `Act` (client to server, answers with the outcome, 10 a second, bursts of 20). The client's mirror may run ahead of `data` while an `Act` waits, and goes back to the server's `data` when the server refuses.
+> - **Project file:** default touch and computer controls off (`Scriptable`), screen pinned to landscape (`LandscapeSensor`).
+> - **Not yet built:** HUD, tray, Glow ticking, buying (chunk 3 on).
 
 ## Foundation (concept-independent)
 | Module | Kind | Purpose | Here | In Roblox | Stage |
@@ -74,7 +84,7 @@ The stage is where the module is first needed. For the glue modules it is my rea
 | `Shared/Logic/Stars` | when and where stars fall, Beacon charge | 🔲 The Toy needs a scripted first star (D27). The Beacon maths changes to count active players (D38). | loaded on v5 | Stage 1 Toy (Beacon part: Stage 2) |
 | `Shared/Logic/Entitlements` | live ownership to effective perks | 🟡 18 tests pass, not reviewed | loaded on v5 | Stage 2 |
 | `Shared/Logic/ShopRules` | Time Skip value, the daily Time Skip guard, the bought-Aurora queue cap, the Starter Kit allowance | 🟡 42 tests pass, not reviewed. The Starter Kit part describes the old kit (D36). The reworked kit's 1-hour skip must not count against the daily guard (D54 item 19); the code does not know that yet. | loaded on v5 | Stage 2 |
-| Tap-to-tile | ray through the tap, plot-local plane, `tileAt` (D50) | ⬜ `YardBlueprint.tileAt` covers the flat part. The rest is the new pure module `YardView` (Shared/World), per [[Yard Toy Contract]] 4.5. | no | Stage 1 Toy |
+| Tap-to-tile | ray through the tap, plot-local plane, `tileAt` (D50) | 🟡 chunk 2: the pure module `YardView` (Shared/World) with a 12-case spec: camera pose, `hitPlane`, `tileUnder`, `tilePixels` ([[Yard Toy Contract]] 4.5). At 667 x 375 the smallest tile is 61.3 px at 5x5, 51.5 at 6x6, 44.5 at 7x7, 39.1 at 8x8 | no | Stage 1 Toy |
 | Action recorder and replay | record each test session's actions; replay them offline through `Game` and the solver (D33) | ⬜ | no | Stage 1 Toy |
 | Config flags reader | every product, pass perk and hint delay reads a remote flag, with a fallback to Balance (D32). The server sends overrides to the client in the existing `live` key of the state sync, and the client applies them to its copy of Balance before it computes prices (D54 item 30). | ⬜ | no | Stage 2 |
 | `Shared/Logic/Daily` | Daily Beam and Today's modifier from the date | ⬜ | no | later (the default first update, D40) |
@@ -87,13 +97,13 @@ Rows removed from the older map: `Shared/Logic/Progress` (split into `Goals` and
 ## Game glue
 | Module | Purpose | Here | In Roblox | Stage |
 |---|---|---|---|---|
-| `Server/Main.server` | boot order | 🟡 Boot is staged (D54 item 14). Chunk 1 boot: `Net.setupServer`, `StateService`, `ToyWorld.init`, `YardService`, then the server `BOOT-OK ... chunk=1` line. The full Stage 2 boot order stays in [[First Playable Contract]]. | the Stage 0 version ran on v5; the chunk 1 version has not run | Stage 1 Toy (chunk 1) |
-| `Client/Main.client` | boot order | 🟡 chunk 1 boot: `StateController`, `SessionController`, `YardRenderer` (every init, then every start), then the client `BOOT-OK ... chunk=1` line after the first draw, or `BOOT-FAIL` after 60 s. Ran only in the Lune dry run | no | Stage 1 Toy (chunk 1) |
+| `Server/Main.server` | boot order | 🟡 Boot is staged (D54 item 14). Chunk 2 boot: the same modules as chunk 1 (`Net.setupServer`, `StateService`, `ToyWorld.init`, `YardService`, which now also handles `Act`), then the server `BOOT-OK ... chunk=2` line, a `warn`. The full Stage 2 boot order stays in [[First Playable Contract]]. | the chunk 1 version ran on v7 (no error in the server log; its `BOOT-OK` was a `print` then, so the log did not keep it); the chunk 2 version has not run | Stage 1 Toy (chunk 2) |
+| `Client/Main.client` | boot order | 🟡 chunk 2 boot: `StateController`, `SessionController`, `YardRenderer`, `BuildController` (every init, then every start), then the client `BOOT-OK ... chunk=2` line (a `warn`) after the first draw, or `BOOT-FAIL` after 60 s. The project file turns the default controls off and pins landscape (contract 4.5). Ran only in the Lune dry run | the chunk 1 version drew the yard on the owner's iPhone 16 (v7); the chunk 2 version has not run | Stage 1 Toy (chunk 2) |
 | `Server/Services/ToyWorld` | the world: plots in a row, each with a server-built Base and a Spawn; `init`, `plot`, `plots`, `rebuildBase`, `free`, `describe`, `origin` ([[Yard Toy Contract]] chunk 1). `buildStage0` is deleted | 🟡 276 lines, type-checks, passes the CHUNK-1 task against the stand-in | the Stage 0 version ran on v5; the chunk 1 version has not run | Stage 1 Toy; replaced by `WorldService` in Stage 2 |
-| `Client/Controllers/YardRenderer` | draws the local player's `Client/Pieces` and `Client/Beam` from the mirror; redraws only when plot, size, seed or layout changed; `tileToWorld`, `drawn`, `lastDraw` | 🟡 174 lines, type-checks. The dry run checks its part counts and the redraw rule (same data: no redraw; new layout: one redraw with Lune's counts) | no | Stage 1 Toy (chunk 1) |
-| `Client/Controllers/BuildController` | Yard View camera, tap to tile, edits (D50) | 🔲 | no | Stage 1 Toy (chunk 2) |
-| `Client/Controllers/SessionController` | the client's read-only mirror of the server's session; applies cheap reversible actions at once (D50) | 🟡 chunk 1 part built: mirror, `changed`, `plotChanged`, `glow`, `lifetimeGlow`, `plot`, `owns`. `act` still throws (chunk 2) | no | Stage 1 Toy |
-| `Server/Services/YardService` | sessions and plots: the core `open`, `close`, `act`, `tick` (no Player needed) and the player layer `start`, `session`, `plotOf`, `publish`, `onOpened`, `onClosing` | 🟡 277 lines, type-checks, passes the CHUNK-1 task against the stand-in. `act` and `tick` are written but only chunk 2 and 3 wire them to remotes and the loop. `setAurora` keeps throwing | no | Stage 1 Toy (8 plots, no saving); Stage 2 adds saving |
+| `Client/Controllers/YardRenderer` | draws the local player's `Client/Pieces` and `Client/Beam` from the mirror; redraws only when plot, size, seed or layout changed; `tileToWorld`, `drawn`, `lastDraw` | 🟡 type-checks. The dry run checks its part counts and the redraw rule (same data: no redraw; new layout: one redraw with Lune's counts). Chunk 2 adds `flash(x, y, "good" | "bad")` and `origin(plot)` | the chunk 1 version drew on the owner's iPhone 16 (v7) | Stage 1 Toy (chunks 1, 2, 5) |
+| `Client/Controllers/BuildController` | Yard View camera, tap to tile, edits (D50) | 🟡 chunk 2: everything in contract 4.5 but the star branch. Type-checks; the Lune dry run drives it with simulated touches through a stand-in camera | no | Stage 1 Toy (chunks 2 to 5) |
+| `Client/Controllers/SessionController` | the client's read-only mirror of the server's session; applies cheap reversible actions at once (D50) | 🟡 built: mirror, `changed`, `plotChanged`, `glow`, `lifetimeGlow`, `plot`, `owns`, and (chunk 2) `act` with rules S1 to S5. The dry run checks S1, S4 and S5; `no_reply` only by hand | the chunk 1 part ran on v7 | Stage 1 Toy |
+| `Server/Services/YardService` | sessions and plots: the core `open`, `close`, `act`, `tick` (no Player needed) and the player layer `start`, `session`, `plotOf`, `publish`, `onOpened`, `onClosing` | 🟡 type-checks, passes the CHUNK-1 and CHUNK-2 tasks against the stand-in. Chunk 2 wires `act` to the `Act` remote (10 a second, bursts of 20) with one `ACT` log line per call. The line's fields keep only printable ASCII, so a client cannot write control codes into it. The dry run checks the 8-key limit. `tick` is wired in chunk 3. `setAurora` keeps throwing | the chunk 1 part passed CHUNK-1 on v7; chunk 2 has not run | Stage 1 Toy (8 plots, no saving); Stage 2 adds saving |
 | `Client/UI/Hud` | Glow and rate, goal chip, piece tray, selected-piece bar | 🔲 The contract's HUD has about ten things on screen at once. D45 cuts the first session down and reveals the rest when relevant. | no | Stage 1 Toy (Beacon meter, Sunrise and Shop buttons: Stage 2) |
 | `Client/Controllers/FxController` | bursts, number pops, Aurora sky | 🔲 | no | Stage 1 Toy for the star; Stage 2 for the Aurora |
 | `Server/Services/WorldService` | builds the public world and each plot's base | 🔲 | no | Stage 2 (eight plots, a minimal ring) |
@@ -105,13 +115,13 @@ Rows removed from the older map: `Shared/Logic/Progress` (split into `Goals` and
 | `Server/Services/StoreService` | product handlers on top of MonetizationService | 🟡 450 lines, type-checks, no spec, not reviewed. It requires `EventsService`, `WorldService` and `YardService`, which are skeletons. | no | Stage 2 |
 | `Server/Services/LeaderboardService` | boards | ⬜ | no | later (plaza boards are deferred, D40) |
 
-The 13 skeletons are: `Goals`, `Stars`, `WorldGen`, `WorldService`, `EventsService`, `BuildController`, `FxController`, `Kit`, `Toast`, `Hud`, `ShopPanel`, `AwayPanel`, `SunrisePanel`.
+The 12 skeletons are (BuildController stopped being one in chunk 2): `Goals`, `Stars`, `WorldGen`, `WorldService`, `EventsService`, `FxController`, `Kit`, `Toast`, `Hud`, `ShopPanel`, `AwayPanel`, `SunrisePanel`.
 
 ## Tooling
 | Tool | Purpose | Status |
 |---|---|---|
 | `tools/verify.sh` | one command: format, type-check, tests, build. The fast guard before every engine run ([[Testing Without Studio]]). | ✅ passes |
-| `tests/` kit and runner | unit tests under Lune | ✅ 554 passing in 24 spec files |
+| `tests/` kit and runner | unit tests under Lune | ✅ 574 passing in 25 spec files |
 | `tests/specs/Pacing.spec` | fails the build if the pacing drifts | ✅ 20 tests. Since the D28 refit it asserts the first-ten-minutes targets, that every derived price matches `tools/lab/Derive.luau`, and that the five upgrade prices frozen by D29 are unchanged. Its reading of the three-minute rule is open for the lead ([[Yard Toy Contract]] chunk 4). "A new thing" in its assertion is defined in D54 item 24. It needs Lune, so the in-engine spec run lists it as skipped (D54 item 12). |
 | `tests/lib/ServerSandbox` | stand-ins for Roblox services, meant to run the save and store services under Lune | 🟡 594 lines, used by no spec. Parked and untouched until the Stage 2 review of the save and store services, which either uses it for unit tests of the locking and retry logic or deletes it. It is not extended before then (D54 item 11). |
 | `tools/preview.luau` | render a Blueprint to PNG | ✅ |
@@ -123,10 +133,11 @@ The 13 skeletons are: `Goals`, `Stars`, `WorldGen`, `WorldService`, `EventsServi
 | `tools/lab/tables` | prints the tables in [[Economy and Balance]] from the config | ✅ |
 | `tools/cloud/publish.sh`, `task.sh`, `check_access.sh` | publish the place, run a Luau task in a version, check the key ([[Real Engine Testing]], Route A) | ✅ used on 2026-12-15 for version 5 (SMOKE-1, SMOKE-2 passed). Changed after a review since; the changes have run only against a stand-in on this machine |
 | `tools/cloud/tasks/smoke1`, `kit`, `make_golden`, `compare` | the task scripts and the expected values, computed from the files | ✅ SMOKE-1 passed on version 5. `smoke2` is deleted: chunk 1 removed `buildStage0`, and `tasks/chunk1` took over its job |
-| `tools/cloud/tasks/chunk1` | CHUNK-1, the Route A check of chunk 1: plots opened, freed, reused, full at 8 | 🟡 passes against the stand-in; not yet run in Roblox |
-| `tools/cloud/dryrun_chunk1`, `engine_standin` | runs both chunk 1 boot scripts under Lune against a stand-in DataModel: one player joins, the client draws, the redraw rule, the player leaves | ✅ part of `tools/verify.sh`. Proves nothing about Roblox |
-| `tools/cloud/specs.sh`, `tasks/run_specs`, `specs.project.json` | the in-engine spec run (D54 item 12) | 🟡 runs against the stand-in; not yet run in Roblox |
-| `tools/cloud/session.sh` | restart the servers; read the chunk 1 boot lines and failures of a real session's server and client logs. A failure is an Error entry, or a warning from a caught handler failure (`[Signal] handler error`, `[Net] handler`) or `BOOT-FAIL` / `MIRROR-FAIL` | 🟡 runs against the stand-in; not yet run in Roblox. Needs `universe:read` and `universe:write` on the key |
+| `tools/cloud/tasks/chunk1` | CHUNK-1, the Route A check of chunk 1: plots opened, freed, reused, full at 8. Kept as a regression check | ✅ passed on version 7 |
+| `tools/cloud/tasks/chunk2` | CHUNK-2, the Route A check of chunk 2: place, flip, flip back, the bag runs out, junk, a closed slot, through `YardService.act`; compared with Lune and with the values the contract names | 🟡 passes against the stand-in; not yet run in Roblox |
+| `tools/cloud/dryrun_chunk2`, `engine_standin` | runs both boot scripts under Lune against a stand-in DataModel: one player joins, the client draws, the redraw rule, taps on the yard through a stand-in camera and the `Act` remote, rules S4 and S5 with the server changed behind the client's back, the `Act` key limit, the player leaves. Every remote copies its tables, as Roblox does. Replaces `dryrun_chunk1` | ✅ part of `tools/verify.sh`. Proves nothing about Roblox |
+| `tools/cloud/specs.sh`, `tasks/run_specs`, `specs.project.json` | the in-engine spec run (D54 item 12) | ✅ passed on a saved version (8): 22 specs, 508 cases, same counts as Lune |
+| `tools/cloud/session.sh` | restart the servers; read the boot lines (of the chunk the boot files name, via `golden.json`), the `ACT` lines and the failures of a real session's server and client logs. A failure is an Error entry, or a warning from a caught handler failure (`[Signal] handler error`, `[Net] handler`) or `BOOT-FAIL` / `MIRROR-FAIL` | 🟡 on version 7 `restart` passed and `logs` read 4 servers and 3 phone sessions with no failure, but found no `BOOT-OK` line (they were `print` then; now `warn`). Reading a `chunk=2` boot line and `ACT` lines from a real log has not happened yet |
 | `tools/cloud/tasks/smoke3` | one DataStore round trip (chunk 6) | 🟡 not yet run in Roblox |
 
 The home-made headless runtime (`tools/harness/`) is no longer in the tree: it was abandoned under D24 and removed in commit `a05f07d`.

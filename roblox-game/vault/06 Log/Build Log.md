@@ -214,3 +214,55 @@ tools/cloud/session.sh logs "$N"
 ```
 It passes with the server `BOOT-OK ... chunk=1` line, the client `BOOT-OK ... chunk=1 ... pieces=5 beam=2` line, and no failure entry. Note what the PIVOT line says. `session.sh` needs `universe:read` and `universe:write` on the key.
 
+
+## 2026-12-15 - Yard Toy chunk 2: camera, tap a tile, place and flip through the server (not yet run in Roblox)
+
+**What chunk 2 built** ([[Yard Toy Contract]] section 5, chunk 2)
+- The game now opens looking straight down at the player's yard, from a fixed camera that cannot turn or move. The new pure module `YardView` works out where the camera sits and which tile is under a tap.
+- A tap on an empty tile places a mirror from the bag, turned whichever way gives more Glow (`Game.bestOrientation`). A tap on a mirror flips it. A press held for 0.45 s selects a piece; nothing shows that yet.
+- The tap goes to the server through the new `Act` remote. The client draws the change first, so the beam moves at once. If the server says no, the client puts the yard back the way the server has it and flashes the tile red (rules S1 to S5 in the contract, section 4.5).
+- The server writes one `[Glowyard] ACT` line per tap to its log, so the phone test can be read from the log. Every line a check reads is now a `warn`: Roblox's logs keep only warnings and errors.
+- The project file turns the on-screen joystick and jump button off and keeps the screen in landscape.
+- After the owner's note on the chunk 1 screenshot, the beam's end marker is a small cap instead of a big ball.
+- What the builders did differently from the contract is listed in the contract's chunk 2 note.
+
+**Fixes after two reviews** (no blocker or major was found; four minor points)
+- Fixed: the `ACT` line kept control characters a client could send (an escape code, a backspace). Such a line could look different in the lead's terminal, for example hide `ok=false`. Each field now keeps only printable letters, digits and punctuation.
+- Fixed: nothing tested the cases where the server says no, or where an older `data` arrives while a tap waits. The dry run now does both, plus the `Act` handler's limit of fewer than 8 keys and the field cleaning. I broke each rule on purpose once; the dry run failed each time.
+- Found while doing that: the stand-in for Roblox did not copy tables sent from the server to the client, so the client's copy of `data` was the server's own table. Roblox copies them. The stand-in now copies on every remote, both ways.
+- Fixed in the vault: the contract's tile-size estimate (section 4.5) now gives the numbers the code computes: 61.3, 51.5, 44.5 and 39.1 px for 5x5 to 8x8 on a 667 x 375 screen. 7x7 now meets 44 px there.
+- Not changed, added to the phone checklist instead: the camera fills the whole screen height, and Roblox's top bar sits over part of the top row of tiles. Making room for it would make every tile about 15 % smaller. The phone run decides (see the contract's chunk 2 note).
+
+**Checked on the build machine (Lune and stand-ins only)**
+- `tools/verify.sh` passes: formatting, sourcemap, strict type-check, 574 specs in 25 files, both place builds, the cloud selftest.
+- CHUNK-2 against the task stand-in: OK, 12 actions, Layout `m1@3,3;c1@3,5`, then `m0@3,3;c1@3,5`, then back; Rate 1.15, 0, 1.15; the fourth mirror gets `none_in_bag`; no junk action throws.
+- Dry run of both boot scripts: both `BOOT-OK ... chunk=2` lines; a touch on tile (3,3) through the stand-in camera places a mirror that the client draws before the server has it, then a second touch flips it; the four corner touches reach the server as exactly (1,1), (5,1), (1,5), (5,5); then the refusal, waiting, key-limit and field-cleaning cases above.
+- `tools/cloud/mocktest.sh` passes. It talks only to a stand-in on 127.0.0.1.
+
+**Not yet run in Roblox**
+- Nothing from chunk 2.
+- Still **unconfirmed**: that the joystick and jump button are hidden; that the `Act` remote and its rate limit behave as written; the order in which the `Act` answer and the new `data` arrive; whether Roblox's top bar covers or catches taps on the top row; whether one tap on a phone is also reported as a mouse click; how long a tap takes to answer on a phone; `no_reply` (only checked by hand under Lune).
+
+**What the lead runs** (from `/home/user/discmonitor/roblox-game`; close Studio on the DEV place first. Versions 6 and 7 needed `--legacy` to publish, because the key lacks `universe:publish` for the newer route.)
+```
+tools/cloud/check_access.sh
+N=$(tools/cloud/publish.sh --legacy)
+tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk2.luau "$N"
+tools/cloud/session.sh restart
+```
+Only after the CHUNK-2 task passes, the owner does the phone check below. Then:
+```
+tools/cloud/session.sh logs "$N"
+```
+It passes with the server `BOOT-OK ... chunk=2` line, the client `BOOT-OK ... chunk=2 ... pieces=5 beam=2` line, and no failure entry. It also lists the `ACT` lines: expect a place at x=3 y=3, two flips at x=3 y=3, then one line each for x=1 y=1, x=5 y=1, x=1 y=5, x=5 y=5. Note what the `PIVOT` line says.
+
+**The owner's phone check** (the chunk 2 C1 row, in plain steps; hold the phone sideways)
+1. Open DEV - Glowyard. You should look straight down at your yard. Is the whole yard on screen, with nothing cut off by the notch, the rounded corners, or the Roblox buttons along the top edge? Look closely at the top row of tiles.
+2. Tap the middle tile of the yard, where the light beam crosses. A mirror should appear on that tile, and the beam should change at once.
+3. Tap that same mirror two more times. Each tap should turn it. After the first of these taps the crystal below it (on the beam's path) should go dull; after the second it should light up again.
+4. Tap each of the four corner tiles of the yard once: top left, top right, bottom left, bottom right. Something should happen on exactly the tile you tapped: a mirror appears, or the tile flashes red. Say if a corner did nothing, especially the two top ones.
+5. Is there a joystick or a jump button anywhere on screen? Try to make the character walk or jump. It should not move.
+6. Write one sentence about how fast a tap feels (instant, a short pause, slow). Take one screenshot with the mirror on the middle tile.
+Then tell the lead you are done, so the logs can be read.

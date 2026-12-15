@@ -10,7 +10,10 @@
 --   Kit.vec(expected, actual, tol, path, out)   the same for a short list of numbers, with its own tolerance
 --   Kit.find(game, fullName)                    an instance by its full name, or nil
 --   Kit.CHUNK1                                  the fixed script of the chunk 1 check (keys, names, `now`)
---   Kit.checkSmoke1 / checkChunk1 / checkSpecs  the pass rules, applied to what a task returns
+--   Kit.CHUNK2                                  the fixed script of the chunk 2 check (actions, `now`), and the
+--                                               values the contract itself names for it
+--   Kit.chunk2Contract(steps, problems)         those contract values against a list of step results
+--   Kit.checkSmoke1 / checkChunk1 / checkChunk2 / checkSpecs   the pass rules, applied to what a task returns
 --   Kit.verdict(label, summary, problems)       prints "<label> OK ..." or "<label> FAIL ..." and the reasons
 --   the full names below                        where things live in the two places Rojo builds
 
@@ -51,6 +54,143 @@ Kit.CHUNK1 = {
 	-- open is tried at most this many times while filling, so a broken "full" rule cannot loop forever.
 	maxFillTries = 12,
 }
+
+-- The chunk 2 check (Yard Toy Contract, chunk 2, Route A) opens one slot and sends these actions through
+-- YardService.act, one second apart (`now + step number`). tools/cloud/tasks/chunk2.luau runs them in Roblox, and
+-- make_golden.luau runs the same actions straight through Game.settle and Game.dispatch under Lune.
+-- Each `action` is a function so that every run gets a fresh table, and so that nil and NaN can be written down.
+-- A step with `closeFirst` closes the slot before it acts.
+local NAN = 0 / 0
+Kit.CHUNK2 = {
+	now = 1800000000,
+	key = 101,
+	name = "Ada",
+	steps = {
+		{
+			label = "place m at 3,3 o=1",
+			action = function(): any
+				return { type = "place", code = "m", x = 3, y = 3, o = 1 }
+			end,
+		},
+		{
+			label = "flip 3,3",
+			action = function(): any
+				return { type = "flip", x = 3, y = 3 }
+			end,
+		},
+		{
+			label = "flip 3,3 back",
+			action = function(): any
+				return { type = "flip", x = 3, y = 3 }
+			end,
+		},
+		{
+			label = "place m at 1,1 o=0",
+			action = function(): any
+				return { type = "place", code = "m", x = 1, y = 1, o = 0 }
+			end,
+		},
+		{
+			label = "place m at 5,5 o=0",
+			action = function(): any
+				return { type = "place", code = "m", x = 5, y = 5, o = 0 }
+			end,
+		},
+		{
+			label = "a fourth m at 2,2",
+			action = function(): any
+				return { type = "place", code = "m", x = 2, y = 2, o = 0 }
+			end,
+		},
+		{
+			label = "junk: nil",
+			action = function(): any
+				return nil
+			end,
+		},
+		{
+			label = "junk: a number",
+			action = function(): any
+				return 42
+			end,
+		},
+		{
+			label = "junk: {}",
+			action = function(): any
+				return {}
+			end,
+		},
+		{
+			label = "junk: a bad code",
+			action = function(): any
+				return { type = "place", code = "zz", x = 2, y = 2, o = 0 }
+			end,
+		},
+		{
+			label = "junk: a NaN coordinate",
+			action = function(): any
+				return { type = "flip", x = NAN, y = 3 }
+			end,
+		},
+		{
+			label = "act on a closed slot",
+			closeFirst = true,
+			action = function(): any
+				return { type = "flip", x = 3, y = 3 }
+			end,
+		},
+	},
+	-- What the contract itself says (chunk 2, Route A), checked on the engine's steps and on Lune's, so that a
+	-- change in the rules cannot pass by moving both sides at once. Step numbers refer to `steps` above.
+	contract = {
+		layouts = { [1] = "m1@3,3;c1@3,5", [2] = "m0@3,3;c1@3,5", [3] = "m1@3,3;c1@3,5" },
+		rates = { [1] = 1.15, [2] = 0, [3] = 1.15 },
+		reasons = {
+			[6] = "none_in_bag",
+			[7] = "bad_request",
+			[8] = "bad_request",
+			[9] = "bad_request",
+			[10] = "bad_request",
+			[11] = "bad_request",
+			[12] = "bad_request",
+		},
+		-- Steps 1 to 5 must be accepted; every later step refused.
+		accepted = 5,
+	},
+}
+
+-- The contract's own values for chunk 2 against a list of step results ({ ok, reason, layout, rate } each).
+-- make_golden.luau applies it to Lune's steps (and stops if Lune disagrees); checkChunk2 to the engine's.
+function Kit.chunk2Contract(steps: any, problems: { string }, prefix: string)
+	local plan = Kit.CHUNK2
+	if type(steps) ~= "table" or #steps ~= #plan.steps then
+		table.insert(
+			problems,
+			`{prefix}{#plan.steps} steps expected, got {if type(steps) == "table" then #steps else 0}`
+		)
+		return
+	end
+	local contract = plan.contract
+	for index, step in steps do
+		local label = `{prefix}step {index} ({plan.steps[index].label}): `
+		local wantOk = index <= contract.accepted
+		if step.ok ~= wantOk then
+			table.insert(problems, `{label}ok={tostring(step.ok)}, the contract expects ok={tostring(wantOk)}`)
+		end
+		local layout = contract.layouts[index]
+		if layout ~= nil and step.layout ~= layout then
+			table.insert(problems, `{label}Layout {tostring(step.layout)}, the contract expects {layout}`)
+		end
+		local rate = contract.rates[index]
+		if rate ~= nil and not (type(step.rate) == "number" and math.abs(step.rate - rate) <= Kit.TOLERANCE) then
+			table.insert(problems, `{label}Rate {tostring(step.rate)}, the contract expects {rate}`)
+		end
+		local reason = contract.reasons[index]
+		if reason ~= nil and step.reason ~= reason then
+			table.insert(problems, `{label}reason {tostring(step.reason)}, the contract expects {reason}`)
+		end
+	end
+end
 
 -- The spec place (specs.project.json).
 Kit.SPECS_FOLDER = "ReplicatedStorage.Repo.tests.specs"
@@ -418,6 +558,76 @@ function Kit.checkChunk1(expected: any, result: any, problems: { string }, notCo
 	addAll(problems, "tree: ", tree)
 
 	compareLighting(expected, result, problems, notCompared)
+end
+
+-- The ACT log line (Yard Toy Contract 4.6), as YardService.actLine writes it.
+local ACT_PATTERN = "^%[Glowyard%] ACT plot=(%d+) type=(%S+) x=(%S+) y=(%S+) ok=(%a+) reason=(%S+) layout=(%S*)$"
+
+-- Chunk 2, Route A (Yard Toy Contract, chunk 2). `result` is what tools/cloud/tasks/chunk2.luau returns.
+function Kit.checkChunk2(expected: any, result: any, problems: { string }, notCompared: { string })
+	addAll(problems, "require failed: ", result.requireFailed or {})
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+
+	-- Every module the chunk 2 boot scripts require, by full name.
+	local loaded: { string } = {}
+	Kit.diff(expected.bootModules, result.bootModules or {}, 0, "bootModules", loaded)
+	addAll(problems, "boot modules: ", loaded)
+
+	-- The three project-file properties of contract 4.5, as the place carries them.
+	local project: { string } = {}
+	Kit.diff(expected.project, result.project or {}, 0, "project", project)
+	addAll(problems, "differs from the project file: ", project)
+
+	-- No action threw, inside YardService.act or around it.
+	addAll(problems, "threw: ", result.threw or {})
+
+	-- Every outcome and the plot's Layout and Rate after it, against Lune.
+	local steps: { string } = {}
+	Kit.diff(expected.steps, result.steps or {}, Kit.TOLERANCE, "steps", steps)
+	addAll(problems, "differs from Lune: ", steps)
+
+	-- The values the contract names, so a change in the rules cannot hide behind a matching Lune run.
+	Kit.chunk2Contract(result.steps, problems, "contract: ")
+
+	-- One ACT line per action, in the shape of contract 4.6, agreeing with the outcome and the plot.
+	local lines = result.actLines or {}
+	if #lines ~= #(result.steps or {}) then
+		table.insert(problems, `ACT lines: {#lines} for {#(result.steps or {})} actions`)
+	end
+	for index, line in lines do
+		local plot, _, _, _, ok, _, layout = string.match(line, ACT_PATTERN)
+		local step = (result.steps or {})[index]
+		if plot == nil then
+			table.insert(problems, `ACT line {index} is not in the contract's shape: {line}`)
+		elseif type(step) == "table" then
+			if ok ~= tostring(step.ok) then
+				table.insert(problems, `ACT line {index} says ok={ok}, the outcome was ok={tostring(step.ok)}`)
+			end
+			if tonumber(plot) ~= result.plotIndex then
+				table.insert(
+					problems,
+					`ACT line {index} says plot={plot}, the slot is plot {tostring(result.plotIndex)}`
+				)
+			end
+			if not step.closed and layout ~= step.layout then
+				table.insert(
+					problems,
+					`ACT line {index} says layout={layout}, the plot's Layout is {tostring(step.layout)}`
+				)
+			end
+		end
+	end
+
+	-- The server draws no pieces and no beam.
+	addAll(problems, "drawn on the server: ", result.serverDrawn or {})
+	if expected.notes then
+		for _, note in expected.notes do
+			table.insert(notCompared, note)
+		end
+	end
 end
 
 local MAX_FAILURES_SHOWN = 5

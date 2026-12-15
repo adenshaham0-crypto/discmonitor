@@ -15,7 +15,8 @@
 --   Waiting_<x>_<y>  in pieces: one per crystal the beam does not reach
 --   BeamEnd_<n>      in beam: one per segment whose end is not the start of another segment; n is the
 --                    segment's index in result.segments
--- How they look is a greybox guess, settled on screen in chunk 1's engine run.
+-- How they look is a greybox guess. Chunk 1's phone screenshot showed the BeamEnd ball too big: it hid the
+-- crystal next to it. Since chunk 2 it is a small cap just wider than its beam (BEAM_END_EXTRA).
 
 local Balance = require("../Config/Balance")
 local Palette = require("../Config/Palette")
@@ -29,6 +30,8 @@ local YardBlueprint = {}
 
 YardBlueprint.TILE = 6
 YardBlueprint.BEAM_HEIGHT = 2.4
+-- How much wider than its beam the BeamEnd cap is, in studs.
+YardBlueprint.BEAM_END_EXTRA = 0.2
 local TILE = YardBlueprint.TILE
 local MAX = Balance.MAX_YARD
 local HALF = (MAX + 1) / 2
@@ -297,6 +300,11 @@ function YardBlueprint.pieces(
 	return bp
 end
 
+-- Thickness of a beam bar: thin after a prism, thick while focused by a lens.
+local function beamThickness(power: number): number
+	return math.clamp(0.25 + 0.2 * power, 0.2, 0.9)
+end
+
 function YardBlueprint.beam(result: BeamSim.Result): Blueprint.Blueprint
 	local bp = Blueprint.new()
 	local height = YardBlueprint.BEAM_HEIGHT
@@ -305,8 +313,7 @@ function YardBlueprint.beam(result: BeamSim.Result): Blueprint.Blueprint
 		local x2, z2 = YardBlueprint.tileCenter(segment.x2, segment.y2)
 		local length = math.abs(x2 - x1) + math.abs(z2 - z1)
 		if length > 0 then
-			-- Thickness shows strength: thin after a prism, thick while focused by a lens.
-			local thick = math.clamp(0.25 + 0.2 * segment.power, 0.2, 0.9)
+			local thick = beamThickness(segment.power)
 			local horizontal = math.abs(x2 - x1) > 0
 			bp:block(
 				if horizontal then { length, thick, thick } else { thick, thick, length },
@@ -324,7 +331,8 @@ function YardBlueprint.beam(result: BeamSim.Result): Blueprint.Blueprint
 	end
 
 	-- Where the light stops: every segment end that does not start another segment (a wall, a rock, a loop,
-	-- a tunnel mouth). Added after all the bars, so bar n is still bp.parts[n].
+	-- a tunnel mouth). Added after all the bars, so bar n is still bp.parts[n]. A small cap, only a little wider
+	-- than the bar it ends, so it never hides a piece standing next to it.
 	local starts: { [string]: boolean } = {}
 	for _, segment in result.segments do
 		starts[`{segment.x1},{segment.y1}`] = true
@@ -332,7 +340,8 @@ function YardBlueprint.beam(result: BeamSim.Result): Blueprint.Blueprint
 	for index, segment in result.segments do
 		if not starts[`{segment.x2},{segment.y2}`] then
 			local wx, wz = YardBlueprint.tileCenter(segment.x2, segment.y2)
-			bp:ball(1.4, { wx, height, wz }, if segment.power > 1 then Palette.beamFocused else Palette.beam, {
+			local diameter = beamThickness(segment.power) + YardBlueprint.BEAM_END_EXTRA
+			bp:ball(diameter, { wx, height, wz }, if segment.power > 1 then Palette.beamFocused else Palette.beam, {
 				material = "Neon",
 				collide = false,
 				shadow = false,

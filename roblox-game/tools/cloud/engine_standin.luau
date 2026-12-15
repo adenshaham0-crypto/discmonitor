@@ -1,7 +1,7 @@
 --!strict
--- A stand-in for the few engine features the chunk 1 tools need, so the REAL game modules can run under
--- Lune against the place file Rojo built. Used by selftest.luau (the chunk 1 task) and dryrun_chunk1.luau
--- (both boot scripts, one player).
+-- A stand-in for the few engine features the chunk tools need, so the REAL game modules can run under
+-- Lune against the place file Rojo built. Used by selftest.luau (the chunk 1 and chunk 2 tasks) and
+-- dryrun_chunk2.luau (both boot scripts, one player, taps on the yard).
 --
 -- THIS IS NOT ROBLOX AND PROVES NOTHING ABOUT ROBLOX. It catches logic errors (a nil index, a wrong count, a
 -- missing require) before an engine run. What is real here: the instances, their classes, names, properties
@@ -12,8 +12,16 @@
 --   IsClient, Heartbeat fired only when the caller says so), Players (PlayerAdded, PlayerRemoving,
 --   GetPlayers, LocalPlayer), and the remotes: FireClient, FireAllClients, FireServer, InvokeServer,
 --   OnServerEvent, OnClientEvent, OnServerInvoke. Events fired at a client before it listens are queued, as
---   Roblox does. There is ONE client at most, and server and client share ONE DataModel, so anything a
---   client creates is visible to the server here, unlike in Roblox.
+--   Roblox does. Tables sent through any remote, both ways, are copied, as a remote does; `holdInvokes`
+--   keeps a call from reaching the server until the caller lets it go, which stands in for network delay.
+--   Chunk 2 adds: RunService:BindToRenderStep and UnbindFromRenderStep (the bound functions run only when the
+--   caller fires a render step), UserInputService.InputBegan and InputEnded (fired by the caller with a plain
+--   table for the InputObject), TweenService:Create (the tween does nothing; Play and Cancel are accepted),
+--   TweenInfo.new, CFrame.lookAt (Lune's own points the wrong way), and Camera:ScreenPointToRay for a plain
+--   pinhole camera with a VIEWPORT-sized screen and no
+--   top-bar inset (Roblox's own accounts for the inset; that is one of the things a phone run checks).
+--   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
+--   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
 -- Each side ("vm") has its own module cache, as a server and a client do. One world at a time per process.
 
@@ -22,12 +30,16 @@ local luau = require("@lune/luau")
 local roblox = require("@lune/roblox")
 local task = require("@lune/task")
 
+local Vector3 = roblox.Vector3
+
 local Standin = {}
 
 -- Server time at the start of a world: GetServerTimeNow() is this plus the seconds since.
 local SERVER_EPOCH = 1800000000
 -- The longest real time a WaitForChild stand-in waits before it gives up and returns nil.
 local MAX_REAL_WAIT = 2
+-- The screen of the stand-in camera, in pixels: the smallest phone of Yard Toy Contract 4.5, in landscape.
+Standin.VIEWPORT = { 667, 375 }
 
 type Handler = (...any) -> ()
 
@@ -66,9 +78,16 @@ export type World = {
 	playerAdded: any,
 	playerRemoving: any,
 	remotes: { [string]: any },
+	renderSteps: { [string]: { priority: number, fn: (number) -> () } },
+	inputBegan: any,
+	inputEnded: any,
+	-- While true, an InvokeServer waits before it reaches the server. `invokesWaiting` counts the calls held.
+	holdInvokes: boolean,
+	invokesWaiting: number,
 	addPlayer: (userId: number, name: string) -> any,
 	removePlayer: (player: any) -> (),
 	fireHeartbeat: () -> (),
+	fireRenderStep: () -> (),
 }
 
 local active: World? = nil
@@ -133,13 +152,26 @@ local function sameUser(a: any, b: any): boolean
 	return a ~= nil and b ~= nil and a.UserId == b.UserId
 end
 
+-- What a remote does to a table argument: the receiver gets a copy. (Roblox also drops functions, metatables
+-- and mixed keys; nothing here sends those.)
+local function copyArgument(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, item in value do
+		copy[copyArgument(key)] = copyArgument(item)
+	end
+	return copy
+end
+
 -- The engine methods Lune's roblox library does not have. Installed once per process.
 local function install()
 	if installed then
 		return
 	end
 	installed = true
-	local CFrame, Vector3 = roblox.CFrame, roblox.Vector3
+	local CFrame = roblox.CFrame
 
 	roblox.implementMethod("Model", "GetPivot", function(self: any): any
 		local ok, pivot = pcall(function()
@@ -186,20 +218,29 @@ local function install()
 	end)
 
 	-- Remotes.
+	-- Every remote hands the receiver copies of its table arguments (and an invoke's caller copies of the
+	-- answer), so a later change on one side is not seen by the other until it is sent again.
+	local function copyAll(...: any): ...any
+		local args = table.pack(...)
+		for index = 1, args.n do
+			args[index] = copyArgument(args[index])
+		end
+		return table.unpack(args, 1, args.n)
+	end
 	roblox.implementMethod("RemoteEvent", "FireClient", function(self: any, player: any, ...: any)
 		if sameUser(player, world().client) then
-			deliverToClient(remoteOf(self), ...)
+			deliverToClient(remoteOf(self), copyAll(...))
 		end
 	end)
 	roblox.implementMethod("RemoteEvent", "FireAllClients", function(self: any, ...: any)
 		if world().client ~= nil then
-			deliverToClient(remoteOf(self), ...)
+			deliverToClient(remoteOf(self), copyAll(...))
 		end
 	end)
 	roblox.implementMethod("RemoteEvent", "FireServer", function(self: any, ...: any)
 		local player = world().client
 		for _, handler in table.clone(remoteOf(self).server) do
-			task.defer(handler, player, ...)
+			task.defer(handler, player, copyAll(...))
 		end
 	end)
 	roblox.implementProperty(
@@ -228,11 +269,31 @@ local function install()
 		remoteOf(self).invoke = value
 	end)
 	roblox.implementMethod("RemoteFunction", "InvokeServer", function(self: any, ...: any): ...any
+		local current = world()
+		if current.holdInvokes then
+			current.invokesWaiting += 1
+			while current.holdInvokes do
+				task.wait(0.01)
+			end
+			current.invokesWaiting -= 1
+		end
 		local invoke = remoteOf(self).invoke
 		if invoke == nil then
 			error(`engine_standin: {self:GetFullName()} has no OnServerInvoke`, 0)
 		end
-		return invoke(world().client, ...)
+		return copyAll(invoke(current.client, copyAll(...)))
+	end)
+
+	-- A pinhole camera: the ray from the camera's position through pixel (x, y) of a VIEWPORT-sized screen,
+	-- with the camera's vertical FieldOfView. No top-bar inset. Returns a Ray with a unit direction.
+	roblox.implementMethod("Camera", "ScreenPointToRay", function(self: any, x: number, y: number, depth: number?): any
+		local width, height = Standin.VIEWPORT[1], Standin.VIEWPORT[2]
+		local tanHalf = math.tan(math.rad(self.FieldOfView) / 2)
+		local nx = (2 * x / width - 1) * tanHalf * (width / height)
+		local ny = (1 - 2 * y / height) * tanHalf
+		local cframe = self.CFrame
+		local direction = cframe:VectorToWorldSpace(Vector3.new(nx, ny, -1)).Unit
+		return roblox.Ray.new(cframe.Position + direction * (depth or 0), direction)
 	end)
 end
 
@@ -252,6 +313,11 @@ function Standin.world(placeFile: string): World
 		playerAdded = newSignal(),
 		playerRemoving = newSignal(),
 		remotes = {},
+		renderSteps = {},
+		inputBegan = newSignal(),
+		inputEnded = newSignal(),
+		holdInvokes = false,
+		invokesWaiting = 0,
 		addPlayer = function(userId: number, name: string): any
 			local player = roblox.Instance.new("Player")
 			player.UserId = userId
@@ -275,7 +341,24 @@ function Standin.world(placeFile: string): World
 		fireHeartbeat = function()
 			new.heartbeat:Fire(1 / 60)
 		end,
+		-- Runs every bound render-step function once, lowest priority first, as the engine does each frame.
+		fireRenderStep = function()
+			local bound: { { priority: number, fn: (number) -> () } } = {}
+			for _, entry in new.renderSteps do
+				table.insert(bound, entry)
+			end
+			table.sort(bound, function(a, b)
+				return a.priority < b.priority
+			end)
+			for _, entry in bound do
+				entry.fn(1 / 60)
+			end
+		end,
 	}
+	local camera = dataModel:GetService("Workspace").CurrentCamera
+	if camera ~= nil then
+		camera.ViewportSize = roblox.Vector2.new(Standin.VIEWPORT[1], Standin.VIEWPORT[2])
+	end
 	active = new
 	return new
 end
@@ -310,6 +393,23 @@ function Standin.vm(w: World, side: string): Vm
 			return false
 		end,
 		Heartbeat = w.heartbeat,
+		BindToRenderStep = function(_self: any, name: string, priority: number, fn: (number) -> ())
+			assert(type(name) == "string" and type(priority) == "number" and type(fn) == "function")
+			w.renderSteps[name] = { priority = priority, fn = fn }
+		end,
+		UnbindFromRenderStep = function(_self: any, name: string)
+			w.renderSteps[name] = nil
+		end,
+	}
+	local userInput = { InputBegan = w.inputBegan, InputEnded = w.inputEnded }
+	local tweens = {
+		Create = function(_self: any, instance: any, info: any, goal: any): any
+			assert(typeof(instance) == "Instance" and type(info) == "table" and type(goal) == "table")
+			return {
+				Play = function(_tween: any) end,
+				Cancel = function(_tween: any) end,
+			}
+		end,
 	}
 	local players = {
 		PlayerAdded = w.playerAdded,
@@ -328,7 +428,13 @@ function Standin.vm(w: World, side: string): Vm
 			return instance:HasTag(tag)
 		end,
 	}
-	local stubs: { [string]: any } = { RunService = runService, Players = players, CollectionService = collection }
+	local stubs: { [string]: any } = {
+		RunService = runService,
+		Players = players,
+		CollectionService = collection,
+		UserInputService = userInput,
+		TweenService = tweens,
+	}
 	local game = setmetatable({}, {
 		__index = function(_, key: string): any
 			if key == "PlaceVersion" or key == "PlaceId" or key == "GameId" then
@@ -350,11 +456,13 @@ function Standin.vm(w: World, side: string): Vm
 			end
 			local line = prefix .. table.concat(parts, " ")
 			table.insert(w.printed, `{side}: {line}`)
-			-- The boot and PIVOT lines use warn on purpose (Roblox logs keep only Warning and Error), so they are not failures.
+			-- The boot, PIVOT and ACT lines use warn on purpose (Roblox logs keep only Warning and Error), so they are
+			-- not failures.
 			if
 				prefix ~= ""
 				and not string.find(line, "[Glowyard] BOOT-OK", 1, true)
 				and not string.find(line, "[Glowyard] PIVOT", 1, true)
+				and not string.find(line, "[Glowyard] ACT", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end
@@ -372,6 +480,24 @@ function Standin.vm(w: World, side: string): Vm
 		if string.match(name, "^%u") then
 			base[name] = value
 		end
+	end
+	-- Lune 0.10's CFrame.lookAt does not match Roblox: lookAt(origin, (0, 0, -5)) has LookVector (0, 0, 1). Roblox's
+	-- reference: the result is at `at` and its LookVector points at `target`. Built here from fromMatrix, which
+	-- Lune gets right, so the game code that calls CFrame.lookAt (the Yard View camera, the spawn pad) gets the
+	-- frame Roblox would give it.
+	base.CFrame = setmetatable({
+		lookAt = function(at: any, target: any, up: any?): any
+			local look = (target - at).Unit
+			local right = look:Cross(up or Vector3.new(0, 1, 0)).Unit
+			return roblox.CFrame.fromMatrix(at, right, right:Cross(look), -look)
+		end,
+	}, { __index = roblox.CFrame })
+	if base.TweenInfo == nil then
+		base.TweenInfo = {
+			new = function(...: any): any
+				return { args = table.pack(...) }
+			end,
+		}
 	end
 
 	local cache: { [string]: { any } } = {}

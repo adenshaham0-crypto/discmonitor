@@ -632,7 +632,101 @@ return function(t: TestKit.TestKit)
 		end)
 	end)
 
+	t.describe("Game.bestOrientation", function()
+		t.it("turns the starter's first mirror and prism towards the crystal", function()
+			local session = fresh()
+			-- The beam runs east along row 3; the crystal waits at (3,5), to the south.
+			t.expect(Game.bestOrientation(session, "mirror", 3, 3)).toBe(1)
+			t.expect(Game.bestOrientation(session, "prism", 3, 3)).toBe(1)
+		end)
+
+		t.it("picks 0 when 0 is better", function()
+			local data = Game.newData(12345, NOW)
+			data.layout = "c1@3,1"
+			local session = Game.open(data)
+			t.expect(Game.bestOrientation(session, "mirror", 3, 3)).toBe(0)
+			t.expect(Game.bestOrientation(session, "prism", 3, 3)).toBe(0)
+		end)
+
+		t.it("picks 0 on a tie", function()
+			local session = fresh()
+			-- Neither way reaches the crystal, or the beam at all.
+			t.expect(Game.bestOrientation(session, "mirror", 1, 1)).toBe(0)
+			t.expect(Game.bestOrientation(session, "mirror", 5, 5)).toBe(0)
+			t.expect(Game.bestOrientation(session, "mirror", 4, 3)).toBe(0)
+		end)
+
+		t.it("changes nothing", function()
+			local session = rich()
+			Game.place(session, "m", 4, 3, 1)
+			local data = TableUtil.deepCopy(session.data)
+			local pieces = TableUtil.deepCopy(session.pieces)
+			local rate, bestRate = session.yardRate, session.data.bestRate
+			for y = 0, 6 do
+				for x = 0, 6 do
+					Game.bestOrientation(session, "mirror", x, y)
+					Game.bestOrientation(session, "prism", x, y)
+				end
+			end
+			t.expect(session.data).toEqual(data)
+			t.expect(session.pieces).toEqual(pieces)
+			t.expect(session.yardRate).toBe(rate)
+			t.expect(session.data.bestRate).toBe(bestRate)
+			t.expect(Game.check(session)).toBeNil()
+		end)
+
+		t.it("answers 0 for a tile that cannot take the piece, and for junk", function()
+			local session = fresh()
+			local nan = 0 / 0
+			t.expect(Game.bestOrientation(session, "mirror", 3, 5)).toBe(0) -- the crystal is there
+			t.expect(Game.bestOrientation(session, "mirror", 6, 3)).toBe(0) -- outside the 5x5 yard
+			t.expect(Game.bestOrientation(session, "mirror", 0, 3)).toBe(0)
+			local junk: { { any } } = {
+				{ "crystal", 3, 3 },
+				{ "lens", 3, 3 },
+				{ nil, 3, 3 },
+				{ 7, 3, 3 },
+				{ "mirror", nan, 3 },
+				{ "mirror", 3, nan },
+				{ "mirror", 2.5, 3 },
+				{ "mirror", math.huge, 3 },
+				{ "mirror", "3", 3 },
+				{ "mirror", nil, nil },
+			}
+			for _, args in junk do
+				t.expect(Game.bestOrientation(session, args[1], args[2], args[3])).toBe(0)
+			end
+			for key in YardGen.starter().rocks do
+				local x, y = BeamSim.xy(key)
+				t.expect(Game.bestOrientation(session, "mirror", x, y)).toBe(0)
+			end
+		end)
+	end)
+
 	t.describe("Game.dispatch", function()
+		t.it("refuses the chunk 2 junk without throwing or changing anything", function()
+			local session = fresh()
+			local before = TableUtil.deepCopy(session.data)
+			local nan = 0 / 0
+			local junk: { any } = {
+				42,
+				{},
+				{ type = "place", code = "zz", x = 3, y = 3, o = 1 },
+				{ type = "place", code = "m", x = nan, y = 3, o = 1 },
+				{ type = "place", code = "m", x = 3, y = nan, o = 1 },
+				{ type = "flip", x = nan, y = nan },
+				{ type = "place", kind = "mirror", x = nan, y = 3 },
+				{ type = "move", x = 3, y = 5, toX = nan, toY = 5 },
+			}
+			for _, action in junk do
+				local outcome = Game.dispatch(session, action, NOW)
+				t.expect(outcome.ok).toBe(false)
+				t.expect(outcome.reason).toBe(Reason.badRequest)
+			end
+			t.expect(Game.dispatch(session, nil, NOW).reason).toBe(Reason.badRequest)
+			t.expect(session.data).toEqual(before)
+		end)
+
 		t.it("routes every action type", function()
 			local session = rich()
 			t.expect(Game.dispatch(session, { type = "place", code = "m", x = 3, y = 3, o = 1 }, NOW).ok).toBe(true)

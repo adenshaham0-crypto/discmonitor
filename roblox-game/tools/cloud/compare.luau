@@ -1,6 +1,6 @@
 --!strict
 -- Judges, on the build machine, what a task returned from Roblox against what Lune computed.
--- Usage: lune run tools/cloud/compare.luau <smoke1|chunk1|specs> <task.json> [--version N] [--golden <file>]
+-- Usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|specs> <task.json> [--version N] [--golden <file>]
 --
 -- <task.json> is the task as Roblox returns it once it has finished (tools/cloud/task.sh saves it under
 -- build/cloud/). The returned table is output.results[1]. The pass rules are the same functions the task
@@ -42,7 +42,7 @@ while index <= #process.args do
 	index += 1
 end
 if kind == nil or taskFile == nil then
-	fail("usage: lune run tools/cloud/compare.luau <smoke1|chunk1|specs> <task.json> [--version N]")
+	fail("usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|specs> <task.json> [--version N]")
 end
 assert(kind and taskFile)
 for _, file in { taskFile, goldenFile } do
@@ -53,9 +53,10 @@ end
 
 local golden = serde.decode("json", fs.readFile(goldenFile))
 local task = serde.decode("json", fs.readFile(taskFile))
-local expected = golden[kind]
+local KINDS = { smoke1 = true, chunk1 = true, chunk2 = true, specs = true }
+local expected = if KINDS[kind] then golden[kind] else nil
 if expected == nil then
-	fail(`unknown check "{kind}": use smoke1, chunk1 or specs`)
+	fail(`unknown check "{kind}": use smoke1, chunk1, chunk2 or specs`)
 end
 
 local problems: { string } = {}
@@ -76,6 +77,14 @@ elseif kind == "chunk1" then
 	Kit.checkChunk1(expected, result, problems, notes)
 	summary =
 		`{expected.maxPlots} plots {expected.spacing} studs apart, {tostring(expected.facts.free.baseParts)} base parts each, nothing drawn on the server`
+elseif kind == "chunk2" then
+	Kit.checkChunk2(expected, result, problems, notes)
+	local layouts: { string } = {}
+	for index = 1, 3 do
+		table.insert(layouts, tostring(expected.steps[index].layout))
+	end
+	summary =
+		`{#expected.steps} actions through YardService.act, Layout {table.concat(layouts, " then ")}, every outcome as in Lune and the contract`
 elseif kind == "specs" then
 	Kit.checkSpecs(expected, result, problems)
 	summary = `{expected.specCount} specs, {expected.caseCount} cases`

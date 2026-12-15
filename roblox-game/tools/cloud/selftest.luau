@@ -9,15 +9,17 @@
 -- What it does:
 --   1. runs make_golden.luau, then bundles every task script exactly as task.sh would (the bundler also
 --      checks that the result compiles).
---   2. runs the bundled SMOKE-1, CHUNK-1 and spec-run scripts under Lune. `game` is the place file Rojo
---      built, read with Lune's roblox library, so the instance names, classes and Lighting properties
---      are the real ones. For SMOKE-1 and the spec run, `require` of a ModuleScript loads the file it was
---      built from, through Lune. CHUNK-1 runs the real ToyWorld and YardService from the place's own module
---      sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods Lune
---      lacks (GetPivot, GetBoundingBox, ...).
+--   2. runs the bundled SMOKE-1, CHUNK-1, CHUNK-2 and spec-run scripts under Lune. `game` is the place file
+--      Rojo built, read with Lune's roblox library, so the instance names, classes, Lighting and project-file
+--      properties are the real ones. For SMOKE-1 and the spec run, `require` of a ModuleScript loads the file it
+--      was built from, through Lune. CHUNK-1 and CHUNK-2 run the real ToyWorld and YardService from the place's
+--      own module sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods
+--      Lune lacks (GetPivot, GetBoundingBox, ...).
 --   3. feeds each returned table through compare.luau, as task.sh does.
---   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time.
---   5. runs tools/cloud/dryrun_chunk1.luau: both chunk 1 boot scripts, one player joins, the client draws.
+--   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time. For CHUNK-2 it also
+--      feeds Kit.chunk2Contract a copy of Lune's steps with one contract value changed, and requires a problem.
+--   5. runs tools/cloud/dryrun_chunk2.luau: both boot scripts, one player joins, the client draws, taps on the
+--      yard go through the camera, BuildController, SessionController, the Act remote and YardService.
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
 --
 -- Without --full (this is what tools/verify.sh runs, in well under a second) the spec run is only bundled
@@ -224,7 +226,7 @@ end
 must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
-local TASKS = { "smoke1", "chunk1", "smoke3", "run_specs" }
+local TASKS = { "smoke1", "chunk1", "chunk2", "smoke3", "run_specs" }
 for _, name in TASKS do
 	must("lune", {
 		"run",
@@ -279,6 +281,18 @@ table.insert(cases, {
 	standin = true,
 	spoil = function(copy: any)
 		copy.chunk1.facts.second.boundsMax[2] += 0.5
+	end,
+	rerunWhenSpoiled = true,
+})
+table.insert(cases, {
+	name = "chunk2",
+	label = "CHUNK-2",
+	kind = "chunk2",
+	place = "build/game.rbxl",
+	project = "default.project.json",
+	standin = true,
+	spoil = function(copy: any)
+		copy.chunk2.steps[2].layout = copy.chunk2.steps[1].layout
 	end,
 	rerunWhenSpoiled = true,
 })
@@ -356,13 +370,46 @@ for _, case in cases do
 	check(not wrongCompared, `compare.luau accepted the {case.name} result against a changed expected value`)
 end
 
--- 5. Both chunk 1 boot scripts, against the same stand-in ------------------------------------------------------
+-- The contract's own chunk 2 values must catch a rules regression even when Lune and the engine agree on it.
+do
+	for _, spoil in
+		{
+			function(steps: any)
+				steps[2].rate = steps[1].rate
+			end,
+			function(steps: any)
+				steps[3].layout = steps[2].layout
+			end,
+			function(steps: any)
+				steps[6].reason = "bad_request"
+			end,
+			function(steps: any)
+				steps[11].ok = true
+			end,
+		}
+	do
+		local steps = serde.decode("json", fs.readFile(GOLDEN)).chunk2.steps
+		local clean: { string } = {}
+		Kit.chunk2Contract(steps, clean, "")
+		check(#clean == 0, `Kit.chunk2Contract finds problems in Lune's own steps: {table.concat(clean, "; ")}`)
+		spoil(steps)
+		local found: { string } = {}
+		Kit.chunk2Contract(steps, found, "")
+		check(#found > 0, "Kit.chunk2Contract accepted steps with a contract value changed")
+	end
+end
 
-local dryOk, dryOutput = run("lune", { "run", "tools/cloud/dryrun_chunk1.luau", "--golden", GOLDEN })
-check(dryOk, `dryrun_chunk1.luau failed:\n{dryOutput}`)
+-- 5. Both boot scripts, against the same stand-in, with taps ---------------------------------------------------
+
+local dryOk, dryOutput = run("lune", { "run", "tools/cloud/dryrun_chunk2.luau", "--golden", GOLDEN })
+check(dryOk, `dryrun_chunk2.luau failed:\n{dryOutput}`)
 if dryOk then
 	for line in string.gmatch(dryOutput, "[^\n]+") do
-		if string.find(line, "BOOT-OK", 1, true) or string.find(line, "dryrun: OK", 1, true) then
+		if
+			string.find(line, "BOOT-OK", 1, true)
+			or string.find(line, "[Glowyard] ACT", 1, true)
+			or string.find(line, "dryrun: OK", 1, true)
+		then
 			print(`selftest: {line}`)
 		end
 	end
@@ -373,7 +420,7 @@ if failures > 0 then
 	process.exit(1)
 end
 print(
-	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 1 boot dry run passed{if FULL
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk {golden.boot.chunk} boot and tap dry run passed{if FULL
 		then ""
 		else " (the spec run was not exercised, use --full)"}`
 )

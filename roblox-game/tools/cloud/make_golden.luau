@@ -8,6 +8,12 @@
 --   chunk1  the facts ToyWorld.describe should report for a free and an owned plot, which plot each open
 --           gets, the instances when every plot is taken, the modules the chunk 1 boot requires, the part
 --           counts the client draws for the starter state, and the Lighting block
+--   chunk2  every outcome of the chunk 2 script (Kit.CHUNK2) run straight through Game.settle and
+--           Game.dispatch, with the Layout, Rate and YardSize after each step; the modules the chunk 2 boot
+--           requires; the three project-file properties of contract 4.5. Stops if Lune's steps disagree with
+--           the values the contract names (Kit.chunk2Contract), so a rules regression cannot become "expected"
+--   boot    the chunk number both Main files print in their BOOT-OK lines (`local CHUNK = <n>`, which must be
+--           the same in both), and the part counts the client draws for the starter state. session.sh reads it
 --   specs   which specs cannot run in Roblox and why, and the pass counts of the others under Lune
 --
 -- It is run again before every engine check, so the expected values always match the code just published.
@@ -345,6 +351,99 @@ local function chunk1(game: { [string]: Node }): { [string]: any }
 	return out
 end
 
+-- CHUNK-2 ----------------------------------------------------------------------------------------------
+
+-- The plot attributes a free plot carries (Yard Toy Contract 4.2), which YardService.close leaves behind.
+local function chunk2(game: { [string]: Node }): { [string]: any }
+	local plan = Kit.CHUNK2
+	local out: { [string]: any } = { notes = {} }
+
+	-- The three properties of contract 4.5, as Rojo writes them from the project file.
+	local project = serde.decode("json", fs.readFile("default.project.json"))
+	local function property(service: string, name: string): string
+		local block = project.tree[service] and project.tree[service]["$properties"]
+		local value = block and block[name]
+		if type(value) ~= "string" then
+			return fail(`default.project.json does not set {service}.{name} (contract 4.5, chunk 2)`)
+		end
+		return value
+	end
+	out.project = {
+		devTouchMovementMode = property("StarterPlayer", "DevTouchMovementMode"),
+		devComputerMovementMode = property("StarterPlayer", "DevComputerMovementMode"),
+		screenOrientation = property("StarterGui", "ScreenOrientation"),
+	}
+
+	-- The same calls YardService.open and YardService.act make, straight through Game.
+	local session = Game.open(Game.newData(plan.key, plan.now))
+	local layout, rate, size = session.data.layout, session.baseRate, session.data.yardSize
+	local steps: { any } = {}
+	local closed = false
+	for index, step in plan.steps do
+		local now = plan.now + index
+		local outcome: Game.Outcome
+		if step.closeFirst then
+			closed = true
+			-- A closed slot: the plot's attributes are a free plot's.
+			layout, rate, size = "", 0, Balance.START_YARD
+		end
+		if closed then
+			outcome = { ok = false, reason = Game.Reason.badRequest }
+		else
+			Game.settle(session, now)
+			outcome = Game.dispatch(session, step.action(), now)
+			if outcome.ok then
+				layout, rate, size = session.data.layout, session.baseRate, session.data.yardSize
+			end
+		end
+		table.insert(steps, {
+			label = step.label,
+			ok = outcome.ok,
+			reason = outcome.reason or "",
+			cost = outcome.cost or 0,
+			layout = layout,
+			rate = rate,
+			size = size,
+			closed = closed,
+		})
+	end
+	local disagree: { string } = {}
+	Kit.chunk2Contract(steps, disagree, "")
+	if #disagree > 0 then
+		return fail(
+			`Lune's run of the chunk 2 script disagrees with the contract (Kit.CHUNK2.contract):\n  {table.concat(
+				disagree,
+				"\n  "
+			)}`
+		)
+	end
+	out.steps = steps
+	out.bootModules = {
+		server = bootModules(game, Kit.SERVER_MAIN),
+		client = bootModules(game, Kit.CLIENT_MAIN),
+	}
+	return out
+end
+
+-- The boot lines ------------------------------------------------------------------------------------------
+
+local function boot(game: { [string]: Node }, client: { [string]: any }): { [string]: any }
+	local chunks: { number } = {}
+	for _, mainName in { Kit.SERVER_MAIN, Kit.CLIENT_MAIN } do
+		local main = game[mainName]
+		local file = main and main.filePaths and main.filePaths[1]
+		local value = file and tonumber(string.match(fs.readFile(file), "\nlocal CHUNK = (%d+)\n"))
+		if value == nil then
+			return fail(`{file or mainName} has no "local CHUNK = <n>" line, which its BOOT-OK line prints`)
+		end
+		table.insert(chunks, value)
+	end
+	if chunks[1] ~= chunks[2] then
+		return fail(`the server boot says chunk {chunks[1]} and the client boot says chunk {chunks[2]}`)
+	end
+	return { chunk = chunks[1], pieces = client.pieces, beam = client.beam, layout = client.layout }
+end
+
 -- The spec run -------------------------------------------------------------------------------------------
 
 local function dirName(path: string): string
@@ -482,9 +581,12 @@ if quick and outFile == DEFAULT_OUT then
 end
 
 local gameTree = index(sourcemap("default.project.json"))
+local chunk1Golden = chunk1(gameTree)
 local golden = {
 	smoke1 = smoke1(gameTree),
-	chunk1 = chunk1(gameTree),
+	chunk1 = chunk1Golden,
+	chunk2 = chunk2(gameTree),
+	boot = boot(gameTree, chunk1Golden.client),
 	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
 
@@ -511,6 +613,12 @@ else
 	print(
 		`golden: chunk 1 boot requires {#chunk.bootModules.server} server and {#chunk.bootModules.client} client modules`
 	)
+	local steps: { string } = {}
+	for _, step in golden.chunk2.steps do
+		table.insert(steps, if step.ok then step.layout else step.reason)
+	end
+	print(`golden: chunk 2 script: {table.concat(steps, " | ")}`)
+	print(`golden: both boot lines say chunk={golden.boot.chunk}`)
 	print(
 		if quick
 			then "golden: quick mode, the specs were not run under Lune"

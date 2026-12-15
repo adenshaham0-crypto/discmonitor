@@ -96,6 +96,9 @@ expect 0 "SMOKE-1 on the recorded version" tools/cloud/task.sh tools/cloud/tasks
 check "the returned table is on stdout as JSON" jq -e '.check == "SMOKE-1" and .ok == true' "$OUT/stdout"
 check "both log pages were read" test "$(jq 'length' "$OUT/smoke1.v7.logs.json")" = "2"
 expect 0 "CHUNK-1 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk1.luau 7
+expect 0 "CHUNK-2 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk2.luau 7
+check "its returned table is on stdout as JSON" jq -e '.check == "CHUNK-2" and .ok == true and (.steps | length) == 12' "$OUT/stdout"
+check "compare.luau judged it as chunk2" grep -q "compare: chunk2 is the same as Lune" "$OUT/stderr"
 expect 0 "a saved, unpublished upload" tools/cloud/publish.sh --no-verify --saved
 check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "$OUT/live.json")" = "true"
 expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
@@ -105,8 +108,12 @@ check "the committed live record was not touched by a stand-in run" test "$(sha2
 expect 0 "restart the servers" tools/cloud/session.sh restart
 expect 0 "read the boot lines of the recorded version" tools/cloud/session.sh logs
 check "both BOOT-OK lines are shown" sh -c "grep -q 'BOOT-OK side=server' '$OUT/stderr' && grep -q 'BOOT-OK side=client' '$OUT/stderr'"
-check "the server log was read over two pages" test "$(jq 'length' "$OUT/session.v7.server-logs.json")" = "2"
+check "the server log was read over two pages" jq -e 'length == 5 and .[0].message == "mock: server starting" and (.[1].message | startswith("[Glowyard] BOOT-OK side=server"))' "$OUT/session.v7.server-logs.json"
 check "the client pivot is reported" grep -q "sees the plot pivot the server set" "$OUT/stderr"
+check "the chunk number comes from golden.json" grep -q "looking for the chunk $(jq -r '.boot.chunk' build/cloud/golden.json) boot lines" "$OUT/stderr"
+check "the ACT lines are counted and shown" sh -c "grep -q '== 3 ACT lines in the server log' '$OUT/stderr' && grep -q 'ACT plot=1 type=flip x=3 y=3 ok=true' '$OUT/stderr'"
+expect 1 "session logs --chunk 1 when the boot lines say another chunk" tools/cloud/session.sh logs --chunk 1
+check "it names the chunk it looked for" grep -q 'no server line "\[Glowyard\] BOOT-OK side=server stage=1 chunk=1"' "$OUT/stderr"
 
 echo "== the spec run on a saved version, game build put back afterwards"
 start_mock ok

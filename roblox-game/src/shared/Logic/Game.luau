@@ -350,6 +350,31 @@ local function tileKey(x: any, y: any): number?
 	return nil
 end
 
+-- The orientation, 0 or 1, that gives the higher yard rate if a piece of `kind` were placed on (x, y) now.
+-- 0 on a tie, and 0 for anything that cannot be placed there (a kind with no orientation, a tile outside the
+-- yard, on a rock or geode, or already taken, junk). Changes nothing: the trace runs on a copy of the pieces.
+-- The client gives a new mirror or prism this orientation when a tap places it (Yard Toy Contract 4.5).
+function Game.bestOrientation(session: Session, kind: string, x: number, y: number): number
+	if kind ~= "mirror" and kind ~= "prism" then
+		return 0
+	end
+	local key = tileKey(x, y)
+	local data = session.data
+	if key == nil or session.pieces[key] ~= nil or not YardGen.isFree(session.terrain, data.yardSize, x, y) then
+		return 0
+	end
+	local best, bestRate = 0, -math.huge
+	for o = 0, 1 do
+		local pieces: Layout.Pieces = table.clone(session.pieces)
+		pieces[key] = { kind = kind, o = o }
+		local rate = BeamSim.trace(Layout.toGrid(data.yardSize, session.terrain, pieces)).rate
+		if rate > bestRate then
+			best, bestRate = o, rate
+		end
+	end
+	return best
+end
+
 -- Buys one piece into the bag (a tunnel comes as a pair).
 function Game.buy(session: Session, kind: any): Outcome
 	if type(kind) ~= "string" or not KIND_SET[kind] then

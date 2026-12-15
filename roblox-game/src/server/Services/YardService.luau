@@ -17,10 +17,13 @@
 -- It never computes a price, a reward or a rate; every rule is a call into Shared.Logic.Game.
 --
 -- Built in chunk 1: the core open and close, init, start (join and leave only), session, plotOf, publish,
--- onOpened, onClosing. Also written, without their remotes: act and tick (core), mutate, live (empty in the
--- Toy), and actLine (the ACT log line chunk 2 prints). Not built yet: the Act handler (chunk 2), the
--- one-second loop (chunk 3), the star, ready and catch (chunk 5), the recorder (chunk 6). setAurora keeps
--- throwing.
+-- onOpened, onClosing, and tick, mutate, live (empty in the Toy).
+-- Built in chunk 2: the Act handler (Yard Toy Contract 4.3 and 4.4). It checks only that the argument is a table
+-- with fewer than 8 keys, calls act, publishes on success, and logs one ACT line per call with warn (4.6). warn,
+-- not print, because Roblox's server log keeps only Warning and Error lines. Limit: 10 calls a second, bursts
+-- of 20, per player, through Net's RateLimiter.
+-- Not built yet: the one-second loop (chunk 3), the star, ready and catch (chunk 5), the recorder (chunk 6).
+-- setAurora keeps throwing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,6 +32,7 @@ local Workspace = game:GetService("Workspace")
 
 local Accrual = require(ReplicatedStorage.Shared.Logic.Accrual)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
+local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local StateService = require(ServerScriptService.Server.Services.StateService)
 local ToyWorld = require(ServerScriptService.Server.Services.ToyWorld)
@@ -59,6 +63,14 @@ YardService.onClosing = Signal.new() :: Signal.Signal<Player, Game.Session>
 local slots: { [number]: Slot } = {}
 local slotOf: { [Player]: Slot } = {}
 local started = false
+
+-- The Act remote (Yard Toy Contract 4.3): 10 calls a second per player, bursts of 20.
+local ACT_LIMIT: Net.HandlerOptions = { rate = 10, burst = 20 }
+-- An action table has at most 6 keys (type, code or kind, x, y, o; or type, x, y, toX, toY). The handler refuses
+-- a table with this many keys or more before it reaches Game.
+local ACT_MAX_KEYS = 8
+-- A field of an untrusted action is cut to this many characters in the ACT line.
+local LOG_FIELD_LENGTH = 24
 
 local function isOpen(slot: Slot): boolean
 	return type(slot) == "table" and slots[slot.index] == slot
@@ -148,14 +160,26 @@ function YardService.act(slot: Slot, action: any, now: number): Game.Outcome
 	return outcome
 end
 
+-- One field of an untrusted action as it appears in the ACT line: tostring, cut to LOG_FIELD_LENGTH bytes, and
+-- every byte that is not a printable ASCII letter, digit or punctuation mark replaced by "_". So a field cannot
+-- add words or lines of its own to the log, and cannot carry control bytes (an escape code or a backspace)
+-- that would change how the line looks in a terminal. A UTF-8 character cut in half also becomes "_".
+local function logField(value: any): string
+	local text = tostring(value)
+	if #text > LOG_FIELD_LENGTH then
+		text = string.sub(text, 1, LOG_FIELD_LENGTH) .. "..."
+	end
+	return (string.gsub(text, "[^%w%p]", "_"))
+end
+
 -- The log line for one action (Yard Toy Contract 4.6), made after `act` returned `outcome`:
 --   [Glowyard] ACT plot=<i> type=<t> x=<x> y=<y> ok=<bool> reason=<r> layout=<text>
--- The chunk 2 Act handler prints it, until the recorder replaces it in chunk 6. `action` is untrusted, so every
--- field is shown with tostring and a missing one reads "nil". `reason` is "-" when there is none.
+-- The Act handler emits it with warn, until the recorder replaces it in chunk 6. `action` is untrusted, so every
+-- field is shown through logField and a missing one reads "nil". `reason` is "-" when there is none.
 function YardService.actLine(slot: Slot, action: any, outcome: Game.Outcome): string
 	local fields = if type(action) == "table" then action else {}
 	local reason = if outcome.reason ~= nil then outcome.reason else "-"
-	return `[Glowyard] ACT plot={slot.index} type={tostring(fields.type)} x={tostring(fields.x)} y={tostring(fields.y)} ok={outcome.ok} reason={reason} layout={slot.session.data.layout}`
+	return `[Glowyard] ACT plot={slot.index} type={logField(fields.type)} x={logField(fields.x)} y={logField(fields.y)} ok={outcome.ok} reason={reason} layout={slot.session.data.layout}`
 end
 
 -- Adds the income earned up to `now`. From chunk 5 it also runs the star schedule. Does nothing on a closed
@@ -194,6 +218,38 @@ local function join(player: Player)
 	YardService.onOpened:fire(player, slot.session)
 end
 
+-- True for a table with fewer than ACT_MAX_KEYS keys. Stops counting at the limit, so a huge table costs little.
+local function smallTable(value: any): boolean
+	if type(value) ~= "table" then
+		return false
+	end
+	local count = 0
+	for _ in next, value do
+		count += 1
+		if count >= ACT_MAX_KEYS then
+			return false
+		end
+	end
+	return true
+end
+
+-- The Act handler (Yard Toy Contract 4.4). Net has already applied the rate limit and runs this inside xpcall.
+-- A player without a yard (all plots were taken) is refused and nothing is logged, since there is no plot.
+local function onAct(player: Player, action: any): Game.Outcome
+	local slot = slotOf[player]
+	if slot == nil then
+		return { ok = false, reason = Game.Reason.badRequest }
+	end
+	local outcome: Game.Outcome = if smallTable(action)
+		then YardService.act(slot, action, os.time())
+		else { ok = false, reason = Game.Reason.badRequest }
+	warn(YardService.actLine(slot, action, outcome))
+	if outcome.ok then
+		YardService.publish(player)
+	end
+	return outcome
+end
+
 local function leave(player: Player)
 	local slot = slotOf[player]
 	if slot == nil then
@@ -207,13 +263,14 @@ end
 -- Nothing to wire before start(). ToyWorld.init() is called by Main before this.
 function YardService.init() end
 
--- Hooks PlayerAdded and PlayerRemoving, and opens a yard for every player already present. The Act handler
--- (chunk 2), the one-second loop (chunk 3), CatchStar and Ready (chunk 5) join here in their chunks.
+-- Registers the Act handler, hooks PlayerAdded and PlayerRemoving, and opens a yard for every player already
+-- present. The one-second loop (chunk 3), CatchStar and Ready (chunk 5) join here in their chunks.
 function YardService.start()
 	if started then
 		return
 	end
 	started = true
+	Net.onServerInvoke("Act", onAct, ACT_LIMIT)
 	Players.PlayerAdded:Connect(join)
 	Players.PlayerRemoving:Connect(leave)
 	for _, player in Players:GetPlayers() do

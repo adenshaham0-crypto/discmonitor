@@ -315,6 +315,53 @@ return function(t: TestKit.TestKit)
 			t.expect(ends[1].pos[3]).toBe(ez)
 		end)
 
+		t.it("keeps the end marker small, so it does not hide the crystal next to it", function()
+			-- Chunk 1's phone screenshot: the end ball was big and hid the crystal. Flip the starter's first mirror
+			-- towards the crystal: the beam runs through (3,5) and ends half a tile past it.
+			local terrain = YardGen.starter()
+			local pieces, result = traced(5, terrain, "m1@3,3;c1@3,5")
+			local ends = named(YardBlueprint.beam(result), "BeamEnd_")
+			t.expect(#ends).toBe(1)
+			local marker = ends[1]
+			t.expect(marker.shape).toBe("Ball")
+			-- A cap just wider than the bar it ends: 0.45 + 0.2 for a full-strength beam.
+			t.expect(marker.size[1]).toBeCloseTo(0.65, 1e-9)
+			-- Its edge stays well clear of the crystal's main shard (2 studs wide, on the tile centre).
+			local cx, cz = YardBlueprint.tileCenter(3, 5)
+			local away = math.sqrt((marker.pos[1] - cx) ^ 2 + (marker.pos[3] - cz) ^ 2) - marker.size[1] / 2
+			t.expect(away).toBeAtLeast(2)
+			local crystal = named(YardBlueprint.pieces(5, terrain, pieces, result), "Crystal_3_5")
+			t.expect(marker.size[1]).toBeLessThan(crystal[1].size[1] / 2)
+		end)
+
+		t.it("never makes an end marker wider than its beam plus BEAM_END_EXTRA", function()
+			local rng = Rng.new(77)
+			for _ = 1, 40 do
+				local size = rng:nextInt(Balance.START_YARD, Balance.MAX_YARD)
+				local terrain = YardGen.generate(rng:nextInt(1, 100000))
+				local pieces: Layout.Pieces = {}
+				for _ = 1, rng:nextInt(0, 16) do
+					local x, y = rng:nextInt(1, size), rng:nextInt(1, size)
+					if YardGen.isFree(terrain, size, x, y) then
+						local roll = rng:nextInt(1, 3)
+						pieces[BeamSim.key(x, y)] = if roll == 1
+							then { kind = "mirror", o = rng:nextInt(0, 1) }
+							elseif roll == 2 then { kind = "prism", o = rng:nextInt(0, 1) }
+							else { kind = "lens" }
+					end
+				end
+				local result = BeamSim.trace(Layout.toGrid(size, terrain, pieces))
+				local beam = YardBlueprint.beam(result)
+				for _, marker in named(beam, "BeamEnd_") do
+					local index = tonumber(string.match(marker.name :: string, "^BeamEnd_(%d+)$")) :: number
+					local bar = beam.parts[index]
+					local thick = math.min(bar.size[1], bar.size[2], bar.size[3])
+					t.expect(marker.size[1]).toBeCloseTo(thick + YardBlueprint.BEAM_END_EXTRA, 1e-9)
+					t.expect(marker.size[1]).toBeAtMost(1.1)
+				end
+			end
+		end)
+
 		t.it("marks each branch a prism makes", function()
 			local terrain = YardGen.generate(8, { rockDensity = 0, entrySide = "W", entryIndex = 3 })
 			local _, result = traced(7, terrain, "p0@3,3")

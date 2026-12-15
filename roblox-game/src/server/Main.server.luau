@@ -2,11 +2,12 @@
 -- Server entry point: the only Script on the server. Boot is staged (D54 item 14): this file starts only
 -- what the current stage or chunk has built, and names it here.
 --
--- STAGE 1, CHUNK 1 (Yard Toy Contract 4.6) starts, in this order:
---   Net.setupServer()            the remotes; StateSync and GetState are the ones chunk 1 uses
+-- STAGE 1, CHUNK 2 (Yard Toy Contract 4.6) starts, in this order (the same modules as chunk 1):
+--   Net.setupServer()            the remotes; StateSync and GetState (chunk 1) and Act (chunk 2) are used
 --   StateService.init/start      the `ready`, `plot`, `data` and `glow` keys reach the client through it
 --   ToyWorld.init()              Workspace.Glowyard.Plots.Plot1 with its Base and Spawn, before anyone joins
---   YardService.init/start       one starter session and one plot per player who joins
+--   YardService.init/start       one starter session and one plot per player who joins, and the Act handler,
+--                                which logs one "[Glowyard] ACT" line per call with warn (chunk 2)
 -- Not started, and not required: DataService, MonetizationService, WorldService, EventsService, StoreService,
 -- Telemetry. Their boot order is in the First Playable Contract (Stage 2).
 
@@ -16,6 +17,10 @@ local Net = require(ReplicatedStorage.Shared.Net.Net)
 local StateService = require(script.Parent.Services.StateService)
 local ToyWorld = require(script.Parent.Services.ToyWorld)
 local YardService = require(script.Parent.Services.YardService)
+
+-- The chunk this boot belongs to, in the log line (contract 4.6). Main.client.luau has the same number, and
+-- make_golden.luau checks that the two agree.
+local CHUNK = 2
 
 Net.setupServer()
 StateService.init()
@@ -30,5 +35,5 @@ local facts = ToyWorld.describe(ToyWorld.plot(1))
 -- warn, not print: Roblox keeps only Warning and Error lines in the client and server logs that
 -- tools/cloud/session.sh reads (Observability guide, "Read client logs"; seen on version 7, where print lines were absent).
 warn(
-	`[Glowyard] BOOT-OK side=server stage=1 chunk=1 plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
+	`[Glowyard] BOOT-OK side=server stage=1 chunk={CHUNK} plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
 )
