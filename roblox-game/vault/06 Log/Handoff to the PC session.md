@@ -11,6 +11,9 @@ Written by the cloud session that built Stages 0 to 1-chunk-2. The owner started
 - **Chunk 3 is done and published as DEV version 11 (2026-12-16; Route A passes; the owner's phone check is pending).** The cloud session no longer edits code. ~~The cloud session is still building chunk 3~~ (Glow counter, buy a crystal, upgrade, first HUD). Until a commit titled "Yard Toy chunk 3: ..." (not "WIP") is on the branch, do not edit files under `roblox-game/src`, `roblox-game/tests` or `roblox-game/tools/cloud`. Setting up tools on the PC is fine.
 - After that commit, the PC session takes over building. The cloud session stops editing code.
 
+## Next build (D56, 2026-12-16)
+The owner chose competitive Rounds with the yard as home. Build the **Round Toy**, chunks R0 to R3, in order, from [[Competitive Rounds Proposal]] section 11 and the **Round Toy Contract** (being written by the cloud session in `04 Engineering/Round Toy Contract.md`; wait for a commit titled "Vault: Round Toy Contract" before starting R0). Yard Toy chunks 4 and 5 are paused.
+
 ## What to set up on the PC first
 1. Clone the repo, check out the branch, open `roblox-game/`.
 2. Toolchain (pinned versions are in `roblox-game/rokit.toml` or `aftman.toml` if present, otherwise use current releases): Rojo 7.7, Lune, StyLua, luau-lsp. `tools/verify.sh` and everything in `tools/cloud/` are **bash** scripts: use Git Bash or WSL on Windows, with `jq` and `curl` installed.

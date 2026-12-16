@@ -75,7 +75,17 @@ The first thing. It only shows that the pipeline works and that a yard appears. 
 - [x] The yard is visible (a screenshot or the owner's eyes). The owner saw the yard and its beam on an iPhone 16 on 2026-12-15.
 - [x] The in-engine spec run matches the Lune run: the same pass count for every spec that runs in both, with the Lune-only specs listed as skipped (D54 item 12). Passed on 2026-12-15 (version 8, 508 cases).
 
-## Stage 1 - Yard Toy
+## Stage 1 - Round Toy (replaces the rest of the Yard Toy, D56)
+
+The owner asked for competitive rounds on random boards. Yard Toy chunks 1-3 are built and verified (DEV version 11) and stay. Chunks 4 and 5 are paused; the recorder moves into R3. Design: [[Competitive Rounds Proposal]].
+
+- [ ] R0 Pure round module and the first pool (60 Tight 5 and 60 Classic 5 boards, par from the solver, medal lines from bots, answers server-only)
+- [ ] R1 One solo round on the owner's plot (Play, 3-2-1, timer, score bar with medal ticks and the solver's ghost line, Done, results, back to the yard)
+- [ ] R2 Endless random boards (no repeats, easy first, recipe unlocks, Keeper's line reveal, guided round 1)
+- [ ] R3 Recorder and phone pass
+- [ ] **Gate:** five people on phones, no help, recorded: 4 of 5 get Bronze in round 1; 3 of 5 start a 3rd round unprompted; 3 of 5 still playing at 8 minutes; points rise from round 1 to round 3.
+
+## Stage 1 - Yard Toy (chunks 1-3 done; 4-6 paused or moved by D56)
 Private. Five people on phones. One yard, no saving, no other players, no shop (D26).
 
 **In:** one yard, the scripted first 60 seconds (D27), mirrors, crystals, flip, upgrade, expand to 7x7 and 8x8, first prism, first lens (D55), Glow counter and rate, a locally spawned star, 6-8 goals on the chip, Yard View camera and tap-a-tile input, the action recorder (D33).

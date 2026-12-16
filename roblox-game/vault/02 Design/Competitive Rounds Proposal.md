@@ -1,12 +1,14 @@
 ---
 tags: [glowyard, design, proposal]
-status: "proposal - awaiting the owner's decision"
+status: "accepted 2026-12-16 (D56); Race Room price 50 R$"
 updated: 2026-12-16
 ---
 # Competitive Rounds Proposal
 
 > [!note] Status
-> This is a proposal. Nothing in it is built, and no other note has been changed to match it. If the owner accepts it, a later session records the decisions in [[Decisions]] (a D56-style entry), updates [[Roadmap]], [[Game Design Document]] and [[Monetization]], and writes a Round Toy contract next to [[Yard Toy Contract]].
+> **Accepted by the owner on 2026-12-16 ([[Decisions]] D56):** rounds plus the yard as home; the Round Toy is built next; the Race Room costs 50 R$ a month (not the 100 recommended below).
+>
+> This was a proposal. Nothing in it is built, and no other note has been changed to match it. If the owner accepts it, a later session records the decisions in [[Decisions]] (a D56-style entry), updates [[Roadmap]], [[Game Design Document]] and [[Monetization]], and writes a Round Toy contract next to [[Yard Toy Contract]].
 >
 > Every number marked "guess" is a starting value, not a measured fact. Round lengths, medal lines and rewards are config keys, and the five-phone test sets them (D33 recorder).
 
