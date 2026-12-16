@@ -8,7 +8,7 @@ Written by the cloud session that built Stages 0 to 1-chunk-2. The owner started
 
 ## Rule while both sessions are alive
 - Branch: `claude/gifted-ride-i3jf6d` of `adenshaham0-crypto/discmonitor`. Never force-push. Pull before you start, merge (do not rebase) if a push is refused.
-- **The cloud session is still building chunk 3** (Glow counter, buy a crystal, upgrade, first HUD). Until a commit titled "Yard Toy chunk 3: ..." (not "WIP") is on the branch, do not edit files under `roblox-game/src`, `roblox-game/tests` or `roblox-game/tools/cloud`. Setting up tools on the PC is fine.
+- **Chunk 3 is done and published as DEV version 11 (2026-12-16; Route A passes; the owner's phone check is pending).** The cloud session no longer edits code. ~~The cloud session is still building chunk 3~~ (Glow counter, buy a crystal, upgrade, first HUD). Until a commit titled "Yard Toy chunk 3: ..." (not "WIP") is on the branch, do not edit files under `roblox-game/src`, `roblox-game/tests` or `roblox-game/tools/cloud`. Setting up tools on the PC is fine.
 - After that commit, the PC session takes over building. The cloud session stops editing code.
 
 ## What to set up on the PC first
