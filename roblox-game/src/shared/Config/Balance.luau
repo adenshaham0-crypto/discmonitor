@@ -174,4 +174,46 @@ Balance.timeSkipDailyLimit = 5
 
 Balance.starterKit = { mirrors = 3, lenses = 1, glow = 5000 }
 
+-- Rounds (Round Toy Contract 3.2) ---------------------------------------------------------------
+-- Every value is a guess unless the contract marks it measured; the R3 recordings and the Round Toy gate set them.
+-- `pool` holds the filter values tools/lab/boards.luau builds the board pool with (Round Toy Contract 3.6), so the
+-- game and the builder cannot disagree.
+export type RoundRecipe = { n: number, tray: { [string]: number }, length: number }
+
+Balance.round = {
+	countdown = 3, -- seconds of 3-2-1 before edits open
+	recipes = {
+		tight5 = { n = 5, tray = { m = 5, c1 = 4 }, length = 120 },
+		classic5 = { n = 5, tray = { m = 8, c1 = 6 }, length = 150 },
+	} :: { [string]: RoundRecipe },
+	order = { "tight5", "classic5" }, -- unlock order (R2)
+	bronzeMin = 200, -- Bronze = clamp(greedy points)
+	bronzeMax = 400,
+	silverMin = 500, -- Silver = clamp(pops-then-pairs points)
+	silverMax = 700,
+	gold = 850,
+	sun = 1000,
+	scaleMax = 1100, -- top of the score bar
+	goldTimer = 15, -- the timer turns gold in the last 15 s
+	paceShare = 0.8, -- the pace line reaches the board's Silver line at 80% of the round
+	playAfterGlow = 40, -- the Play button appears at this lifetime Glow
+	stallSeconds = 10, -- guided round: a hint shows after 10 s without a gain or a hint (R2)
+	unlockClassic = 2, -- rounds with a medal needed for Classic 5 (R2)
+	firstEasy = 2, -- the first rounds are easy Tight 5 boards (R2)
+	mix = { easy = 0.4, medium = 0.4, hard = 0.2 }, -- (R2)
+	pool = {
+		candidates = 120,
+		count = 60,
+		agree = 0.02, -- two batch bests within 2% make par
+		batch = 12, -- restarts per batch
+		maxBatches = 4,
+		iterations = 40000, -- the Solver's default
+		lineMax = 0.55, -- reject a board whose straight line earns this share of par or more
+		mashMax = 0.90, -- reject a board where 3,000 random kept edits reach this share of par
+		spread = 0.10, -- drop pars under the 10th or over the 90th percentile
+		guideSteps = 8, -- a guided board's Silver bot lights a crossing within this many steps
+		maxBotEdits = 200, -- the Silver bot stops after this many edits
+	},
+}
+
 return Balance

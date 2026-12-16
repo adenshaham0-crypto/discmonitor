@@ -113,11 +113,13 @@ expect 0 "read the boot lines of the recorded version" tools/cloud/session.sh lo
 check "both BOOT-OK lines are shown" sh -c "grep -q 'BOOT-OK side=server' '$OUT/stderr' && grep -q 'BOOT-OK side=client' '$OUT/stderr'"
 check "the server log was read over two pages" jq -e 'length == 5 and .[0].message == "mock: server starting" and (.[1].message | startswith("[Glowyard] BOOT-OK side=server"))' "$OUT/session.v7.server-logs.json"
 check "the client pivot is reported" grep -q "sees the plot pivot the server set" "$OUT/stderr"
-check "the chunk number comes from golden.json" grep -q "looking for the chunk $(jq -r '.boot.chunk' build/cloud/golden.json) boot lines" "$OUT/stderr"
+check "the stage and chunk come from golden.json" grep -q "looking for the stage $(jq -r '.boot.stage' build/cloud/golden.json) chunk $(jq -r '.boot.chunk' build/cloud/golden.json) boot lines" "$OUT/stderr"
+check "the ANSWERS line is shown" grep -q "the client's ANSWERS line: visible=false" "$OUT/stderr"
 check "the ACT lines are counted and shown" sh -c "grep -q '== 3 ACT lines in the server log' '$OUT/stderr' && grep -q 'ACT plot=1 type=flip x=3 y=3 ok=true' '$OUT/stderr'"
 check "the TAPMS lines are shown with their median" sh -c "grep -q '== 3 TAPMS lines in the client logs' '$OUT/stderr' && grep -q 'tap to redraw: median ms=120.5 release=1.2 frame=9.1 down=119.3 over 3 taps' '$OUT/stderr'"
 expect 1 "session logs --chunk 1 when the boot lines say another chunk" tools/cloud/session.sh logs --chunk 1
-check "it names the chunk it looked for" grep -q 'no server line "\[Glowyard\] BOOT-OK side=server stage=1 chunk=1"' "$OUT/stderr"
+check "it names the chunk it looked for" grep -q "no server line \"\[Glowyard\] BOOT-OK side=server stage=$(jq -r '.boot.stage' build/cloud/golden.json) chunk=1\"" "$OUT/stderr"
+expect 2 "session logs --chunk with a character a chunk name cannot have" tools/cloud/session.sh logs --chunk "R 0"
 
 echo "== the spec run on a saved version, game build put back afterwards"
 start_mock ok
@@ -134,9 +136,9 @@ echo "== failures"
 start_mock publish-rejected
 expect 5 "a rejected place file (nothing new on the place)" tools/cloud/publish.sh --no-verify
 check "the operation record is the one from this run" jq -e '.error != null' "$OUT/last-operation.json"
-expect 5 "specs.sh --publish-over-dev when the spec place is not accepted" tools/cloud/specs.sh --publish-over-dev
-check "only one upload was tried: nothing to put back" test "$(grep -c '^mock: PATCH' "$OUT/mock.publish-rejected.log")" = "2"
-check "no false alarm about an empty place" sh -c "! grep -q 'anyone opening the game now gets an empty place' '$OUT/stderr'"
+expect 2 "specs.sh --publish-over-dev once src/server/Data exists (Round Toy Contract 3.5)" tools/cloud/specs.sh --publish-over-dev
+check "it says why: the spec place carries the answers" grep -q "the spec place carries src/server/Data (the board answers)" "$OUT/stderr"
+check "nothing was uploaded for it" test "$(grep -c '^mock: PATCH' "$OUT/mock.publish-rejected.log")" = "1"
 start_mock forbidden
 expect 5 "a key without the permission (403 on the upload)" tools/cloud/publish.sh --no-verify
 start_mock boot-error
@@ -145,6 +147,9 @@ check "the error is shown" grep -q "attempt to index nil" "$OUT/stderr"
 start_mock handler-warn
 expect 1 "session logs with both BOOT-OK lines and a caught handler failure" tools/cloud/session.sh logs 7
 check "the caught handler failure is shown" grep -q "\[Signal\] handler error" "$OUT/stderr"
+start_mock answers-visible
+expect 1 "session logs when the client's ANSWERS line says visible=true" tools/cloud/session.sh logs 7
+check "it says the answers may be visible" grep -q "the board answers may be visible on the device" "$OUT/stderr"
 start_mock bad-key
 expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
 expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose

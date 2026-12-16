@@ -9,10 +9,10 @@
 -- What it does:
 --   1. runs make_golden.luau, then bundles every task script exactly as task.sh would (the bundler also
 --      checks that the result compiles).
---   2. runs the bundled SMOKE-1, CHUNK-1, CHUNK-2, CHUNK-3 and spec-run scripts under Lune. `game` is the place file
+--   2. runs the bundled SMOKE-1, CHUNK-1, CHUNK-2, CHUNK-3, ROUND-0 and spec-run scripts under Lune. `game` is the place file
 --      Rojo built, read with Lune's roblox library, so the instance names, classes, Lighting and project-file
 --      properties are the real ones. For SMOKE-1 and the spec run, `require` of a ModuleScript loads the file it
---      was built from, through Lune. CHUNK-1, CHUNK-2 and CHUNK-3 run the real ToyWorld and YardService (and Hud) from the place's
+--      was built from, through Lune. CHUNK-1 to CHUNK-3 and ROUND-0 run the real ToyWorld and YardService (and Hud) from the place's
 --      own module sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods
 --      Lune lacks (GetPivot, GetBoundingBox, ...).
 --   3. feeds each returned table through compare.luau, as task.sh does.
@@ -231,7 +231,7 @@ end
 must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
-local TASKS = { "smoke1", "chunk1", "chunk2", "chunk3", "smoke3", "run_specs" }
+local TASKS = { "smoke1", "chunk1", "chunk2", "chunk3", "round0", "smoke3", "run_specs" }
 for _, name in TASKS do
 	must("lune", {
 		"run",
@@ -310,6 +310,18 @@ table.insert(cases, {
 	standin = true,
 	spoil = function(copy: any)
 		copy.chunk3.steps[2].glow += 0.01
+	end,
+	rerunWhenSpoiled = true,
+})
+table.insert(cases, {
+	name = "round0",
+	label = "ROUND-0",
+	kind = "round0",
+	place = "build/game.rbxl",
+	project = "default.project.json",
+	standin = true,
+	spoil = function(copy: any)
+		copy.round0.run.boards[1].rate += 0.01
 	end,
 	rerunWhenSpoiled = true,
 })

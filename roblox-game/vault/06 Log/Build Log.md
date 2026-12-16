@@ -325,3 +325,29 @@ It passes with the server `BOOT-OK ... chunk=3` line, the client `BOOT-OK ... ch
 4. Tap the crystal again, then tap Pick up. The crystal should leave the yard. Then tap an empty tile on the beam: it should come back, without costing Glow.
 5. Can you read every number and every button, and reach each one with your thumb? Is anything cut off by the notch, the rounded corners, or the Roblox buttons at the top left? Take one screenshot with the buttons showing.
 Then tell the lead you are done, so the logs can be read. If you like, also say again how fast a tap on a mirror feels.
+
+## 2026-12-16 - Round Toy R0: pure round, the first board pool, ROUND-0 passes in Roblox (PC session)
+
+**What R0 built** ([[Round Toy Contract]] section 4, R0). Nothing a player sees has changed except one log line.
+- `Round` (`src/shared/Logic/Round.luau`): the round rules as a pure module. A round is a synthetic save on a fixed board with the recipe's tray in the bag and no Glow; only place-from-bag, move, flip and pick up reach `Game`. The score is the highest rate the board ever reached, as points of par. `Round.edits` and `Round.step` are the two bots' building blocks. No `hint` yet; `afterEdit` is an empty stub (R2).
+- `Balance.round` (contract 3.2, with `pool`), `YardGen.boardSpec` and `YardGen.board`, and the `Game` `Data.board` field (a board's terrain; Sunrise clears it).
+- `tools/lab/boards.luau` built the pool from 120 candidates per recipe (8 parallel parts, about 25 minutes). Tight 5 kept 60 (rejected: line 8, mashing 6, par spread 18, par unsure 1, Silver unreached 10). Classic 5 kept 60, exactly enough (rejected: greedy low 1, line 1, mashing 7, par spread 16, par unsure 6, Silver unreached 23). 39 of the 120 boards are easy, 98 can be guided. `--check` re-traces all 120 stored layouts with 0 differences; the builder's `--selftest` matches the contract's six candidates.
+- `src/shared/Config/BoardPool.luau` (public: seeds, options, par as a number, lines) and `src/server/Data/BoardAnswers.luau` (server only: par layouts and the builder's facts), both generated.
+- The client prints `[Glowyard] ANSWERS side=client visible=<bool>` after loading; both boot lines now say `stage=round chunk=R0`.
+- Specs: `Round` (refusal order, time edges, tray limit, scoring, medals, pace, view, edit order, the self-test's greedy path on its six boards, a 300-action fuzz on 5 boards), `RoundPurity` (Lune only: the exact require closure, no forbidden `Game` calls, the same round with every `Balance.multiplier` doubled, nothing under `src/shared` or `src/client` names the answers module except the ANSWERS search string), `BoardPool`, `BoardAnswers`, and the new `Game` and `YardGen` board cases. 634 specs under Lune.
+- Cloud tools: the ROUND-0 task (`tasks/round0.luau`) with `Kit.round0` run on both sides, so Lune's expected values and the engine's come from the same code; `make_golden`, `session.sh`, the dry runs and the mock cloud read the stage and a string chunk; `session.sh logs` needs the ANSWERS line from stage `round` on and fails on `visible=true` or `unknown`; `specs.sh --publish-over-dev` is refused while `src/server/Data` exists (contract 3.5).
+
+**Where this differs from the contract, in small ways**
+- `Balance.round.pool.maxBotEdits = 200` names the Silver bot's 200-edit cap (3.6 step 4) instead of a bare number.
+- `Round.apply(pieces, bag, edit)` is public: the bots and the specs apply an edit without a session.
+- The generated `BoardPool` header first named the answers module in a comment, which RoundPurity forbids; the generator now says "the answers module under src/server/Data".
+- The self-test's planner edit counts differ from the contract's measuring script; the contract does not pin them, and every pinned value matches.
+
+**Checked**
+- `tools/verify.sh` passes (634 specs; the cloud self-test runs ROUND-0 against the engine stand-in and requires a FAIL from a spoiled copy). `tools/cloud/mocktest.sh` passes (67 checks).
+- In Roblox, version 14: ROUND-0, SMOKE-1, CHUNK-1, CHUNK-2 and CHUNK-3 all equal to Lune. In-engine spec run on saved version 15: 27 specs, 583 cases, as Lune. Details in [[Verified in Engine]].
+
+**The owner's phone check for R0** (one minute, phone sideways)
+1. Open DEV - Glowyard. It should still be the chunk 3 yard: place a mirror on the middle tile, watch Glow count up. Nothing new to see.
+2. Leave after a minute and tell the lead. Then `tools/cloud/session.sh logs 14` must show `BOOT-OK ... stage=round chunk=R0` on both sides, `[Glowyard] ANSWERS side=client visible=false`, and no failure entry.
+The chunk 3 phone check (Build Log, chunk 3 entry) can be done in the same visit: version 14 holds chunk 3 unchanged.

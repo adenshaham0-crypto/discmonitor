@@ -12,9 +12,9 @@
 -- index, a wrong count or a missing require before an engine run, nothing more.
 --
 -- Passes when:
---   the server prints "[Glowyard] BOOT-OK side=server stage=1 chunk=<n> ..." with base and parts equal to the
+--   the server prints "[Glowyard] BOOT-OK side=server stage=<s> chunk=<c> ..." with base and parts equal to the
 --   free plot make_golden computed, and pieces=0 beam=0;
---   the client prints "[Glowyard] BOOT-OK side=client stage=1 chunk=<n> plot=Plot1 pieces=P beam=B ..." with P
+--   the client prints "[Glowyard] BOOT-OK side=client stage=<s> chunk=<c> plot=Plot1 pieces=P beam=B ..." with P
 --   and B equal to the Lune counts for the starter state, and the parts under Plot1.Client.Pieces and
 --   Plot1.Client.Beam, counted here, are the same numbers;
 --   the client's PIVOT line says match=true;
@@ -83,6 +83,7 @@ end
 local golden = serde.decode("json", fs.readFile(goldenFile))
 local expected = golden.chunk1
 local free = expected.facts.free
+local STAGE = golden.boot.stage
 local CHUNK = golden.boot.chunk
 
 local problems: { string } = {}
@@ -127,7 +128,7 @@ end
 local server = Standin.vm(world, "server")
 server.runScript(dataModel:GetService("ServerScriptService").Server.Main)
 settle()
-local serverLine = lineWith(`[Glowyard] BOOT-OK side=server stage=1 chunk={CHUNK} `)
+local serverLine = lineWith(`[Glowyard] BOOT-OK side=server stage={STAGE} chunk={CHUNK} `)
 if serverLine == nil then
 	problem(`the server printed no chunk {CHUNK} BOOT-OK line`)
 else
@@ -171,7 +172,7 @@ settle()
 world.fireHeartbeat()
 settle()
 
-local clientLine = lineWith(`[Glowyard] BOOT-OK side=client stage=1 chunk={CHUNK} `)
+local clientLine = lineWith(`[Glowyard] BOOT-OK side=client stage={STAGE} chunk={CHUNK} `)
 if clientLine == nil then
 	problem(`the client printed no chunk {CHUNK} BOOT-OK line`)
 else

@@ -3,7 +3,7 @@
 # in it, compares the pass counts with Lune, and puts the game build back.
 #
 #   tools/cloud/specs.sh                      on the DEV place, as a saved version that is never published
-#   tools/cloud/specs.sh --publish-over-dev   on the DEV place, published, then the game is published again
+#   tools/cloud/specs.sh --publish-over-dev   REFUSED from Round Toy R0 on (src/server/Data exists): see mode 3
 #   tools/cloud/specs.sh --dry-run            print the exact requests, send nothing
 #   ROBLOX_SPECS_PLACE_ID=<id> tools/cloud/specs.sh   on a second place of the DEV experience
 #
@@ -20,6 +20,9 @@
 #      (a few minutes), then the game build is published again. During that window anyone who opens the
 #      game gets an empty place. The game comes back as a NEW version number, so SMOKE-1 and CHUNK-1 have
 #      to be run again on that number before the phone test. Never use this while someone is testing.
+#      From Round Toy R0 on this mode is refused while src/server/Data exists: the spec place carries the board
+#      answers under ReplicatedStorage, and a published spec place would hand them to anyone who joins
+#      (Round Toy Contract 3.5). The second place must not be open to the public either.
 # In modes 2 and 3 the game build is put back even when the run fails.
 #
 # Both place files are copied right after the verify and only the copies are uploaded, because other
@@ -49,6 +52,12 @@ while [ "$#" -gt 0 ]; do
 	esac
 	shift
 done
+
+# Round Toy Contract 3.5: the spec place puts everything under ReplicatedStorage.Repo, which clients can read, and
+# from R0 on that includes the board answers (src/server/Data). It must never be published where a player can join.
+if [ "$MODE" = published ] && [ -d src/server/Data ]; then
+	die "$CLOUD_EXIT_USAGE" "--publish-over-dev is refused: the spec place carries src/server/Data (the board answers) under ReplicatedStorage, where any player who joins could read them (Round Toy Contract 3.5). Use the default mode (a saved, unpublished version) or a second place that is not open to the public (ROBLOX_SPECS_PLACE_ID)."
+fi
 
 cloud_init
 cloud_load_config
@@ -166,7 +175,7 @@ if [ "$STATUS" = "$CLOUD_EXIT_HTTP" ] && [ "$MODE" = "saved" ]; then
 	log "== The task could not be created or read on saved version $SPEC_VERSION (the error is above)."
 	log "== This was the unconfirmed point: can a task run on a version that was saved but not published?"
 	log "== If the error says the version does not exist or cannot be used, the answer is no. Then either"
-	log "==   add a second place and set ROBLOX_SPECS_PLACE_ID (the game is never touched), or"
-	log "==   run tools/cloud/specs.sh --publish-over-dev while nobody is testing."
+	log "==   add a second place, not open to the public, and set ROBLOX_SPECS_PLACE_ID (the game is never"
+	log "==   touched). --publish-over-dev is refused from R0 on: it would publish the board answers."
 fi
 exit "$STATUS"

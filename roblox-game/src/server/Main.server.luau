@@ -19,9 +19,11 @@ local StateService = require(script.Parent.Services.StateService)
 local ToyWorld = require(script.Parent.Services.ToyWorld)
 local YardService = require(script.Parent.Services.YardService)
 
--- The chunk this boot belongs to, in the log line (contract 4.6). Main.client.luau has the same number, and
--- make_golden.luau checks that the two agree.
-local CHUNK = 3
+-- The stage and chunk this boot belongs to, in the log line (Round Toy Contract 3.11 and 3.12). Main.client.luau has
+-- the same values, and make_golden.luau checks that the two agree. R0 starts nothing new on the server: it is the
+-- chunk 3 yard, plus the round rules and the board pool, which nothing here uses yet.
+local STAGE = "round"
+local CHUNK = "R0"
 
 Net.setupServer()
 StateService.init()
@@ -36,5 +38,5 @@ local facts = ToyWorld.describe(ToyWorld.plot(1))
 -- warn, not print: Roblox keeps only Warning and Error lines in the client and server logs that
 -- tools/cloud/session.sh reads (Observability guide, "Read client logs"; seen on version 7, where print lines were absent).
 warn(
-	`[Glowyard] BOOT-OK side=server stage=1 chunk={CHUNK} plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
+	`[Glowyard] BOOT-OK side=server stage={STAGE} chunk={CHUNK} plots={#ToyWorld.plots()} maxPlots={ToyWorld.MAX_PLOTS} plot={facts.plotName} base={facts.baseParts} parts={facts.parts} pieces={facts.pieceParts} beam={facts.beamParts} placeVersion={game.PlaceVersion}`
 )

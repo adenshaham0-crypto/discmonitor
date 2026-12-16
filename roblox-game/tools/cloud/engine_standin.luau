@@ -476,6 +476,11 @@ function Standin.vm(w: World, side: string): Vm
 				return function(_self: any, name: string): any
 					return stubs[name] or dataModel:GetService(name)
 				end
+			elseif key == "IsLoaded" then
+				-- The place file is loaded before any script runs here.
+				return function(_self: any): boolean
+					return true
+				end
 			end
 			return dataModel[key]
 		end,
@@ -489,14 +494,16 @@ function Standin.vm(w: World, side: string): Vm
 			end
 			local line = prefix .. table.concat(parts, " ")
 			table.insert(w.printed, `{side}: {line}`)
-			-- The boot, PIVOT, ACT and TAPMS lines use warn on purpose (Roblox logs keep only Warning and Error), so
-			-- they are not failures.
+			-- The boot, PIVOT, ACT, TAPMS and ANSWERS lines use warn on purpose (Roblox logs keep only Warning and
+			-- Error), so they are not failures. ANSWERS says visible=true here, since server and client share one
+			-- DataModel in this stand-in; only a real client can say false.
 			if
 				prefix ~= ""
 				and not string.find(line, "[Glowyard] BOOT-OK", 1, true)
 				and not string.find(line, "[Glowyard] PIVOT", 1, true)
 				and not string.find(line, "[Glowyard] ACT", 1, true)
 				and not string.find(line, "[Glowyard] TAPMS", 1, true)
+				and not string.find(line, "[Glowyard] ANSWERS", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end

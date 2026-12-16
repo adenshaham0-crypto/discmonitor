@@ -217,6 +217,62 @@ function YardGen.generate(seed: number, options: Options?): Terrain
 	return terrain
 end
 
+-- A round board's terrain options (Round Toy Contract 3.3). A board is generated from its seed with these options,
+-- so the same board looks the same on every server and client.
+export type BoardSpec = { seed: number, rockDensity: number, entrySide: string, entryIndex: number }
+
+local BOARD_SIDES: { [string]: boolean } = { W = true, N = true }
+
+local function isInteger(value: any, min: number, max: number): boolean
+	return type(value) == "number" and value == value and value % 1 == 0 and value >= min and value <= max
+end
+
+-- A clean copy of `value` when it is a valid BoardSpec, else nil. Never throws.
+function YardGen.boardSpec(value: any): BoardSpec?
+	if type(value) ~= "table" then
+		return nil
+	end
+	local seed, density, side, index = value.seed, value.rockDensity, value.entrySide, value.entryIndex
+	if not isInteger(seed, 1, 2147483646) then
+		return nil
+	end
+	if type(density) ~= "number" or density ~= density or density < 0 or density > 0.3 then
+		return nil
+	end
+	if type(side) ~= "string" or not BOARD_SIDES[side] then
+		return nil
+	end
+	if not isInteger(index, 1, Balance.START_YARD) then
+		return nil
+	end
+	return { seed = seed, rockDensity = density, entrySide = side, entryIndex = index }
+end
+
+-- Board terrain, cached by its options: the client rebuilds its mirror on every `data`, and one generation costs a
+-- few milliseconds. Callers must not modify a Terrain.
+local boardCache: { [string]: Terrain } = {}
+local boardCached = 0
+local BOARD_CACHE_LIMIT = 64
+
+function YardGen.board(spec: BoardSpec): Terrain
+	local key = `{spec.seed}|{spec.rockDensity}|{spec.entrySide}|{spec.entryIndex}`
+	local terrain = boardCache[key]
+	if terrain == nil then
+		if boardCached >= BOARD_CACHE_LIMIT then
+			table.clear(boardCache)
+			boardCached = 0
+		end
+		terrain = build(spec.seed, {
+			rockDensity = spec.rockDensity,
+			entrySide = spec.entrySide,
+			entryIndex = spec.entryIndex,
+		})
+		boardCache[key] = terrain
+		boardCached += 1
+	end
+	return terrain :: Terrain
+end
+
 -- The first yard every player gets. Fixed, so the first minute plays out the same for everyone:
 -- the starting crystal sits at (3, 5) and one mirror at (3, 3) lights it.
 local starterTerrain: Terrain? = nil

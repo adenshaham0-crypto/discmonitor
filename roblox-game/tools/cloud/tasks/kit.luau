@@ -348,6 +348,319 @@ function Kit.chunk3Contract(steps: any, problems: { string }, prefix: string)
 end
 
 -- The spec place (specs.project.json).
+-- ROUND-0 (Round Toy Contract, R0, Route A) ------------------------------------------------------------------
+-- The pure round and the first pool, in Roblox: every stored par layout re-traced, a scripted round on the lowest-id
+-- Tight 5 board, and the structural checks that the answers stay on the server. Kit.round0 runs the same script on
+-- both sides: make_golden.luau calls it with Lune's modules, tasks/round0.luau with the place's.
+Kit.ROUND0 = {
+	pool = "ReplicatedStorage.Shared.Config.BoardPool",
+	round = "ReplicatedStorage.Shared.Logic.Round",
+	beamSim = "ReplicatedStorage.Shared.Logic.BeamSim",
+	layout = "ReplicatedStorage.Shared.Logic.Layout",
+	yardGen = "ReplicatedStorage.Shared.Logic.YardGen",
+	answers = "ServerScriptService.Server.Data.BoardAnswers",
+	config = "ReplicatedStorage.Shared.Config",
+	-- Where an instance named BoardAnswers must not exist (contract R0, Route A step 4).
+	hiddenFrom = {
+		"ReplicatedStorage",
+		"ReplicatedFirst",
+		"StarterPlayer",
+		"StarterGui",
+		"StarterPack",
+		"Workspace",
+		"Lighting",
+	},
+	answersName = "BoardAnswers",
+	layoutPattern = "[mcpl]%d?@%d+,%d+",
+	boardCounts = { tight5 = 60, classic5 = 60 } :: { [string]: number },
+	recipe = "tight5", -- the scripted round's board: the lowest-id board of this recipe
+	openAt = 100, -- Round.open(board, 100): startsAt 103, endsAt 223
+	parAt = 0.5, -- the re-trace places each answer at startsAt + 0.5
+	parTolerance = 1e-9, -- relative, for the re-traced par
+}
+
+-- Every placed piece of a layout as a bag place action, in key order.
+local function placements(Layout: any, BeamSim: any, layout: string): { { [string]: any } }
+	local pieces = Layout.decode(layout) or {}
+	local keys: { number } = {}
+	for key in pieces do
+		table.insert(keys, key)
+	end
+	table.sort(keys)
+	local list: { { [string]: any } } = {}
+	for _, key in keys do
+		local piece = pieces[key]
+		local x, y = BeamSim.xy(key)
+		local action: { [string]: any } =
+			{ type = "place", code = Layout.bagCode(piece), x = x, y = y, o = piece.o, kind = piece.kind }
+		table.insert(list, action)
+	end
+	return list
+end
+
+-- The terrain as one string: rock keys, geodes (key:species) and the entry, so both sides can compare it.
+local function terrainText(terrain: any): string
+	local rocks: { number } = {}
+	for key in terrain.rocks do
+		table.insert(rocks, key)
+	end
+	table.sort(rocks)
+	local geodes: { string } = {}
+	for _, geode in terrain.geodes do
+		table.insert(geodes, `{geode.key}:{geode.species}`)
+	end
+	table.sort(geodes)
+	local rockText: { string } = {}
+	for _, key in rocks do
+		table.insert(rockText, tostring(key))
+	end
+	return `rocks={table.concat(rockText, ",")};geodes={table.concat(geodes, ",")};entry={terrain.entry.side}{terrain.entry.index}`
+end
+
+-- Runs steps 2 and 3 of ROUND-0 with the modules given ({ BoardPool, Round, BeamSim, Layout, YardGen, BoardAnswers })
+-- and returns plain values only: the re-trace of every board, the scripted round's steps, and its result.
+function Kit.round0(m: { [string]: any }): { [string]: any }
+	local plan = Kit.ROUND0
+	local BoardPool, Round, BeamSim, Layout, YardGen = m.BoardPool, m.Round, m.BeamSim, m.Layout, m.YardGen
+	local answers = m.BoardAnswers.byId
+	local out: { [string]: any } = { boards = {}, counts = {}, steps = {}, missing = {} }
+
+	for _, board in BoardPool.boards do
+		out.counts[board.recipe] = (out.counts[board.recipe] or 0) + 1
+		local answer = answers[board.id]
+		if answer == nil then
+			table.insert(out.missing, board.id)
+			continue
+		end
+		local terrain = Round.terrain(board)
+		local pieces = Layout.decode(answer.layout)
+		local rate = if pieces then BeamSim.trace(Layout.toGrid(5, terrain, pieces)).rate else -1
+		local round = Round.open(board, 0)
+		local refused = 0
+		for _, action in placements(Layout, BeamSim, answer.layout) do
+			if not Round.act(round, action, round.startsAt + plan.parAt).ok then
+				refused += 1
+			end
+		end
+		table.insert(out.boards, {
+			id = board.id,
+			recipe = board.recipe,
+			rate = rate,
+			answerPar = answer.par,
+			boardPar = board.par,
+			points = Round.points(round),
+			refused = refused,
+			terrain = terrainText(terrain),
+		})
+	end
+
+	-- The scripted round on the lowest-id board of the recipe.
+	local board = BoardPool.byRecipe(plan.recipe)[1]
+	if board == nil or answers[board.id] == nil then
+		out.scriptError = `no {plan.recipe} board with an answer`
+		return out
+	end
+	out.scriptBoard = board.id
+	local round = Round.open(board, plan.openAt)
+	local session = round.session
+	local placed = placements(Layout, BeamSim, answers[board.id].layout)
+	local firstMirror, firstCrystal, lastMirror = nil, nil, nil
+	for _, action in placed do
+		if action.kind == "mirror" then
+			firstMirror = firstMirror or action
+			lastMirror = action
+		elseif action.kind == "crystal" then
+			firstCrystal = firstCrystal or action
+		end
+	end
+	local function emptyTile(): (number, number)
+		for y = 1, 5 do
+			for x = 1, 5 do
+				if session.pieces[BeamSim.key(x, y)] == nil and YardGen.isFree(session.terrain, 5, x, y) then
+					return x, y
+				end
+			end
+		end
+		return 0, 0
+	end
+	local function step(label: string, at: number, action: any)
+		local outcome = Round.act(round, action, at)
+		table.insert(out.steps, {
+			label = label,
+			at = at,
+			ok = outcome.ok == true,
+			reason = outcome.reason or "",
+			yardRate = session.yardRate,
+			bestRate = round.bestRate,
+			points = Round.points(round),
+			layout = session.data.layout,
+		})
+	end
+	local function strip(action: any): { [string]: any }
+		return { type = action.type, code = action.code, x = action.x, y = action.y, o = action.o }
+	end
+	local open = plan.openAt
+	local starts = round.startsAt
+	step("place P1 in the countdown", open + 1, strip(placed[1]))
+	for j, action in placed do
+		step(`place P{j}`, starts + j, strip(action))
+	end
+	if firstMirror ~= nil then
+		step("flip the first mirror", 120, { type = "flip", x = firstMirror.x, y = firstMirror.y })
+		step("flip it back", 121, { type = "flip", x = firstMirror.x, y = firstMirror.y })
+	end
+	if firstCrystal ~= nil then
+		step("pick up the first crystal", 122, { type = "pickup", x = firstCrystal.x, y = firstCrystal.y })
+		step("place it back", 123, strip(firstCrystal))
+	end
+	if lastMirror ~= nil then
+		local tx, ty = emptyTile()
+		out.moveTo = { tx, ty }
+		step("move the last mirror", 124, { type = "move", x = lastMirror.x, y = lastMirror.y, toX = tx, toY = ty })
+		step("move it back", 125, { type = "move", x = tx, y = ty, toX = lastMirror.x, toY = lastMirror.y })
+	end
+	local ex, ey = emptyTile()
+	local crystal = firstCrystal or placed[1]
+	step("buy a crystal", 126, { type = "buy", kind = "crystal" })
+	step("buy and place a mirror", 127, { type = "place", kind = "mirror", x = ex, y = ey })
+	step("upgrade the first crystal", 128, { type = "upgrade", x = crystal.x, y = crystal.y })
+	step("expand", 129, { type = "expand" })
+	step("clear", 130, { type = "clear" })
+	step("a string", 131, "flip")
+	step("place off the board", 132, { type = "place", code = "c1", x = 0, y = 0 })
+	Round.finish(round, 140, "done")
+	step("place after Done", 141, { type = "place", code = "m", x = ex, y = ey })
+	out.result = Round.result(round)
+	out.hasMirror = firstMirror ~= nil
+	out.placed = #placed
+	return out
+end
+
+-- The values the contract names for ROUND-0, against a Kit.round0 result. make_golden.luau applies it to Lune's run
+-- (and stops if Lune disagrees); checkRound0 to the engine's.
+function Kit.round0Contract(run: any, problems: { string }, prefix: string)
+	local plan = Kit.ROUND0
+	local function problem(text: string)
+		table.insert(problems, prefix .. text)
+	end
+	if type(run) ~= "table" then
+		problem("no ROUND-0 run")
+		return
+	end
+	for recipe, want in plan.boardCounts do
+		local got = (run.counts or {})[recipe]
+		if got ~= want then
+			problem(`{tostring(got)} {recipe} boards, expected {want}`)
+		end
+	end
+	for _, id in run.missing or {} do
+		problem(`board {id} has no answer`)
+	end
+	local function near(a: any, b: any): boolean
+		return type(a) == "number"
+			and type(b) == "number"
+			and math.abs(a - b) <= plan.parTolerance * math.max(1, math.abs(b))
+	end
+	for _, board in run.boards or {} do
+		if not near(board.rate, board.answerPar) or not near(board.rate, board.boardPar) then
+			problem(
+				`board {board.id}: the par layout traces to {tostring(board.rate)}, par is {tostring(board.boardPar)}`
+			)
+		end
+		if board.points ~= 1000 or board.refused ~= 0 then
+			problem(
+				`board {board.id}: placing the par layout gives {tostring(board.points)} points ({tostring(
+					board.refused
+				)} refused)`
+			)
+		end
+	end
+	if run.scriptError ~= nil then
+		problem(tostring(run.scriptError))
+		return
+	end
+	local steps = run.steps or {}
+	local byLabel: { [string]: any } = {}
+	for _, s in steps do
+		byLabel[s.label] = s
+	end
+	local function expectReason(label: string, reason: string)
+		local s = byLabel[label]
+		if s == nil or s.ok ~= false or s.reason ~= reason then
+			problem(`{label}: expected {reason}, got {if s then (if s.ok then "ok" else s.reason) else "no step"}`)
+		end
+	end
+	expectReason("place P1 in the countdown", "round_not_started")
+	local placedCount = tonumber(run.placed) or 0
+	for j = 1, placedCount do
+		local s = byLabel[`place P{j}`]
+		if s == nil or s.ok ~= true then
+			problem(`place P{j}: expected ok, got {if s then s.reason else "no step"}`)
+		end
+	end
+	local last = byLabel[`place P{placedCount}`]
+	if last == nil or last.points ~= 1000 then
+		problem(
+			`after the last answer piece the points are {if last then tostring(last.points) else "missing"}, expected 1000`
+		)
+	end
+	if run.hasMirror ~= true then
+		problem("the scripted board's answer has no mirror, so the flip and move steps did not run")
+	end
+	for _, label in { "flip the first mirror", "flip it back" } do
+		local s = byLabel[label]
+		if s == nil or s.ok ~= true or last == nil or s.bestRate ~= last.bestRate or s.points ~= 1000 then
+			problem(`{label}: expected ok with the best and 1000 points unchanged`)
+		end
+	end
+	for _, label in { "pick up the first crystal", "place it back", "move the last mirror", "move it back" } do
+		local s = byLabel[label]
+		if s == nil or s.ok ~= true then
+			problem(`{label}: expected ok, got {if s then s.reason else "no step"}`)
+		end
+	end
+	for _, label in { "buy a crystal", "buy and place a mirror", "upgrade the first crystal", "expand", "clear" } do
+		expectReason(label, "round_locked")
+	end
+	expectReason("a string", "bad_request")
+	expectReason("place off the board", "bad_request")
+	expectReason("place after Done", "round_over")
+	local result = run.result
+	if type(result) ~= "table" then
+		problem("no Round.result")
+	elseif result.endedBy ~= "done" or result.points ~= 1000 or result.medal ~= "sun" then
+		problem(
+			`result: endedBy={tostring(result.endedBy)} points={tostring(result.points)} medal={tostring(result.medal)}, expected done, 1000, sun`
+		)
+	end
+end
+
+-- Walks every table a config module returns (cycles skipped) and lists the strings that look like a layout or equal
+-- one of the answers. Used by ROUND-0 step 4.
+function Kit.layoutStrings(
+	value: any,
+	answerLayouts: { [string]: boolean },
+	path: string,
+	out: { string },
+	seen: { [any]: boolean }?
+)
+	local visited = seen or {}
+	if type(value) == "string" then
+		if string.find(value, Kit.ROUND0.layoutPattern) or answerLayouts[value] then
+			table.insert(out, `{path} = {value}`)
+		end
+	elseif type(value) == "table" then
+		if visited[value] then
+			return
+		end
+		visited[value] = true
+		for key, item in value do
+			Kit.layoutStrings(key, answerLayouts, `{path}[key]`, out, visited)
+			Kit.layoutStrings(item, answerLayouts, `{path}.{tostring(key)}`, out, visited)
+		end
+	end
+end
+
 Kit.SPECS_FOLDER = "ReplicatedStorage.Repo.tests.specs"
 Kit.TEST_KIT = "ReplicatedStorage.Repo.tests.lib.TestKit"
 
@@ -909,12 +1222,53 @@ function Kit.checkChunk3(expected: any, result: any, problems: { string }, notCo
 	end
 end
 
+function Kit.checkRound0(expected: any, result: any, problems: { string }, notCompared: { string })
+	local plan = Kit.ROUND0
+	addAll(problems, "require failed: ", result.requireFailed or {})
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+
+	local loaded: { string } = {}
+	Kit.diff(expected.bootModules, result.bootModules or {}, 0, "bootModules", loaded)
+	addAll(problems, "boot modules: ", loaded)
+
+	-- Every re-trace, terrain, step and the result, against Lune.
+	local differences: { string } = {}
+	Kit.diff(expected.run, result.run or {}, Kit.TOLERANCE, "run", differences)
+	addAll(problems, "differs from Lune: ", differences)
+
+	-- The values the contract names.
+	Kit.round0Contract(result.run, problems, "contract: ")
+
+	-- What decides that a client cannot see the answers.
+	local seen = result.visibility
+	if type(seen) ~= "table" then
+		table.insert(problems, "no visibility report")
+	else
+		if seen.answersFullName ~= plan.answers then
+			table.insert(problems, `BoardAnswers is at {tostring(seen.answersFullName)}, expected {plan.answers}`)
+		end
+		addAll(problems, `an instance named {plan.answersName} outside ServerScriptService: `, seen.found or {})
+		addAll(problems, "a layout string in a replicated config module: ", seen.layouts or {})
+		if (seen.configModules or 0) < 1 then
+			table.insert(problems, "no config module under ReplicatedStorage.Shared.Config was walked")
+		end
+	end
+	if expected.notes then
+		for _, note in expected.notes do
+			table.insert(notCompared, note)
+		end
+	end
+end
+
 local MAX_FAILURES_SHOWN = 5
 
--- The only specs that may be skipped in the engine (Yard Toy Contract 3.3): Pacing needs tools/lab/Bot and
--- Signal needs @lune/fs. Any other skip is reported, so that a new Lune-only require somewhere cannot quietly
+-- The only specs that may be skipped in the engine (Yard Toy Contract 3.3, Round Toy Contract 1.1): Pacing needs
+-- tools/lab/Bot, Signal and RoundPurity need @lune/fs. Any other skip is reported, so that a new Lune-only require somewhere cannot quietly
 -- empty the spec run and still let it pass.
-Kit.ALLOWED_SKIPS = { Pacing = true, Signal = true } :: { [string]: boolean }
+Kit.ALLOWED_SKIPS = { Pacing = true, Signal = true, RoundPurity = true } :: { [string]: boolean }
 
 function Kit.checkSpecs(expected: any, report: any, problems: { string })
 	if report.error ~= nil then

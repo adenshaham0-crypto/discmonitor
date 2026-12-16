@@ -37,6 +37,9 @@ export type Data = {
 	longestBeam: number,
 	starsCaught: number,
 	starStreak: number,
+	-- A round's board (Round Toy Contract 3.3). Set only by Round.newData; never saved. When present, the terrain is
+	-- the board's, not the yard seed's.
+	board: YardGen.BoardSpec?,
 }
 
 export type Session = {
@@ -107,6 +110,9 @@ function Game.newData(playerSeed: number, now: number): Data
 end
 
 local function terrainOf(data: Data): YardGen.Terrain
+	if data.board ~= nil then
+		return YardGen.board(data.board)
+	end
 	return if data.yardSeed == 0 then YardGen.starter() else YardGen.generate(data.yardSeed)
 end
 
@@ -174,6 +180,10 @@ function Game.open(data: Data): Session
 	data.settledAt = clean(data.settledAt)
 	data.playerSeed = math.floor(clean(data.playerSeed))
 	data.yardSeed = math.floor(clean(data.yardSeed))
+	data.board = YardGen.boardSpec(data.board)
+	if data.board ~= nil then
+		data.yardSeed = data.board.seed
+	end
 	if not Guard.isInteger(data.yardSize, Balance.START_YARD, Balance.MAX_YARD) then
 		data.yardSize = Balance.START_YARD
 	end
@@ -642,6 +652,7 @@ function Game.sunrise(session: Session, choice: any, now: number): Outcome
 	data.glow = 0
 	data.runGlow = 0
 	data.yardSeed = offer.seed
+	data.board = nil
 	data.yardSize = Balance.START_YARD
 	data.bag = { m = Balance.mirror.free, c1 = 1 }
 	data.settledAt = now

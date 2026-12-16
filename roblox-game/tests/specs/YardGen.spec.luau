@@ -208,4 +208,72 @@ return function(t: TestKit.TestKit)
 			t.expect(YardGen.isFree(terrain, 5, 1, 6)).toBe(false)
 		end)
 	end)
+	t.describe("YardGen.boardSpec and YardGen.board (Round Toy Contract 3.3)", function()
+		local SPEC = { seed = 100001, rockDensity = 0.12, entrySide = "W", entryIndex = 3 }
+
+		t.it("keeps a valid spec as a clean copy", function()
+			local copy =
+				YardGen.boardSpec({ seed = 100001, rockDensity = 0.12, entrySide = "W", entryIndex = 3, extra = 1 })
+			t.expect(copy).toEqual(SPEC)
+			t.expect(YardGen.boardSpec({ seed = 7, rockDensity = 0, entrySide = "N", entryIndex = 1 }))
+				.toEqual({ seed = 7, rockDensity = 0, entrySide = "N", entryIndex = 1 })
+		end)
+
+		t.it("turns junk into nil and never throws", function()
+			local function with(key: string, value: any): { [string]: any }
+				local copy: { [string]: any } = table.clone(SPEC)
+				copy[key] = value
+				return copy
+			end
+			for _, junk in
+				{
+					nil :: any,
+					"board",
+					42,
+					{},
+					with("seed", 0),
+					with("seed", -5),
+					with("seed", 1.5),
+					with("seed", "100001"),
+					with("seed", 0 / 0),
+					with("seed", 2147483647),
+					with("rockDensity", 0 / 0),
+					with("rockDensity", -0.01),
+					with("rockDensity", 0.31),
+					with("rockDensity", math.huge),
+					with("rockDensity", "0.1"),
+					with("entrySide", "E"),
+					with("entrySide", "w"),
+					with("entrySide", 1),
+					with("entryIndex", 9),
+					with("entryIndex", 0),
+					with("entryIndex", 2.5),
+					with("entryIndex", Balance.START_YARD + 1),
+				}
+			do
+				t.expect(YardGen.boardSpec(junk)).toBeNil()
+			end
+		end)
+
+		t.it("returns the same table twice for the same spec, equal to YardGen.generate with those options", function()
+			local first = YardGen.board(SPEC)
+			t.expect(YardGen.board(table.clone(SPEC))).toBe(first)
+			t.expect(first).toEqual(YardGen.generate(SPEC.seed, {
+				rockDensity = SPEC.rockDensity,
+				entrySide = SPEC.entrySide,
+				entryIndex = SPEC.entryIndex,
+			}))
+			t.expect(first.entry).toEqual({ side = "W", index = 3 })
+			local other = YardGen.board({ seed = 100001, rockDensity = 0.12, entrySide = "W", entryIndex = 2 })
+			t.expect(other == first).toBe(false)
+		end)
+
+		t.it("still answers correctly after the cache was emptied", function()
+			local first = YardGen.board(SPEC)
+			for seed = 1, 70 do
+				YardGen.board({ seed = 500000 + seed, rockDensity = 0.1, entrySide = "W", entryIndex = 3 })
+			end
+			t.expect(YardGen.board(SPEC)).toEqual(first)
+		end)
+	end)
 end

@@ -17,8 +17,12 @@
 --           Game.dispatch, with Glow, Rate, Layout and YardSize after each step and what each tick paid; the
 --           modules the chunk 3 boot requires (Hud must be one). Stops if Lune's steps disagree with the values
 --           the contract names (Kit.chunk3Contract)
---   boot    the chunk number both Main files print in their BOOT-OK lines (`local CHUNK = <n>`, which must be
---           the same in both), and the part counts the client draws for the starter state. session.sh reads it
+--   round0  Kit.round0 run under Lune (every par layout re-traced, the scripted round on the lowest-id Tight 5
+--           board, its result) and the modules the R0 boot requires. Stops if Lune's run disagrees with the values
+--           the Round Toy Contract names (Kit.round0Contract)
+--   boot    the stage and chunk both Main files print in their BOOT-OK lines (`local STAGE = "round"`,
+--           `local CHUNK = "R0"`; a number works too), which must be the same in both, and the part counts the
+--           client draws for the starter state. session.sh reads it
 --   specs   which specs cannot run in Roblox and why, and the pass counts of the others under Lune
 --
 -- It is run again before every engine check, so the expected values always match the code just published.
@@ -518,21 +522,75 @@ end
 
 -- The boot lines ------------------------------------------------------------------------------------------
 
+-- `local NAME = 3` or `local NAME = "R0"`: the value as text, or nil.
+local function bootValue(source: string, name: string): string?
+	return string.match(source, `\nlocal {name} = "([%w]+)"\n`) or string.match(source, `\nlocal {name} = (%d+)\n`)
+end
+
 local function boot(game: { [string]: Node }, client: { [string]: any }): { [string]: any }
-	local chunks: { number } = {}
+	local chunks: { string } = {}
+	local stages: { string } = {}
 	for _, mainName in { Kit.SERVER_MAIN, Kit.CLIENT_MAIN } do
 		local main = game[mainName]
 		local file = main and main.filePaths and main.filePaths[1]
-		local value = file and tonumber(string.match(fs.readFile(file), "\nlocal CHUNK = (%d+)\n"))
-		if value == nil then
-			return fail(`{file or mainName} has no "local CHUNK = <n>" line, which its BOOT-OK line prints`)
+		local source = if file then fs.readFile(file) else ""
+		local chunk = bootValue(source, "CHUNK")
+		local stage = bootValue(source, "STAGE")
+		if chunk == nil or stage == nil then
+			return fail(
+				`{file or mainName} has no "local CHUNK = ..." or "local STAGE = ..." line, which its BOOT-OK line prints`
+			)
 		end
-		table.insert(chunks, value)
+		table.insert(chunks, chunk)
+		table.insert(stages, stage)
 	end
-	if chunks[1] ~= chunks[2] then
-		return fail(`the server boot says chunk {chunks[1]} and the client boot says chunk {chunks[2]}`)
+	if chunks[1] ~= chunks[2] or stages[1] ~= stages[2] then
+		return fail(
+			`the server boot says stage {stages[1]} chunk {chunks[1]} and the client boot says stage {stages[2]} chunk {chunks[2]}`
+		)
 	end
-	return { chunk = chunks[1], pieces = client.pieces, beam = client.beam, layout = client.layout }
+	return { stage = stages[1], chunk = chunks[1], pieces = client.pieces, beam = client.beam, layout = client.layout }
+end
+
+-- ROUND-0 --------------------------------------------------------------------------------------------------
+
+local function round0(game: { [string]: Node }): { [string]: any }
+	local modules = {
+		BoardPool = require("../../src/shared/Config/BoardPool"),
+		Round = require("../../src/shared/Logic/Round"),
+		BeamSim = require("../../src/shared/Logic/BeamSim"),
+		Layout = require("../../src/shared/Logic/Layout"),
+		YardGen = YardGen,
+		BoardAnswers = require("../../src/server/Data/BoardAnswers"),
+	}
+	local plan = Kit.ROUND0
+	for _, fullName in { plan.pool, plan.round, plan.beamSim, plan.layout, plan.yardGen, plan.answers } do
+		local node = game[fullName]
+		if node == nil or node.className ~= "ModuleScript" then
+			return fail(`{fullName} is not a ModuleScript in default.project.json`)
+		end
+	end
+	local run = Kit.round0(modules)
+	local disagree: { string } = {}
+	Kit.round0Contract(run, disagree, "")
+	if #disagree > 0 then
+		return fail(
+			`Lune's run of ROUND-0 disagrees with the Round Toy Contract (Kit.round0Contract):\n  {table.concat(
+				disagree,
+				"\n  "
+			)}`
+		)
+	end
+	return {
+		run = run,
+		bootModules = {
+			server = bootModules(game, Kit.SERVER_MAIN),
+			client = bootModules(game, Kit.CLIENT_MAIN),
+		},
+		notes = {
+			"the client side of the answers' visibility is the phone's ANSWERS line (contract R0, C1), not this task",
+		},
+	}
 end
 
 -- The spec run -------------------------------------------------------------------------------------------
@@ -678,6 +736,7 @@ local golden = {
 	chunk1 = chunk1Golden,
 	chunk2 = chunk2(gameTree),
 	chunk3 = chunk3(gameTree),
+	round0 = round0(gameTree),
 	boot = boot(gameTree, chunk1Golden.client),
 	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
@@ -718,7 +777,11 @@ else
 		)
 	end
 	print(`golden: chunk 3 script: {table.concat(glows, " | ")}`)
-	print(`golden: both boot lines say chunk={golden.boot.chunk}`)
+	local round = golden.round0.run
+	print(
+		`golden: round0 re-traces {#round.boards} boards; the script on board {round.scriptBoard} ends with {round.result.points} points ({round.result.medal})`
+	)
+	print(`golden: both boot lines say stage={golden.boot.stage} chunk={golden.boot.chunk}`)
 	print(
 		if quick
 			then "golden: quick mode, the specs were not run under Lune"

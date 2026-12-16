@@ -45,16 +45,16 @@ local function json(status: number, value: any, headers: { [string]: string }?):
 	return { status = status, headers = all, body = serde.encode("json", value) }
 end
 
--- What the boot lines say: the chunk number and the client's part counts, from golden.json if it is there.
-local function bootFacts(): (number, number, number)
-	local chunk, pieces, beam = 2, 5, 2
+-- What the boot lines say: the stage, the chunk and the client's part counts, from golden.json if it is there.
+local function bootFacts(): (string, number, number, string)
+	local chunk, pieces, beam, stage = "R0", 5, 2, "round"
 	if fs.isFile("build/cloud/golden.json") then
 		local boot = serde.decode("json", fs.readFile("build/cloud/golden.json")).boot
 		if type(boot) == "table" then
-			chunk, pieces, beam = boot.chunk, boot.pieces, boot.beam
+			chunk, pieces, beam, stage = tostring(boot.chunk), boot.pieces, boot.beam, tostring(boot.stage)
 		end
 	end
-	return chunk, pieces, beam
+	return chunk, pieces, beam, stage
 end
 
 local uploadedPublished = true
@@ -231,11 +231,11 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				nextPageToken = "logs page two",
 			})
 		end
-		local chunk = bootFacts()
+		local chunk, _, _, stage = bootFacts()
 		-- The boot line and the ACT lines are warn lines (severity 2): Roblox keeps only Warning and Error.
 		local logs = {
 			entry(
-				`[Glowyard] BOOT-OK side=server stage=1 chunk={chunk} plots=1 maxPlots=8 plot=Plot1 base=39 parts=40 pieces=0 beam=0 placeVersion={smVersion}`,
+				`[Glowyard] BOOT-OK side=server stage={stage} chunk={chunk} plots=1 maxPlots=8 plot=Plot1 base=39 parts=40 pieces=0 beam=0 placeVersion={smVersion}`,
 				2
 			),
 			entry("[Glowyard] ACT plot=1 type=place x=3 y=3 ok=true reason=- layout=m1@3,3;c1@3,5", 2),
@@ -269,7 +269,7 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/aaaaaaaa%-bbbb%-cccc%-dddd%-eeeeeeeeeeee/logs$"
 		)
 	then
-		local chunk, pieces, beam = bootFacts()
+		local chunk, pieces, beam, stage = bootFacts()
 		local logs = { { message = "mock: client starting", severity = 0, stackTrace = "" } }
 		if scenario == "handler-warn" then
 			-- A handler failure Signal caught and reported with warn: Warning severity, no [Glowyard] prefix.
@@ -286,7 +286,15 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				stackTrace = "",
 			})
 			table.insert(logs, {
-				message = `[Glowyard] BOOT-OK side=client stage=1 chunk={chunk} plot=Plot1 pieces={pieces} beam={beam} pivot=0,0,0`,
+				message = `[Glowyard] BOOT-OK side=client stage={stage} chunk={chunk} plot=Plot1 pieces={pieces} beam={beam} pivot=0,0,0`,
+				severity = 2,
+				stackTrace = "",
+			})
+			-- Round Toy R0: the client's smoke check that the board answers did not reach the device.
+			table.insert(logs, {
+				message = `[Glowyard] ANSWERS side=client visible={if scenario == "answers-visible"
+					then "true"
+					else "false"}`,
 				severity = 2,
 				stackTrace = "",
 			})

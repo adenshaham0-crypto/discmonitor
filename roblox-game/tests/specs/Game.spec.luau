@@ -893,4 +893,79 @@ return function(t: TestKit.TestKit)
 			end
 		end)
 	end)
+	t.describe("Game boards (Round Toy Contract 3.3)", function()
+		local SPEC = { seed = 100003, rockDensity = 0.11, entrySide = "W", entryIndex = 4 }
+
+		local function boardData(board: any): Game.Data
+			local data = Game.newData(0, NOW)
+			data.layout = ""
+			data.bag = { m = 5, c1 = 4 }
+			data.yardSize = 5
+			data.yardSeed = 4242
+			data.board = board
+			return data
+		end
+
+		t.it("plays on the board's terrain and sets yardSeed to its seed", function()
+			local session = Game.open(boardData(table.clone(SPEC)))
+			t.expect(session.data.board).toEqual(SPEC)
+			t.expect(session.data.yardSeed).toBe(SPEC.seed)
+			t.expect(session.terrain).toBe(YardGen.board(SPEC))
+			t.expect(Game.check(session)).toBeNil()
+		end)
+
+		t.it("drops a junk board and falls back to the terrain of yardSeed", function()
+			for _, junk in
+				{
+					"board",
+					{ seed = "100003", rockDensity = 0.11, entrySide = "W", entryIndex = 4 },
+					{ seed = 100003, rockDensity = 0 / 0, entrySide = "W", entryIndex = 4 },
+					{ seed = 100003, rockDensity = 0.11, entrySide = "E", entryIndex = 4 },
+					{ seed = 100003, rockDensity = 0.11, entrySide = "W", entryIndex = 9 },
+				}
+			do
+				local session = Game.open(boardData(junk))
+				t.expect(session.data.board).toBeNil()
+				t.expect(session.data.yardSeed).toBe(4242)
+				t.expect(session.terrain).toEqual(YardGen.generate(4242))
+				t.expect(Game.check(session)).toBeNil()
+			end
+		end)
+
+		t.it("keeps Game.check nil through 200 random round actions on a board", function()
+			local session = Game.open(boardData(table.clone(SPEC)))
+			local rng = Rng.new(31337)
+			local kinds = { "place", "place", "move", "flip", "pickup" }
+			local codes = { "m", "c1" }
+			for step = 1, 200 do
+				local kind = kinds[rng:nextInt(1, #kinds)]
+				local action: { [string]: any } = { type = kind, x = rng:nextInt(0, 6), y = rng:nextInt(0, 6) }
+				if kind == "place" then
+					action.code = codes[rng:nextInt(1, 2)]
+					action.o = rng:nextInt(0, 1)
+				elseif kind == "move" then
+					action.toX = rng:nextInt(0, 6)
+					action.toY = rng:nextInt(0, 6)
+				end
+				Game.dispatch(session, action, NOW + step)
+				local problem = Game.check(session)
+				if problem ~= nil then
+					error(`step {step} ({kind}): {problem}`)
+				end
+			end
+			t.expect(session.data.board).toEqual(SPEC)
+		end)
+
+		t.it("clears the board at Sunrise", function()
+			local session = Game.open(boardData(table.clone(SPEC)))
+			session.data.glow = 1e15
+			session.data.runGlow = Balance.sunrise.threshold * 9
+			local offers = Game.yardOffers(session.data)
+			t.expect(Game.sunrise(session, 1, NOW + 10).ok).toBe(true)
+			t.expect(session.data.board).toBeNil()
+			t.expect(session.data.yardSeed).toBe(offers[1].seed)
+			t.expect(session.terrain).toEqual(YardGen.generate(offers[1].seed))
+			t.expect(Game.check(session)).toBeNil()
+		end)
+	end)
 end

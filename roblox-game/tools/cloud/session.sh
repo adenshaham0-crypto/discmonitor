@@ -9,16 +9,17 @@
 #                                            "[Glowyard]" line and every error from the server and client logs
 #                                            of that version (default: the version in tools/cloud/live.json)
 #   add --dry-run to either: print the exact requests, send nothing
-#   add --chunk N to `logs`: look for the BOOT-OK lines of chunk N instead of the chunk the boot files name
+#   add --chunk C to `logs`: look for the BOOT-OK lines of chunk C (3, R0, ...) instead of the chunk the boot files name
 #
 # Roblox keeps only Warning and Error entries in these logs, so every line the game writes for this reader is a
 # warn (Yard Toy Contract 4.6). `logs` exits 0 only if it finds one server line
-# "[Glowyard] BOOT-OK side=server stage=1 chunk=<C>", one client line
-# "[Glowyard] BOOT-OK side=client stage=1 chunk=<C> ... pieces=<P> beam=<B>", and no failure entry: none of
+# "[Glowyard] BOOT-OK side=server stage=<S> chunk=<C>", one client line
+# "[Glowyard] BOOT-OK side=client stage=<S> chunk=<C> ... pieces=<P> beam=<B>", and no failure entry: none of
 # severity Error, and no "[Signal] handler error", "[Net] handler", "[Glowyard] BOOT-FAIL" or
-# "[Glowyard] MIRROR-FAIL" warning. C is the chunk number both Main files print (`local CHUNK = <n>`), and P and B
-# the part counts the client draws for the starter state; make_golden.luau writes all three to golden.json
-# (`boot`), so the number is written down once, in the boot files.
+# "[Glowyard] MIRROR-FAIL" warning. S and C are the stage and chunk both Main files print (`local STAGE = "round"`,
+# `local CHUNK = "R0"`), and P and B the part counts the client draws for the starter state; make_golden.luau
+# writes all four to golden.json (`boot`), so they are written down once, in the boot files. From stage "round"
+# on it also needs the client's "[Glowyard] ANSWERS side=client visible=false" line (Round Toy Contract R0).
 # It also prints what the client's "[Glowyard] PIVOT ... match=" line says, if any (Yard Toy Contract 2.6), and
 # every "[Glowyard] ACT" line of the server log (one per action from chunk 2, contract 4.6), with their count, and
 # every "[Glowyard] TAPMS" line of the client logs (chunk 3: tap to redraw in milliseconds) with their median.
@@ -52,7 +53,7 @@ while [ "$#" -gt 0 ]; do
 		--chunk)
 			CHUNK="${2:-}"
 			shift
-			case "$CHUNK" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "--chunk needs a number" ;; esac
+			case "$CHUNK" in '' | *[!A-Za-z0-9]*) die "$CLOUD_EXIT_USAGE" "--chunk needs a chunk name such as 3 or R0" ;; esac
 			;;
 		-h | --help)
 			awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
@@ -108,17 +109,21 @@ if [ "$VERSION" != "{version}" ]; then
 	case "$VERSION" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "the version must be a number, got \"$VERSION\"" ;; esac
 fi
 
-# The chunk number the boot lines must show and the part counts the client line must show are the ones the files
+# The stage and chunk the boot lines must show and the part counts the client line must show are the ones the files
 # give: the `local CHUNK` line of the boot files and Lune's counts for the starter state (golden.json `boot`).
 PIECES=""
 BEAM=""
+STAGE=""
 if [ "$CLOUD_DRY_RUN" = 0 ]; then
 	lune run tools/cloud/make_golden.luau >/dev/null 2>&1 || die "$CLOUD_EXIT_USAGE" "make_golden.luau failed (run it on its own to see why)"
 	PIECES="$(jq -r '.boot.pieces' build/cloud/golden.json)"
 	BEAM="$(jq -r '.boot.beam' build/cloud/golden.json)"
+	STAGE="$(jq -r '.boot.stage' build/cloud/golden.json)"
 	[ -n "$CHUNK" ] || CHUNK="$(jq -r '.boot.chunk' build/cloud/golden.json)"
-	case "$PIECES$BEAM$CHUNK" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no boot chunk number or client part counts" ;; esac
-	log "== looking for the chunk $CHUNK boot lines"
+	case "$PIECES$BEAM" in '' | *[!0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no client part counts" ;; esac
+	case "$STAGE" in '' | null | *[!A-Za-z0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no boot stage" ;; esac
+	case "$CHUNK" in '' | null | *[!A-Za-z0-9]*) die "$CLOUD_EXIT_USAGE" "golden.json has no boot chunk" ;; esac
+	log "== looking for the stage $STAGE chunk $CHUNK boot lines"
 fi
 
 SM="$CLOUD_API/server-management/v1/universes/$ROBLOX_UNIVERSE_ID/places/$ROBLOX_PLACE_ID"
@@ -207,8 +212,10 @@ log "== client logs ($(jq 'length' "$CLIENT_LOGS") entries, saved to $CLIENT_LOG
 show "$CLIENT_LOGS"
 
 STATUS=0
-SERVER_OK="$(jq --arg chunk "$CHUNK" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=server stage=1 chunk=" + $chunk + " "))] | length' "$SERVER_LOGS")"
-CLIENT_OK="$(jq --arg chunk "$CHUNK" --arg pieces "$PIECES" --arg beam "$BEAM" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=client stage=1 chunk=" + $chunk + " .*pieces=" + $pieces + " beam=" + $beam + "( |$)"))] | length' "$CLIENT_LOGS")"
+SERVER_OK="$(jq --arg stage "$STAGE" --arg chunk "$CHUNK" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=server stage=" + $stage + " chunk=" + $chunk + " "))] | length' "$SERVER_LOGS")"
+CLIENT_OK="$(jq --arg stage "$STAGE" --arg chunk "$CHUNK" --arg pieces "$PIECES" --arg beam "$BEAM" '[.[] | select((.message // "") | test("\\[Glowyard\\] BOOT-OK side=client stage=" + $stage + " chunk=" + $chunk + " .*pieces=" + $pieces + " beam=" + $beam + "( |$)"))] | length' "$CLIENT_LOGS")"
+# Round Toy R0: the client's smoke check that the board answers did not reach the device.
+ANSWERS="$(jq -r '[.[] | (.message // "") | capture("\\[Glowyard\\] ANSWERS side=client (?<a>visible=.*)")? | .a] | join(" | ")' "$CLIENT_LOGS")"
 ERRORS="$(jq -s "[.[][] | select($IS_FAIL)] | length" "$SERVER_LOGS" "$CLIENT_LOGS")"
 PIVOT="$(jq -r '[.[] | (.message // "") | capture("\\[Glowyard\\] PIVOT (?<p>.*match=[a-z]+)")? | .p] | first // empty' "$CLIENT_LOGS")"
 ACT_LINES="$CLOUD_TMP/act-lines.txt"
@@ -236,17 +243,30 @@ if [ -s "$TAPMS_LINES" ]; then
 	log "== tap to redraw: $TAPMS_MEDIAN"
 fi
 if [ "$SERVER_OK" -lt 1 ]; then
-	log "error: no server line \"[Glowyard] BOOT-OK side=server stage=1 chunk=$CHUNK\" in the logs of version $VERSION"
+	log "error: no server line \"[Glowyard] BOOT-OK side=server stage=$STAGE chunk=$CHUNK\" in the logs of version $VERSION"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ "$CLIENT_OK" -lt 1 ]; then
-	log "error: no client line \"[Glowyard] BOOT-OK side=client stage=1 chunk=$CHUNK ... pieces=$PIECES beam=$BEAM\" in the logs of version $VERSION. Has someone joined this version since the restart?"
+	log "error: no client line \"[Glowyard] BOOT-OK side=client stage=$STAGE chunk=$CHUNK ... pieces=$PIECES beam=$BEAM\" in the logs of version $VERSION. Has someone joined this version since the restart?"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ "$ERRORS" -gt 0 ]; then
 	log "error: $ERRORS failure entries: severity Error, a caught handler failure, BOOT-FAIL or MIRROR-FAIL (listed above)"
 	STATUS="$CLOUD_EXIT_FAILED"
 fi
+case "$ANSWERS" in
+	'')
+		if [ "$STAGE" = round ]; then
+			log "error: no client line \"[Glowyard] ANSWERS side=client visible=...\" in the logs of version $VERSION (Round Toy Contract R0)"
+			STATUS="$CLOUD_EXIT_FAILED"
+		fi
+		;;
+	*visible=true* | *visible=unknown*)
+		log "error: the client's ANSWERS line says $ANSWERS: the board answers may be visible on the device (Round Toy Contract R0)"
+		STATUS="$CLOUD_EXIT_FAILED"
+		;;
+	*) log "== the client's ANSWERS line: $ANSWERS" ;;
+esac
 if [ -n "$PIVOT" ]; then
 	case "$PIVOT" in
 	*match=true) log "== the client sees the plot pivot the server set ($PIVOT)" ;;
@@ -254,7 +274,7 @@ if [ -n "$PIVOT" ]; then
 	esac
 fi
 if [ "$STATUS" = 0 ]; then
-	log "== a real boot of version $VERSION: server BOOT-OK chunk=$CHUNK, client BOOT-OK chunk=$CHUNK with pieces=$PIECES beam=$BEAM, no failures"
+	log "== a real boot of version $VERSION: server BOOT-OK stage=$STAGE chunk=$CHUNK, client BOOT-OK chunk=$CHUNK with pieces=$PIECES beam=$BEAM, no failures"
 else
 	log "== the boot of version $VERSION is NOT confirmed by the logs"
 fi

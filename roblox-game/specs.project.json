@@ -14,6 +14,9 @@
 						"$className": "Folder",
 						"Logic": {
 							"$path": "src/server/Logic"
+						},
+						"Data": {
+							"$path": "src/server/Data"
 						}
 					}
 				},

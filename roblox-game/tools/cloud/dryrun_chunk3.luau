@@ -84,6 +84,7 @@ for _, file in { PLACE, goldenFile } do
 	end
 end
 local golden = serde.decode("json", fs.readFile(goldenFile))
+local STAGE = golden.boot.stage
 local CHUNK = golden.boot.chunk
 
 local problems: { string } = {}
@@ -137,7 +138,7 @@ settle()
 beat()
 
 for _, side in { "server", "client" } do
-	if #linesWith(`[Glowyard] BOOT-OK side={side} stage=1 chunk={CHUNK} `) ~= 1 then
+	if #linesWith(`[Glowyard] BOOT-OK side={side} stage={STAGE} chunk={CHUNK} `) ~= 1 then
 		problem(`the {side} printed no chunk {CHUNK} BOOT-OK line`)
 	end
 end
