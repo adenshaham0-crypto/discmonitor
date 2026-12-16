@@ -2,12 +2,13 @@
 -- Server entry point: the only Script on the server. Boot is staged (D54 item 14): this file starts only
 -- what the current stage or chunk has built, and names it here.
 --
--- STAGE 1, CHUNK 2 (Yard Toy Contract 4.6) starts, in this order (the same modules as chunk 1):
+-- STAGE 1, CHUNK 3 (Yard Toy Contract 4.6) starts, in this order (the same modules as chunks 1 and 2):
 --   Net.setupServer()            the remotes; StateSync and GetState (chunk 1) and Act (chunk 2) are used
 --   StateService.init/start      the `ready`, `plot`, `data` and `glow` keys reach the client through it
 --   ToyWorld.init()              Workspace.Glowyard.Plots.Plot1 with its Base and Spawn, before anyone joins
 --   YardService.init/start       one starter session and one plot per player who joins, and the Act handler,
---                                which logs one "[Glowyard] ACT" line per call with warn (chunk 2)
+--                                which logs one "[Glowyard] ACT" line per call with warn (chunk 2), and the
+--                                one-second loop that settles Glow and sends `glow` every second (chunk 3)
 -- Not started, and not required: DataService, MonetizationService, WorldService, EventsService, StoreService,
 -- Telemetry. Their boot order is in the First Playable Contract (Stage 2).
 
@@ -20,7 +21,7 @@ local YardService = require(script.Parent.Services.YardService)
 
 -- The chunk this boot belongs to, in the log line (contract 4.6). Main.client.luau has the same number, and
 -- make_golden.luau checks that the two agree.
-local CHUNK = 2
+local CHUNK = 3
 
 Net.setupServer()
 StateService.init()

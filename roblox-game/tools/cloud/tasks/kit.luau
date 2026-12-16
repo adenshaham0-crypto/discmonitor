@@ -13,7 +13,10 @@
 --   Kit.CHUNK2                                  the fixed script of the chunk 2 check (actions, `now`), and the
 --                                               values the contract itself names for it
 --   Kit.chunk2Contract(steps, problems)         those contract values against a list of step results
---   Kit.checkSmoke1 / checkChunk1 / checkChunk2 / checkSpecs   the pass rules, applied to what a task returns
+--   Kit.CHUNK3, Kit.chunk3Contract              the same for the chunk 3 check (Glow ticking, a crystal bought
+--                                               and upgraded, the long tick), and the HUD names it looks for
+--   Kit.checkSmoke1 / checkChunk1 / checkChunk2 / checkChunk3 / checkSpecs   the pass rules, applied to what a
+--                                               task returns
 --   Kit.verdict(label, summary, problems)       prints "<label> OK ..." or "<label> FAIL ..." and the reasons
 --   the full names below                        where things live in the two places Rojo builds
 
@@ -40,6 +43,8 @@ Kit.SERVER_MAIN = "ServerScriptService.Server.Main"
 Kit.CLIENT_MAIN = "StarterPlayer.StarterPlayerScripts.Client.Main"
 Kit.TOY_WORLD = "ServerScriptService.Server.Services.ToyWorld"
 Kit.YARD_SERVICE = "ServerScriptService.Server.Services.YardService"
+Kit.GAME = "ReplicatedStorage.Shared.Logic.Game"
+Kit.HUD = "StarterPlayer.StarterPlayerScripts.Client.UI.Hud"
 
 -- The chunk 1 check (Yard Toy Contract, chunk 1, Route A) drives YardService's core with these fixed values.
 -- tools/cloud/tasks/chunk1.luau runs them in Roblox and make_golden.luau runs the same sessions under Lune.
@@ -189,6 +194,156 @@ function Kit.chunk2Contract(steps: any, problems: { string }, prefix: string)
 		if reason ~= nil and step.reason ~= reason then
 			table.insert(problems, `{label}reason {tostring(step.reason)}, the contract expects {reason}`)
 		end
+	end
+end
+
+-- The chunk 3 check (Yard Toy Contract, chunk 3, Route A) opens one slot and runs this script through
+-- YardService.act and YardService.tick with fixed `now` values (seconds after `now`). tools/cloud/tasks/chunk3.luau
+-- runs it in Roblox, and make_golden.luau runs the same script straight through Game.settle and Game.dispatch
+-- under Lune. Step kinds:
+--   act         YardService.act(slot, action(), now + at)
+--   tick        YardService.tick(slot, now + at)
+--   tickUntil   from the second after the previous step, YardService.tick one second at a time until the Glow in
+--               the session pays Game.upgradePrice for (x, y), at most `maxTicks` times. The next step runs at
+--               the second the last tick reached (its `at` is ignored and `follows` is set)
+--   tickAfter   YardService.tick(slot, previous second + `seconds`)
+-- After each step the task reads the session's Glow and the plot's Layout, Rate and YardSize attributes.
+-- Glow is not an attribute (contract 4.2), so it is read from the slot's session, which is the table
+-- YardService.act and tick change. Ticks report `paid`: the Glow they added.
+Kit.CHUNK3 = {
+	now = 1800000000,
+	key = 101,
+	name = "Ada",
+	-- The crystal that is bought and upgraded.
+	crystal = { x = 3, y = 4 },
+	-- A bound on tickUntil, so a broken price or income cannot loop for ever.
+	maxTicks = 600,
+	steps = {
+		{
+			label = "light the crystal: place m at 3,3 o=1",
+			kind = "act",
+			at = 1,
+			action = function(): any
+				return { type = "place", code = "m", x = 3, y = 3, o = 1 }
+			end,
+		},
+		{ label = "tick 11 s", kind = "tick", at = 12 },
+		{
+			label = "buy and place a crystal at 3,4",
+			kind = "act",
+			at = 12,
+			action = function(): any
+				return { type = "place", kind = "crystal", x = 3, y = 4 }
+			end,
+		},
+		{
+			label = "upgrade 3,4 too early",
+			kind = "act",
+			at = 13,
+			action = function(): any
+				return { type = "upgrade", x = 3, y = 4 }
+			end,
+		},
+		{ label = "tick until the upgrade is affordable", kind = "tickUntil" },
+		{
+			label = "upgrade 3,4",
+			kind = "act",
+			follows = true,
+			action = function(): any
+				return { type = "upgrade", x = 3, y = 4 }
+			end,
+		},
+		{ label = "one tick of 1000 s", kind = "tickAfter", seconds = 1000 },
+	},
+	-- What the contract itself says (chunk 3, Route A), checked on the engine's steps and on Lune's, so that a
+	-- change in the rules cannot pass by moving both sides at once. Step numbers refer to `steps` above.
+	contract = {
+		-- The crystal lights: the starter crystal c1@3,5 is hit by the mirror (the chunk 2 numbers).
+		layouts = { [1] = "m1@3,3;c1@3,5" },
+		rates = { [1] = 1.15 },
+		-- Glow 12.65 after 11 s.
+		glows = { [2] = 12.65 },
+		-- The crystal costs 12.
+		costs = { [3] = 12 },
+		reasons = { [4] = "cant_afford" },
+		accepted = { [1] = true, [3] = true, [4] = false, [6] = true },
+		-- After the upgrade the Layout shows the crystal at tier 2.
+		layoutHas = { [6] = "c2@3,4" },
+		-- The long tick pays Game.MAX_ONLINE_GAP seconds of income only: 300 s at the rate of that moment.
+		longTick = 7,
+		longTickSeconds = 300,
+	},
+	-- The HUD of chunk 3 (contract 4.5, U2 and U5): Hud.init(folder) must build a ScreenGui named Hud with these
+	-- names under it, and every TextButton must carry a UISizeConstraint of at least `touchMin` both ways.
+	hud = {
+		screen = "Hud",
+		safe = "Safe",
+		names = { "Glow", "Rate", "RatePop", "Tray", "Tray_mirror", "Tray_crystal", "Bar", "Upgrade", "PickUp" },
+		touchMin = 44,
+		screenInsets = "CoreUISafeInsets",
+	},
+}
+
+-- The contract's own values for chunk 3 against a list of step results ({ ok, reason, cost, glow, rate, layout,
+-- paid } each). make_golden.luau applies it to Lune's steps (and stops if Lune disagrees); checkChunk3 to the
+-- engine's.
+function Kit.chunk3Contract(steps: any, problems: { string }, prefix: string)
+	local plan = Kit.CHUNK3
+	if type(steps) ~= "table" or #steps ~= #plan.steps then
+		table.insert(
+			problems,
+			`{prefix}{#plan.steps} steps expected, got {if type(steps) == "table" then #steps else 0}`
+		)
+		return
+	end
+	local contract = plan.contract
+	local function near(value: any, want: number): boolean
+		return type(value) == "number" and math.abs(value - want) <= Kit.TOLERANCE * math.max(1, math.abs(want))
+	end
+	for index, step in steps do
+		local label = `{prefix}step {index} ({plan.steps[index].label}): `
+		local wantOk = contract.accepted[index]
+		if wantOk ~= nil and step.ok ~= wantOk then
+			table.insert(problems, `{label}ok={tostring(step.ok)}, the contract expects ok={tostring(wantOk)}`)
+		end
+		local layout = contract.layouts[index]
+		if layout ~= nil and step.layout ~= layout then
+			table.insert(problems, `{label}Layout {tostring(step.layout)}, the contract expects {layout}`)
+		end
+		local has = contract.layoutHas[index]
+		if has ~= nil and not (type(step.layout) == "string" and string.find(step.layout, has, 1, true)) then
+			table.insert(problems, `{label}Layout {tostring(step.layout)}, the contract expects it to show {has}`)
+		end
+		local rate = contract.rates[index]
+		if rate ~= nil and not near(step.rate, rate) then
+			table.insert(problems, `{label}Rate {tostring(step.rate)}, the contract expects {rate}`)
+		end
+		local glow = contract.glows[index]
+		if glow ~= nil and not near(step.glow, glow) then
+			table.insert(problems, `{label}Glow {tostring(step.glow)}, the contract expects {glow}`)
+		end
+		local cost = contract.costs[index]
+		if cost ~= nil and not near(step.cost, cost) then
+			table.insert(problems, `{label}cost {tostring(step.cost)}, the contract expects {cost}`)
+		end
+		local reason = contract.reasons[index]
+		if reason ~= nil and step.reason ~= reason then
+			table.insert(problems, `{label}reason {tostring(step.reason)}, the contract expects {reason}`)
+		end
+	end
+	local long = steps[contract.longTick]
+	local seconds = contract.longTickSeconds
+	if type(long) ~= "table" or type(long.rate) ~= "number" or not near(long.paid, long.rate * seconds) then
+		table.insert(
+			problems,
+			`{prefix}step {contract.longTick}: the long tick paid {tostring(type(long) == "table" and long.paid)} at Rate {tostring(
+				type(long) == "table" and long.rate
+			)}, the contract expects {seconds} s of income only`
+		)
+	end
+	local untilStep = steps[5]
+	if type(untilStep) ~= "table" or type(untilStep.ticks) ~= "number" or untilStep.ticks >= plan.maxTicks then
+		table.insert(problems, `{prefix}step 5: the upgrade never became affordable within {plan.maxTicks} ticks`)
 	end
 end
 
@@ -619,6 +774,130 @@ function Kit.checkChunk2(expected: any, result: any, problems: { string }, notCo
 				)
 			end
 		end
+	end
+
+	-- The server draws no pieces and no beam.
+	addAll(problems, "drawn on the server: ", result.serverDrawn or {})
+	if expected.notes then
+		for _, note in expected.notes do
+			table.insert(notCompared, note)
+		end
+	end
+end
+
+-- Chunk 3, Route A (Yard Toy Contract, chunk 3). `result` is what tools/cloud/tasks/chunk3.luau returns.
+function Kit.checkChunk3(expected: any, result: any, problems: { string }, notCompared: { string })
+	addAll(problems, "require failed: ", result.requireFailed or {})
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+
+	-- Every module the chunk 3 boot scripts require (Hud is new on the client), by full name.
+	local loaded: { string } = {}
+	Kit.diff(expected.bootModules, result.bootModules or {}, 0, "bootModules", loaded)
+	addAll(problems, "boot modules: ", loaded)
+
+	-- No step threw, inside YardService or around it.
+	addAll(problems, "threw: ", result.threw or {})
+
+	-- Every outcome, Glow, Rate and Layout after each step, and what each tick paid, against Lune.
+	local steps: { string } = {}
+	Kit.diff(expected.steps, result.steps or {}, Kit.TOLERANCE, "steps", steps)
+	addAll(problems, "differs from Lune: ", steps)
+
+	-- The values the contract names, so a change in the rules cannot hide behind a matching Lune run.
+	Kit.chunk3Contract(result.steps, problems, "contract: ")
+
+	-- One ACT line per act step, in the shape of contract 4.6, agreeing with the outcome and the plot.
+	local actSteps: { number } = {}
+	for index, step in Kit.CHUNK3.steps do
+		if step.kind == "act" then
+			table.insert(actSteps, index)
+		end
+	end
+	local lines = result.actLines or {}
+	if #lines ~= #actSteps then
+		table.insert(problems, `ACT lines: {#lines} for {#actSteps} actions`)
+	end
+	for at, line in lines do
+		local plot, _, _, _, ok, _, layout = string.match(line, ACT_PATTERN)
+		local step = (result.steps or {})[actSteps[at] or 0]
+		if plot == nil then
+			table.insert(problems, `ACT line {at} is not in the contract's shape: {line}`)
+		elseif type(step) == "table" then
+			if ok ~= tostring(step.ok) then
+				table.insert(problems, `ACT line {at} says ok={ok}, the outcome was ok={tostring(step.ok)}`)
+			end
+			if tonumber(plot) ~= result.plotIndex then
+				table.insert(problems, `ACT line {at} says plot={plot}, the slot is plot {tostring(result.plotIndex)}`)
+			end
+			if layout ~= step.layout then
+				table.insert(
+					problems,
+					`ACT line {at} says layout={layout}, the plot's Layout is {tostring(step.layout)}`
+				)
+			end
+		end
+	end
+
+	-- The one-second loop (YardService.second) ran without an error. The task's slot belongs to no player, so it
+	-- is not in the loop's list and its Glow cannot move; this only guards against a loop that throws or reaches
+	-- a slot it should not.
+	local loop = result.loop
+	if type(loop) ~= "table" or loop.before == nil or loop.before ~= loop.after then
+		table.insert(
+			problems,
+			`YardService.second changed the Glow of a slot with no player: {tostring(
+				type(loop) == "table" and loop.before
+			)} -> {tostring(type(loop) == "table" and loop.after)}`
+		)
+	end
+
+	-- The HUD builds in this engine (U2, U5, U1's 44 px minimum), into a Folder of the task's own.
+	local hud = result.hud
+	local want = Kit.CHUNK3.hud
+	if type(hud) ~= "table" or hud.error ~= nil then
+		table.insert(
+			problems,
+			`Hud.init(folder) failed: {if type(hud) == "table" then tostring(hud.error) else "no hud report"}`
+		)
+	else
+		if hud.screenName ~= want.screen or hud.screenClass ~= "ScreenGui" then
+			table.insert(
+				problems,
+				`the HUD is {tostring(hud.screenClass)} {tostring(hud.screenName)}, expected ScreenGui {want.screen}`
+			)
+		end
+		if hud.resetOnSpawn ~= false then
+			table.insert(problems, `the HUD's ResetOnSpawn is {tostring(hud.resetOnSpawn)}, expected false (U2)`)
+		end
+		if hud.screenInsets ~= want.screenInsets then
+			table.insert(
+				problems,
+				`the HUD's ScreenInsets is {tostring(hud.screenInsets)}, expected {want.screenInsets} (U2)`
+			)
+		end
+		if hud.safe ~= true then
+			table.insert(problems, `the HUD has no Frame named {want.safe} (U2)`)
+		end
+		local found = hud.names or {}
+		for _, name in want.names do
+			if found[name] == nil then
+				table.insert(problems, `the HUD has nothing named {name} (U5)`)
+			end
+		end
+		for name, size in hud.buttons or {} do
+			if type(size) ~= "table" or (size.x or 0) < want.touchMin or (size.y or 0) < want.touchMin then
+				table.insert(
+					problems,
+					`button {name}: UISizeConstraint.MinSize is {if type(size) == "table"
+						then `{tostring(size.x)} x {tostring(size.y)}`
+						else "missing"}, expected at least {want.touchMin} x {want.touchMin} (U1)`
+				)
+			end
+		end
+		addAll(problems, "a size or position with a pixel part (U1): ", hud.pixelSized or {})
 	end
 
 	-- The server draws no pieces and no beam.

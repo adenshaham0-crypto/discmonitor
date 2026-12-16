@@ -3,8 +3,13 @@
 --
 -- Yard Toy Contract 4.5 (U1 to U6) and chunk 3. It shows and it asks; it decides nothing:
 --   * every number and every greyed button comes from HudModel (pure, with a Lune spec), fed with the mirror
---     session and SessionController.glow(): Glow moved forward from the server's last sample, so a button
---     lights up at the moment the counter reaches its price, not at the next `data` write (contract 4.5);
+--     session. The counter shows SessionController.glow(), Glow moved smoothly forward from the server's last
+--     sample. Buttons are greyed against SessionController.paidGlow(), the Glow the server has already paid at
+--     its last whole second, because the server settles only at whole seconds: judged on glow(), a button lit up
+--     to one second of income before the server would accept the purchase (chunk 3 review; contract 4.5 names
+--     glow(), see the chunk 3 note). So a button can light up to one second after the counter passes its price;
+--   * while a purchase is on its way (BuildController.purchasePending), Upgrade is greyed, so a double tap does
+--     not buy twice;
 --   * the tray calls BuildController.setTool, the bar calls BuildController.upgradeSelection and
 --     pickUpSelection, which send through SessionController.act.
 -- A tap on a button that cannot be used now flashes it red and does nothing else (U6: no text, no Toast).
@@ -89,6 +94,7 @@ local function dim(button: TextButton, dimmed: boolean, labels: { TextLabel })
 	end
 end
 
+-- `glow` is SessionController.paidGlow().
 local function refreshTray(session: Game.Session, glow: number)
 	local tool = BuildController.tool()
 	for kind, entry in trayButtons do
@@ -109,6 +115,7 @@ local function refreshTray(session: Game.Session, glow: number)
 	end
 end
 
+-- `glow` is SessionController.paidGlow().
 local function refreshBar(session: Game.Session, glow: number)
 	local frame, upgrade, price, title = bar, upgradeButton, upgradePrice, upgradeTitle
 	if frame == nil or upgrade == nil or price == nil or title == nil then
@@ -122,10 +129,11 @@ local function refreshBar(session: Game.Session, glow: number)
 	end
 	upgrade.Visible = state.upgrade
 	local cost = state.upgradePrice
+	local usable = state.canUpgrade and not BuildController.purchasePending()
 	price.Text = if cost ~= nil then HudModel.number(cost) else "-"
-	dim(upgrade, not state.canUpgrade, { price, title })
+	dim(upgrade, not usable, { price, title })
 	upgrade:SetAttribute("Price", cost)
-	upgrade:SetAttribute("Usable", state.canUpgrade)
+	upgrade:SetAttribute("Usable", usable)
 end
 
 -- Brings every number and every greyed button up to date with the newest mirror and Glow.
@@ -142,8 +150,9 @@ local function refresh()
 	if session == nil then
 		return
 	end
-	refreshTray(session, glow)
-	refreshBar(session, glow)
+	local paid = SessionController.paidGlow()
+	refreshTray(session, paid)
+	refreshBar(session, paid)
 end
 
 -- After every rebuild of the mirror: pop the rate difference if the rate changed, then refresh.
@@ -178,8 +187,7 @@ local function onTray(kind: string)
 	if session == nil or entry == nil then
 		return
 	end
-	local glow = SessionController.glow()
-	if not HudModel.tray(session, kind, glow).usable then
+	if not HudModel.tray(session, kind, SessionController.paidGlow()).usable then
 		flash(entry.button)
 		return
 	end
@@ -193,8 +201,8 @@ local function onUpgrade()
 		return
 	end
 	local x, y = BuildController.selection()
-	local state = HudModel.bar(session, x, y, (SessionController.glow()))
-	if state == nil or not state.canUpgrade then
+	local state = HudModel.bar(session, x, y, SessionController.paidGlow())
+	if state == nil or not state.canUpgrade or BuildController.purchasePending() then
 		flash(button)
 		return
 	end

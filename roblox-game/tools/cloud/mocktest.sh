@@ -99,6 +99,9 @@ expect 0 "CHUNK-1 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk1.lua
 expect 0 "CHUNK-2 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk2.luau 7
 check "its returned table is on stdout as JSON" jq -e '.check == "CHUNK-2" and .ok == true and (.steps | length) == 12' "$OUT/stdout"
 check "compare.luau judged it as chunk2" grep -q "compare: chunk2 is the same as Lune" "$OUT/stderr"
+expect 0 "CHUNK-3 on version 7" tools/cloud/task.sh tools/cloud/tasks/chunk3.luau 7
+check "its returned table is on stdout as JSON" jq -e '.check == "CHUNK-3" and .ok == true and (.steps | length) == 7 and (.steps[5].layout | contains("c2@3,4"))' "$OUT/stdout"
+check "compare.luau judged it as chunk3" grep -q "compare: chunk3 is the same as Lune" "$OUT/stderr"
 expect 0 "a saved, unpublished upload" tools/cloud/publish.sh --no-verify --saved
 check "a saved upload does not move live.json" test "$(jq -r '.askedToPublish' "$OUT/live.json")" = "true"
 expect 0 "the older publish endpoint (--legacy)" tools/cloud/publish.sh --no-verify --legacy
@@ -112,7 +115,7 @@ check "the server log was read over two pages" jq -e 'length == 5 and .[0].messa
 check "the client pivot is reported" grep -q "sees the plot pivot the server set" "$OUT/stderr"
 check "the chunk number comes from golden.json" grep -q "looking for the chunk $(jq -r '.boot.chunk' build/cloud/golden.json) boot lines" "$OUT/stderr"
 check "the ACT lines are counted and shown" sh -c "grep -q '== 3 ACT lines in the server log' '$OUT/stderr' && grep -q 'ACT plot=1 type=flip x=3 y=3 ok=true' '$OUT/stderr'"
-check "the TAPMS lines are shown with their median" sh -c "grep -q '== 3 TAPMS lines in the client logs' '$OUT/stderr' && grep -q 'tap to redraw: median ms=120.5 release=1.2 over 3 taps' '$OUT/stderr'"
+check "the TAPMS lines are shown with their median" sh -c "grep -q '== 3 TAPMS lines in the client logs' '$OUT/stderr' && grep -q 'tap to redraw: median ms=120.5 release=1.2 frame=9.1 down=119.3 over 3 taps' '$OUT/stderr'"
 expect 1 "session logs --chunk 1 when the boot lines say another chunk" tools/cloud/session.sh logs --chunk 1
 check "it names the chunk it looked for" grep -q 'no server line "\[Glowyard\] BOOT-OK side=server stage=1 chunk=1"' "$OUT/stderr"
 

@@ -3,9 +3,10 @@
 --
 -- Pure, so the rules behind every number and every greyed button have a Lune spec. Client/UI/Hud only draws
 -- what this returns (Yard Toy Contract chunk 3). Prices and caps come from Game.price, Game.owned, Costs and
--- Game.upgradePrice, the same code the server enforces. `glow` is SessionController.glow(): Glow moved forward
--- from the server's last sample, not session.data.glow, which is only as fresh as the last `data` write
--- (contract 4.5).
+-- Game.upgradePrice, the same code the server enforces. `glow` is the Glow the server has already paid
+-- (SessionController.paidGlow: the last sample plus whole seconds of income), not session.data.glow, which is
+-- only as fresh as the last `data` write, and not the smooth counter, which runs up to one second of income ahead
+-- of what the server will accept (contract 4.5 and its chunk 3 note).
 
 local BeamSim = require("./BeamSim")
 local Costs = require("./Costs")
@@ -94,8 +95,7 @@ function HudModel.bar(session: Game.Session, x: number?, y: number?, glow: numbe
 	}
 end
 
--- Glow for the counter. It never shows more than the player has, so a button greys out at the number the counter
--- shows, and it keeps enough digits to stay within one second of income of the server's value: one decimal
+-- Glow for the counter. It is cut down, never rounded up, so it never shows more than the smooth value, and keeps enough digits to stay within one second of income of the server's value: one decimal
 -- under 1000 (cut down, not rounded), whole numbers with commas under ten million, then 12.34M and so on.
 function HudModel.glowText(glow: number): string
 	if glow ~= glow then

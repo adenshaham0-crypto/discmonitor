@@ -27,6 +27,7 @@ local RESULT_FILES = {
 	smoke1 = "build/cloud/selftest/smoke1.task.json",
 	chunk1 = "build/cloud/selftest/chunk1.task.json",
 	chunk2 = "build/cloud/selftest/chunk2.task.json",
+	chunk3 = "build/cloud/selftest/chunk3.task.json",
 	specs = "build/cloud/selftest/run_specs.task.json",
 }
 
@@ -289,10 +290,17 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				severity = 2,
 				stackTrace = "",
 			})
-			-- Chunk 3: one TAPMS warn per tap drawn before the server answered. The median ms is 120.5, release 1.2.
-			for _, tap in { { "3,3", "95.0", "1.0" }, { "3,3", "140.2", "1.2" }, { "1,1", "120.5", "1.4" } } do
+			-- Chunk 3: one TAPMS warn per tap drawn before the server answered. The medians: ms 120.5, release 1.2,
+			-- frame 9.1, down 119.3.
+			for _, tap in
+				{
+					{ "3,3", "95.0", "1.0", "7.9", "94.0" },
+					{ "3,3", "140.2", "1.2", "9.1", "139.0" },
+					{ "1,1", "120.5", "1.4", "16.0", "119.3" },
+				}
+			do
 				table.insert(logs, {
-					message = `[Glowyard] TAPMS tile={tap[1]} ms={tap[2]} release={tap[3]} action=flip`,
+					message = `[Glowyard] TAPMS tile={tap[1]} ms={tap[2]} release={tap[3]} frame={tap[4]} down={tap[5]} action=flip`,
 					severity = 2,
 					stackTrace = "",
 				})

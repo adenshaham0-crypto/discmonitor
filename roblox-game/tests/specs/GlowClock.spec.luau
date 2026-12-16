@@ -54,6 +54,45 @@ return function(t: TestKit.TestKit)
 		end)
 	end)
 
+	t.describe("GlowClock.paidAt", function()
+		local sample: GlowClock.Sample = { value = 11.5, rate = 1.15, at = 1010.016 }
+
+		t.it("adds income for whole seconds only", function()
+			t.expect(GlowClock.paidAt(sample, 1010.016)).toBe(11.5)
+			t.expect(GlowClock.paidAt(sample, 1010.9)).toBe(11.5)
+			t.expect(GlowClock.paidAt(sample, 1011.1)).toBeCloseTo(12.65)
+			t.expect(GlowClock.paidAt(sample, 1012.5)).toBeCloseTo(13.8)
+		end)
+
+		t.it("never runs ahead of valueAt, nor back when the clock is behind", function()
+			for _, now in { 1010.016, 1010.5, 1011.016, 1013.7, 1500 } do
+				t.expect(GlowClock.paidAt(sample, now) <= GlowClock.valueAt(sample, now) + 1e-9).toBe(true)
+			end
+			t.expect(GlowClock.paidAt(sample, 900)).toBe(11.5)
+			t.expect(GlowClock.paidAt(sample, 0 / 0)).toBe(11.5)
+		end)
+
+		t.it("stops at the longest stretch the server pays in one settle", function()
+			local far = GlowClock.paidAt(sample, sample.at + Game.MAX_ONLINE_GAP * 10)
+			t.expect(far).toBeCloseTo(11.5 + 1.15 * Game.MAX_ONLINE_GAP)
+		end)
+
+		t.it("matches what the server holds between two whole seconds", function()
+			-- The server's loop settles at the whole second 1010 and samples right after it; an act later in that
+			-- second settles at 1010 again and finds exactly the sample's value.
+			local session = Game.open(Game.newData(1, 1000))
+			Game.dispatch(session, { type = "place", code = "m", x = 3, y = 3, o = 1 }, 1000)
+			Game.settle(session, 1010, nil)
+			local clock = GlowClock.read({ value = session.data.glow, rate = session.baseRate, at = 1010.016 })
+			local held = session.data.glow
+			Game.settle(session, 1010, nil)
+			t.expect(session.data.glow).toBe(held)
+			t.expect(GlowClock.paidAt(clock :: GlowClock.Sample, 1010.9)).toBe(held)
+			Game.settle(session, 1011, nil)
+			t.expect(GlowClock.paidAt(clock :: GlowClock.Sample, 1011.05)).toBeCloseTo(session.data.glow, 1e-9)
+		end)
+	end)
+
 	t.describe("GlowClock.lifetimeAt", function()
 		local sample: GlowClock.Sample = { value = 40, rate = 2, at = 0 }
 

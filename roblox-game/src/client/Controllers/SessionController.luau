@@ -21,7 +21,7 @@
 -- `data` after every accepted action, so the next one rebuilds; a timer rebuilds anyway after SETTLE_SECONDS.
 --
 -- Built in chunk 1: init, start, session, changed, plotChanged, glow, lifetimeGlow, plot, owns.
--- Chunk 2: act.
+-- Chunk 2: act. Chunk 3: paidGlow.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -178,6 +178,18 @@ function SessionController.glow(): (number, number)
 		return GlowClock.valueAt(clock, Workspace:GetServerTimeNow()), rate
 	end
 	return if session then session.data.glow else 0, rate
+end
+
+-- Glow the server has already paid: the last sample plus one rate per whole second since it (GlowClock.paidAt).
+-- The server settles at whole seconds only, so this, not glow(), is what it will judge a purchase against. The
+-- HUD greys buttons with it (chunk 3 fixer; the contract's 4.5 names glow()). Before any sample: data.glow.
+function SessionController.paidGlow(): number
+	local clock = sample
+	if clock ~= nil then
+		return GlowClock.paidAt(clock, Workspace:GetServerTimeNow())
+	end
+	local session = mirror
+	return if session then session.data.glow else 0
 end
 
 -- data.lifetimeGlow of the newest `data`, moved forward by the same Glow gained since that write.

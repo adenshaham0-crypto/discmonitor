@@ -217,7 +217,8 @@ log "== $(wc -l <"$ACT_LINES" | tr -d ' ') ACT lines in the server log (one per 
 sed 's/^/   /' "$ACT_LINES" >&2
 # Tap speed (chunk 3): one client line per tap that redrew the yard before the server answered.
 # ms = InputBegan to the end of the redraw (includes how long the finger was down); release = InputEnded to the
-# end of the redraw (the code alone). Both in milliseconds, from os.clock() on the phone.
+# end of the redraw (the code alone); frame = InputEnded to the start of the next frame (the first frame that
+# shows the new yard); down = how long the finger was held. All in milliseconds, from os.clock() on the phone.
 TAPMS_LINES="$CLOUD_TMP/tapms-lines.txt"
 jq -r '.[] | (.message // "") | select(contains("[Glowyard] TAPMS "))' "$CLIENT_LOGS" >"$TAPMS_LINES"
 log "== $(wc -l <"$TAPMS_LINES" | tr -d ' ') TAPMS lines in the client logs (one per tap drawn before the server answered):"
@@ -229,7 +230,9 @@ if [ -s "$TAPMS_LINES" ]; then
 		split("\n") | map(select(length > 0)) as $lines
 		| [$lines[] | capture(" ms=(?<v>[0-9.]+)")? | .v | tonumber] as $ms
 		| [$lines[] | capture(" release=(?<v>[0-9.]+)")? | .v | tonumber] as $release
-		| "median ms=\($ms | median) release=\($release | median) over \($ms | length) taps"' "$TAPMS_LINES")"
+		| [$lines[] | capture(" frame=(?<v>[0-9.]+)")? | .v | tonumber] as $frame
+		| [$lines[] | capture(" down=(?<v>[0-9.]+)")? | .v | tonumber] as $down
+		| "median ms=\($ms | median) release=\($release | median) frame=\($frame | median) down=\($down | median) over \($ms | length) taps"' "$TAPMS_LINES")"
 	log "== tap to redraw: $TAPMS_MEDIAN"
 fi
 if [ "$SERVER_OK" -lt 1 ]; then

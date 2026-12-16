@@ -1,7 +1,7 @@
 ---
 tags: [glowyard, log]
 status: living
-updated: 2026-12-15
+updated: 2026-12-16
 ---
 # Build Log
 
@@ -271,3 +271,57 @@ Then tell the lead you are done, so the logs can be read.
 - Version 10: Route A tasks (SMOKE-1, CHUNK-1, CHUNK-2) equal Lune; the phone check and the logs pass. See [[Verified in Engine]].
 - Owner feedback: taps feel "not instant but not slow". To look at in chunk 3: the tap acts on release (InputEnded), and the redraw rebuilds every piece. Options: act on press for flips and keep release only for holds, and redraw only the pieces that changed.
 - The owner's chunk 1 "big ball" was the Sunseed and its cage, not the beam-end marker; the marker was shrunk anyway.
+
+## 2026-12-16 - Yard Toy chunk 3: Glow ticking, buy a crystal, upgrade (not yet run in Roblox)
+
+**What chunk 3 built** ([[Yard Toy Contract]] section 5, chunk 3)
+- Glow now counts up. Once a mirror sends the beam into a crystal, the server adds Glow every second and sends the new amount to the phone. The phone counts smoothly between those updates.
+- A HUD (the buttons and numbers on screen), built in code from the new `Kit` and `Hud` modules. Left column: Glow, the rate per second, and a "+1.15" pop when the rate changes. Right column, the tray: Mirror and Crystal, each with the price of the next one and how many you own out of the most allowed. Bottom left, shown only when a piece is selected: Upgrade (with its price) and Pick up.
+- Buttons you cannot use yet are greyed. Tapping one flashes it red and does nothing else. Every number and every greyed button comes from the new pure module `HudModel`, which has its own tests.
+- Tap Crystal, then an empty tile: a crystal is bought and placed. Tap a crystal to select it. Upgrade raises it one level; Pick up puts it in the bag, and the next tap on an empty tile puts it back for free. After a purchase the tool goes back to Mirror.
+- The fourth mirror: in chunk 2 the bag held three mirrors and there was no Glow, so a fourth was refused. That is why only three could be placed. Now a fourth can be bought once Glow reaches its price (25).
+- The tile under your finger lights up the moment you touch it.
+- What the builders did differently from the contract is in the contract's chunk 3 note.
+
+**Fixes after two reviews** (no blocker or major was found)
+- Fixed: the tile that lit on touch and the tile acted on at lift could differ if the finger slid over a tile edge. Now the lit tile is the one acted on.
+- Fixed: Crystal and Upgrade could light up up to one second before the server would accept the purchase. The server adds Glow only at whole seconds, and the buttons were judged on the smooth counter. Buttons are now judged on the Glow the server has actually paid. A button can light up to one second after the counter passes its price.
+- Fixed: the Glow counter stepped back a little after every flip or placement, then jumped forward. Each Glow update now carries the time of the whole second it belongs to.
+- Fixed: a quick double tap could buy twice, because a purchase shows nothing until the server answers. Now a second purchase is not sent while one is on its way, and Upgrade is greyed meanwhile.
+- Said plainly now: the code path from lift to redraw is the same as in chunk 2, which already redrew at once. The only new thing a player sees is the lit tile. To find where the pause the owner felt comes from, each tap now logs four numbers (see below).
+- Reworded: the Route A loop check only proves the loop runs without an error in the engine.
+- Recorded, not changed: on a 4:3 tablet the tray would cover the top-right tiles. Phones are clear.
+
+**Checked on the build machine (Lune and stand-ins only)**
+- `tools/verify.sh` passes: formatting, sourcemap, strict type-check, 592 specs, both place builds, the cloud selftest.
+- CHUNK-3 against the task stand-in: OK. Glow 12.65 after 11 s; the crystal costs 12; the early upgrade gets `cant_afford`; the upgrade costs 250; `Layout` then shows `c2@3,4`; the 1000 s tick pays 1353 Glow, which is 300 s at 4.51 a second. All equal to Lune and to the contract.
+- Chunk 3 dry run: the HUD has every name the contract lists, and every button has a 44 px minimum. A place and two flips are drawn before the server answers, with 0 frames, 0 Heartbeats and 0 waits in between. Measured on this machine (not a phone): about 1 ms from lift to the end of the redraw. A touch from (3,3) that lifts over (4,3) acts on (3,3). The Glow label stays within 0.36 of the server at 1.15 a second. A crystal is bought, upgraded, picked up and put back. Two quick taps on the crystal tile, or on Upgrade, send one purchase. I broke the lit-tile rule and the double-tap guard on purpose once; the dry run failed both times.
+- `tools/cloud/mocktest.sh` passes. It talks only to a stand-in on 127.0.0.1.
+
+**Not yet run in Roblox**
+- Nothing from chunk 3: the CHUNK-3 task, the HUD on a real screen, Glow ticking, buying, the `TAPMS` lines.
+- Still **unconfirmed**: that `CoreUISafeInsets` keeps the HUD clear of the notch and the Roblox buttons; that every button measures at least 44 px on a real phone; that a tap on a HUD button does not also act on the tile under it; that a tap on a tile still reaches the game now that the HUD covers the screen; the real tap times.
+
+**What the lead runs** (from `/home/user/discmonitor/roblox-game`; close Studio on the DEV place first)
+```
+tools/cloud/check_access.sh
+N=$(tools/cloud/publish.sh)          # add --legacy if the Assets route is refused
+tools/cloud/task.sh tools/cloud/tasks/smoke1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk1.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk2.luau "$N"
+tools/cloud/task.sh tools/cloud/tasks/chunk3.luau "$N"
+tools/cloud/session.sh restart
+```
+Only after the CHUNK-3 task passes, the owner does the phone check below. Then:
+```
+tools/cloud/session.sh logs "$N"
+```
+It passes with the server `BOOT-OK ... chunk=3` line, the client `BOOT-OK ... chunk=3 ... pieces=5 beam=2` line, and no failure entry. In the `ACT` lines expect: a `type=place` that is ok=true on an empty tile (the bag mirror), a `type=place` whose `layout` gains a new `c1@...` (the bought crystal; the line has no `kind=` field), a `type=upgrade ... ok=true` whose `layout` shows `c2@...`, a `type=pickup`, and a `type=place` that puts it back. Every tile the owner tapped must have an `ACT` line: that shows the HUD does not swallow taps on the yard. The `TAPMS` medians say where a tap's time goes: `release` and `frame` are the game's part, `down` is how long the finger was held.
+
+**The owner's phone check** (the chunk 3 C1 row, in plain steps; hold the phone sideways)
+1. Open DEV - Glowyard. The Glow number at the top left should sit at 0. Tap the middle tile of the yard, where the light beam crosses, to place a mirror. The crystal below should light up, and the Glow number should start counting up. Does it?
+2. Watch the Crystal button on the right. When the Glow number passes the price shown on it (12), the button stops being grey (it may take up to one second longer). Tap Crystal, then tap an empty tile on the beam's path. A crystal should appear there, and the Glow number should drop by about the price.
+3. Tap that crystal. Two buttons should appear at the bottom left: Upgrade, with a price on it, and Pick up. Upgrade stays grey until you have enough Glow (250, about a minute). When it lights up, tap it once. The crystal should change to its next level.
+4. Tap the crystal again, then tap Pick up. The crystal should leave the yard. Then tap an empty tile on the beam: it should come back, without costing Glow.
+5. Can you read every number and every button, and reach each one with your thumb? Is anything cut off by the notch, the rounded corners, or the Roblox buttons at the top left? Take one screenshot with the buttons showing.
+Then tell the lead you are done, so the logs can be read. If you like, also say again how fast a tap on a mirror feels.

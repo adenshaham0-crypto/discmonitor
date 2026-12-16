@@ -9,20 +9,25 @@
 -- What it does:
 --   1. runs make_golden.luau, then bundles every task script exactly as task.sh would (the bundler also
 --      checks that the result compiles).
---   2. runs the bundled SMOKE-1, CHUNK-1, CHUNK-2 and spec-run scripts under Lune. `game` is the place file
+--   2. runs the bundled SMOKE-1, CHUNK-1, CHUNK-2, CHUNK-3 and spec-run scripts under Lune. `game` is the place file
 --      Rojo built, read with Lune's roblox library, so the instance names, classes, Lighting and project-file
 --      properties are the real ones. For SMOKE-1 and the spec run, `require` of a ModuleScript loads the file it
---      was built from, through Lune. CHUNK-1 and CHUNK-2 run the real ToyWorld and YardService from the place's
+--      was built from, through Lune. CHUNK-1, CHUNK-2 and CHUNK-3 run the real ToyWorld and YardService (and Hud) from the place's
 --      own module sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods
 --      Lune lacks (GetPivot, GetBoundingBox, ...).
 --   3. feeds each returned table through compare.luau, as task.sh does.
---   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time. For CHUNK-2 it also
---      feeds Kit.chunk2Contract a copy of Lune's steps with one contract value changed, and requires a problem.
+--   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time. For CHUNK-2 and CHUNK-3 it
+--      also feeds Kit.chunk2Contract and Kit.chunk3Contract copies of Lune's steps with one contract value changed,
+--      and requires a problem each time.
 --   5. runs tools/cloud/dryrun_chunk2.luau: both boot scripts, one player joins, the client draws, taps on the
 --      yard go through the camera, BuildController, SessionController, the Act remote and YardService.
+--   6. runs tools/cloud/dryrun_chunk3.luau: the HUD builds (U1, U2, U5), the tap-to-redraw steps of a place and a
+--      flip are counted, the Glow label is compared with the server, a crystal is bought, upgraded, picked up and
+--      put back through the HUD buttons. It waits about two seconds of real time to watch the Glow label.
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
 --
--- Without --full (this is what tools/verify.sh runs, in well under a second) the spec run is only bundled
+-- Without --full (this is what tools/verify.sh runs, in about fifteen seconds, mostly the real-time waits of the
+-- two dry runs) the spec run is only bundled
 -- and compiled. With --full the specs are also run under Lune for their pass counts and the spec-run
 -- script is run against build/specs.rbxl, which takes about five seconds. specs.sh does that before it
 -- uploads anything. Everything is written under build/cloud/selftest/; golden.json is left alone.
@@ -226,7 +231,7 @@ end
 must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
-local TASKS = { "smoke1", "chunk1", "chunk2", "smoke3", "run_specs" }
+local TASKS = { "smoke1", "chunk1", "chunk2", "chunk3", "smoke3", "run_specs" }
 for _, name in TASKS do
 	must("lune", {
 		"run",
@@ -293,6 +298,18 @@ table.insert(cases, {
 	standin = true,
 	spoil = function(copy: any)
 		copy.chunk2.steps[2].layout = copy.chunk2.steps[1].layout
+	end,
+	rerunWhenSpoiled = true,
+})
+table.insert(cases, {
+	name = "chunk3",
+	label = "CHUNK-3",
+	kind = "chunk3",
+	place = "build/game.rbxl",
+	project = "default.project.json",
+	standin = true,
+	spoil = function(copy: any)
+		copy.chunk3.steps[2].glow += 0.01
 	end,
 	rerunWhenSpoiled = true,
 })
@@ -399,6 +416,38 @@ do
 	end
 end
 
+-- The same for chunk 3: Glow 12.65, the crystal's price, the early refusal, c2 and the 300 s cap.
+do
+	for _, spoil in
+		{
+			function(steps: any)
+				steps[2].glow = steps[2].glow * 2
+			end,
+			function(steps: any)
+				steps[3].cost = 13
+			end,
+			function(steps: any)
+				steps[4].reason = "bad_request"
+			end,
+			function(steps: any)
+				steps[6].layout = steps[5].layout
+			end,
+			function(steps: any)
+				steps[7].paid = steps[7].rate * 1000
+			end,
+		}
+	do
+		local steps = serde.decode("json", fs.readFile(GOLDEN)).chunk3.steps
+		local clean: { string } = {}
+		Kit.chunk3Contract(steps, clean, "")
+		check(#clean == 0, `Kit.chunk3Contract finds problems in Lune's own steps: {table.concat(clean, "; ")}`)
+		spoil(steps)
+		local found: { string } = {}
+		Kit.chunk3Contract(steps, found, "")
+		check(#found > 0, "Kit.chunk3Contract accepted steps with a contract value changed")
+	end
+end
+
 -- 5. Both boot scripts, against the same stand-in, with taps ---------------------------------------------------
 
 local dryOk, dryOutput = run("lune", { "run", "tools/cloud/dryrun_chunk2.luau", "--golden", GOLDEN })
@@ -415,12 +464,24 @@ if dryOk then
 	end
 end
 
+-- 6. Chunk 3: the HUD, a crystal bought and upgraded through HUD buttons, the Glow label against the server ------
+
+local dry3Ok, dry3Output = run("lune", { "run", "tools/cloud/dryrun_chunk3.luau", "--golden", GOLDEN })
+check(dry3Ok, `dryrun_chunk3.luau failed:\n{dry3Output}`)
+if dry3Ok then
+	for line in string.gmatch(dry3Output, "[^\n]+") do
+		if string.find(line, "dryrun3: OK", 1, true) then
+			print(`selftest: {line}`)
+		end
+	end
+end
+
 if failures > 0 then
 	print(`selftest: {failures} checks failed`)
 	process.exit(1)
 end
 print(
-	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk {golden.boot.chunk} boot and tap dry run passed{if FULL
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 2 boot and tap dry run and the chunk 3 HUD dry run passed (boot files say chunk {golden.boot.chunk}){if FULL
 		then ""
 		else " (the spec run was not exercised, use --full)"}`
 )

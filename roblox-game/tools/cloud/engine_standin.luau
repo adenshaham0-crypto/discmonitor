@@ -1,7 +1,7 @@
 --!strict
 -- A stand-in for the few engine features the chunk tools need, so the REAL game modules can run under
--- Lune against the place file Rojo built. Used by selftest.luau (the chunk 1 and chunk 2 tasks) and
--- dryrun_chunk2.luau (both boot scripts, one player, taps on the yard).
+-- Lune against the place file Rojo built. Used by selftest.luau (the chunk 1, 2 and 3 tasks), dryrun_chunk2.luau
+-- (both boot scripts, one player, taps on the yard) and dryrun_chunk3.luau (the HUD, taps on its buttons).
 --
 -- THIS IS NOT ROBLOX AND PROVES NOTHING ABOUT ROBLOX. It catches logic errors (a nil index, a wrong count, a
 -- missing require) before an engine run. What is real here: the instances, their classes, names, properties

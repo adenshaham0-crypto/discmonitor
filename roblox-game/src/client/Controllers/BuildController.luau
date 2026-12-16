@@ -29,17 +29,26 @@
 --   * YardRenderer.select marks the selected tile.
 --
 -- Tap speed (chunk 3, after the owner's chunk 2 phone run: "taps aren't instant but they're not slow"). The
--- action still happens on release, because a press held HOLD_SECONDS is a hold and must not flip first. Two
--- things make it feel immediate:
---   * the tile under the finger lights on InputBegan (YardRenderer.press), before the release;
---   * on release nothing waits: the handler calls tapTile in the same resumption, and tapTile, Game.dispatch on
---     the mirror, `changed` and YardRenderer's redraw all run before the first yield (the Act call), so the new
---     yard is on screen in the next frame.
--- Each tap that redrew the yard before the server answered writes
---   [Glowyard] TAPMS tile=<x>,<y> ms=<n> release=<n> action=<type>
--- with warn (Roblox keeps only Warning and Error lines in the logs tools/cloud/session.sh reads). `ms` runs
--- from InputBegan to the end of the redraw, `release` from InputEnded to the end of the redraw, both from
--- os.clock() in milliseconds. So `ms - release` is how long the finger was down, and `release` is the code.
+-- action still happens on release, because a press held HOLD_SECONDS is a hold and must not flip first. The
+-- release path is the same as in chunk 2: chunk 2 already ran tapTile at once on release, and nothing waited
+-- before the redraw. What chunk 3 adds:
+--   * the tile under the finger lights on InputBegan (YardRenderer.press), before the release. This is the only
+--     new thing a player can see;
+--   * the action is on the lit tile, the one under the finger when it touched, so a finger that drifts over a
+--     tile edge before it lifts still acts on the tile that lit up (one tap = one tile). If no tile lit (the
+--     touch began outside the yard), the tile under the release is used, as in chunk 2;
+--   * a measurement. Each tap that redrew the yard before the server answered writes, at the start of the next
+--     frame (the Yard View render step, before that frame is drawn),
+--       [Glowyard] TAPMS tile=<x>,<y> ms=<n> release=<n> frame=<n> down=<n> action=<type>
+--     with warn (Roblox keeps only Warning and Error lines in the logs tools/cloud/session.sh reads). All in
+--     milliseconds from os.clock(): `ms` finger down to the end of the redraw, `release` finger up to the end of
+--     the redraw (the game's own code, expected about 1 ms), `frame` finger up to the start of the next frame,
+--     which is the first frame that shows the new yard, and `down` how long the finger was held. What the
+--     phone adds before InputEnded fires and after the frame starts (touch screen, drawing, display) is not in
+--     any of them.
+--
+-- A purchase (place with a `kind`, upgrade) shows nothing until the server's `data` arrives (rule S3). Until
+-- then purchasePending() is true and a second purchase is not sent, so a quick double tap buys once.
 --
 -- Plot space is the frame YardRenderer draws in (YardRenderer.origin): worked out from the plot's Index
 -- attribute, not GetPivot, because whether WorldPivot replicates is unconfirmed (contract 2.6). The plots are
@@ -97,14 +106,27 @@ local selectedY: number? = nil
 local yardViewOn = false
 local started = false
 
--- Presses in progress: os.clock() at InputBegan. Keyed by the InputObject for a touch (each finger keeps its
--- own), and by the string "mouse" for the left button.
-local presses: { [any]: number } = {}
+-- Presses in progress: os.clock() at InputBegan and the tile lit then (nil outside the yard). Keyed by the
+-- InputObject for a touch (each finger keeps its own), and by the string "mouse" for the left button.
+type Press = { at: number, x: number?, y: number? }
+local presses: { [any]: Press } = {}
 -- The press whose tile is lit (YardRenderer.press), if any.
 local litPress: any = nil
 -- The type of the last action `send` passed to SessionController.act, for the TAPMS line.
 local lastSent: string? = nil
 local lastRelease: { at: number, kind: Enum.UserInputType }? = nil
+-- Taps drawn before the server answered whose TAPMS line waits for the next frame. Times are os.clock().
+type TapTiming = { x: number, y: number, began: number, released: number, drawn: number, action: string }
+local tapTimings: { TapTiming } = {}
+
+-- A purchase waiting for the server: "answer" until the server answers, then "data" until the mirror shows a
+-- change (the server's `data` arrived) or PURCHASE_SETTLE_SECONDS pass. "none" otherwise.
+local PURCHASE_SETTLE_SECONDS = 2
+local purchaseState: "none" | "answer" | "data" = "none"
+-- The mirror's yard size and layout when the purchase was sent; a different one means its `data` arrived.
+local purchaseMark = ""
+-- Bumped on every purchase, so a late timer cannot end a newer one.
+local purchaseToken = 0
 
 -- The pose for the newest (size, aspect), so a still yard costs one table lookup per frame.
 type Pose = { cframe: CFrame, fov: number }
@@ -113,6 +135,26 @@ local poseCache: Pose? = nil
 
 local function vector(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3])
+end
+
+local function ms(seconds: number): string
+	return string.format("%.1f", seconds * 1000)
+end
+
+-- Writes the TAPMS line of every tap drawn since the last frame. Runs first in the Yard View render step.
+local function reportTaps()
+	if #tapTimings == 0 then
+		return
+	end
+	local frame = os.clock()
+	for _, tap in tapTimings do
+		warn(
+			`[Glowyard] TAPMS tile={tap.x},{tap.y} ms={ms(tap.drawn - tap.began)} release={ms(tap.drawn - tap.released)} frame={ms(
+				frame - tap.released
+			)} down={ms(tap.released - tap.began)} action={tap.action}`
+		)
+	end
+	table.clear(tapTimings)
 end
 
 local function poseFor(size: number, aspect: number): Pose
@@ -130,6 +172,7 @@ end
 -- Bound to the render step while Yard View is on. Until the plot and the mirror exist there is nothing to frame,
 -- so the camera is left alone.
 local function frameYard()
+	reportTaps()
 	local camera = Workspace.CurrentCamera
 	local plot = SessionController.plot()
 	local session = SessionController.session()
@@ -190,11 +233,43 @@ local function bagCodeFor(session: Game.Session, kind: string): string?
 	return best
 end
 
+-- The mirror's yard size and layout: a purchase the server accepted changes one of them.
+local function purchaseMarkOf(session: Game.Session?): string
+	return if session then `{session.data.yardSize}|{session.data.layout}` else ""
+end
+
+local function isPurchase(action: { [string]: any }): boolean
+	local kind = action.type
+	return kind == "upgrade" or kind == "buy" or kind == "expand" or (kind == "place" and action.kind ~= nil)
+end
+
 -- Sends an action and flashes the tile with the answer: red for any refusal, green for an accepted placement.
--- Yields until the server answers; returns its Outcome.
+-- Yields until the server answers; returns its Outcome. A purchase keeps purchasePending() true until its result
+-- is on screen (see purchaseState).
 local function send(action: { [string]: any }, x: number, y: number): Game.Outcome
 	lastSent = action.type
+	local buying = isPurchase(action)
+	local token = purchaseToken
+	if buying then
+		purchaseToken += 1
+		token = purchaseToken
+		purchaseState = "answer"
+		purchaseMark = purchaseMarkOf(SessionController.session())
+	end
 	local outcome = SessionController.act(action)
+	if buying and token == purchaseToken then
+		if outcome.ok and purchaseMarkOf(SessionController.session()) == purchaseMark then
+			-- The server agreed but its `data` is not in the mirror yet (rule S3): wait for it, not for ever.
+			purchaseState = "data"
+			task.delay(PURCHASE_SETTLE_SECONDS, function()
+				if token == purchaseToken then
+					purchaseState = "none"
+				end
+			end)
+		else
+			purchaseState = "none"
+		end
+	end
 	if not outcome.ok then
 		YardRenderer.flash(x, y, "bad")
 	elseif action.type == "place" then
@@ -205,6 +280,9 @@ end
 
 -- After every rebuild of the mirror: a selection whose piece is gone is cleared.
 local function onSessionChanged(session: Game.Session)
+	if purchaseState == "data" and purchaseMarkOf(session) ~= purchaseMark then
+		purchaseState = "none"
+	end
 	local x, y = selectedX, selectedY
 	if x == nil or y == nil then
 		return
@@ -251,17 +329,15 @@ local function onInputBegan(input: InputObject, gameProcessedEvent: boolean)
 	if key == nil then
 		return
 	end
-	presses[key] = os.clock()
+	local press: Press = { at = os.clock() }
+	presses[key] = press
 	if yardViewOn then
-		-- Light the tile at once; the action waits for the release (a long press is a hold).
+		-- Light the tile at once; the action waits for the release (a long press is a hold) and is on this tile.
 		local x, y = tileAtScreen(input.Position)
+		press.x, press.y = x, y
 		YardRenderer.press(x, y)
 		litPress = if x ~= nil then key else nil
 	end
-end
-
-local function round1(seconds: number): string
-	return string.format("%.1f", seconds * 1000)
 end
 
 local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
@@ -269,23 +345,31 @@ local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
 	if key == nil then
 		return
 	end
-	local began = presses[key]
+	local press = presses[key]
 	presses[key] = nil
 	if litPress ~= nil and litPress == key then
 		litPress = nil
 		YardRenderer.press(nil, nil)
 	end
-	if began == nil or gameProcessedEvent or not yardViewOn then
+	if press == nil or gameProcessedEvent or not yardViewOn then
 		return
 	end
+	local began = press.at
 	local now = os.clock()
 	local kind = input.UserInputType
 	local last = lastRelease
 	if last ~= nil and last.kind ~= kind and now - last.at < TWIN_SECONDS then
 		return
 	end
-	local x, y = tileAtScreen(input.Position)
+	-- The lit tile; if none lit, the tile under the release (as in chunk 2).
+	local x, y = press.x, press.y
 	if x == nil or y == nil then
+		x, y = tileAtScreen(input.Position)
+	end
+	if x == nil then
+		return
+	end
+	if y == nil then
 		return
 	end
 	lastRelease = { at = now, kind = kind }
@@ -300,9 +384,10 @@ local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
 	task.spawn(BuildController.tapTile, x, y)
 	local drawAfter = YardRenderer.lastDraw()
 	if drawAfter ~= nil and drawAfter ~= drawBefore then
-		local done = os.clock()
-		warn(
-			`[Glowyard] TAPMS tile={x},{y} ms={round1(done - began)} release={round1(done - now)} action={lastSent or "-"}`
+		-- The line is written at the start of the next frame (reportTaps), so it can say when that frame began.
+		table.insert(
+			tapTimings,
+			{ x = x, y = y, began = began, released = now, drawn = os.clock(), action = lastSent or "-" }
 		)
 	end
 end
@@ -363,11 +448,15 @@ function BuildController.tapTile(x: number, y: number)
 
 	local tool = currentTool
 	if piece == nil and tool ~= nil and YardGen.isFree(session.terrain, session.data.yardSize, x, y) then
+		local code = bagCodeFor(session, tool)
+		if code == nil and purchaseState ~= "none" then
+			-- A purchase is still on its way: do not buy a second one (a double tap buys once).
+			return
+		end
 		local o: number? = nil
 		if tool == "mirror" or tool == "prism" then
 			o = Game.bestOrientation(session, tool, x, y)
 		end
-		local code = bagCodeFor(session, tool)
 		local outcome = if code ~= nil
 			then send({ type = "place", code = code, x = x, y = y, o = o }, x, y)
 			else send({ type = "place", kind = tool, x = x, y = y, o = o }, x, y)
@@ -401,6 +490,13 @@ function BuildController.holdTile(x: number, y: number)
 	end
 end
 
+-- True from the moment a purchase (place with a `kind`, upgrade) is sent until the server refused it, or its
+-- result is in the mirror (at most PURCHASE_SETTLE_SECONDS after an accepted answer). While true, no other
+-- purchase is sent and the HUD greys Upgrade.
+function BuildController.purchasePending(): boolean
+	return purchaseState ~= "none"
+end
+
 -- The selected tile on the local player's yard, or nil, nil.
 function BuildController.selection(): (number?, number?)
 	return selectedX, selectedY
@@ -413,11 +509,16 @@ end
 
 -- The bar's Upgrade: raises the selected crystal one tier. A purchase, so the yard changes only when the server's
 -- `data` arrives (rule S3). Yields until the server answers; a refusal also flashes the tile. Returns the answer,
--- or { ok = false, reason = "empty" } when nothing is selected.
+-- { ok = false, reason = "empty" } when nothing is selected, or { ok = false, reason = "pending" } (nothing
+-- sent) while an earlier purchase is on its way.
 function BuildController.upgradeSelection(): Game.Outcome
 	local x, y = selectedX, selectedY
 	if x == nil or y == nil then
 		return { ok = false, reason = Game.Reason.empty }
+	end
+	if purchaseState ~= "none" then
+		-- An earlier purchase is still on its way; nothing is sent (a double tap buys once).
+		return { ok = false, reason = "pending" }
 	end
 	return send({ type = "upgrade", x = x, y = y }, x, y)
 end
@@ -452,6 +553,7 @@ function BuildController.setYardView(on: boolean)
 	else
 		RunService:UnbindFromRenderStep(RENDER_STEP_NAME)
 		presses = {}
+		table.clear(tapTimings)
 		litPress = nil
 		YardRenderer.press(nil, nil)
 		local camera = Workspace.CurrentCamera

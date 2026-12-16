@@ -171,6 +171,9 @@ function Kit.screen(name: string, displayOrder: number?, parent: Instance?): Scr
 		Name = Kit.SAFE_NAME,
 		Size = FULL,
 		Position = ORIGIN,
+		-- Not Active, so it does not sink input: a touch on the yard under it still reaches UserInputService
+		-- with gameProcessedEvent false (GuiObject.Active; that this holds on a phone is on the chunk 3 checklist).
+		Active = false,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		Parent = screen,
@@ -203,6 +206,7 @@ function Kit.panel(props: PanelProps): Frame
 		Size = scaleOnly(props.size or FULL, "size", props.name),
 		Position = scaleOnly(props.position or ORIGIN, "position", props.name),
 		AnchorPoint = props.anchor or NO_ANCHOR,
+		Active = false, -- does not sink input; see Kit.screen
 		BackgroundColor3 = props.color or Theme.colors.panel,
 		BackgroundTransparency = props.transparency or 0.15,
 		BorderSizePixel = 0,
@@ -222,6 +226,7 @@ function Kit.label(props: LabelProps): TextLabel
 		Size = scaleOnly(props.size or FULL, "size", props.name),
 		Position = scaleOnly(props.position or ORIGIN, "position", props.name),
 		AnchorPoint = props.anchor or NO_ANCHOR,
+		Active = false, -- does not sink input; see Kit.screen
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		FontFace = if props.bold then Theme.fontBold else Theme.font,

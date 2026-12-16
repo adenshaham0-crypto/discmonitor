@@ -46,6 +46,15 @@ function GlowClock.valueAt(sample: Sample, now: number): number
 	return sample.value + sample.rate * GlowClock.elapsed(sample, now)
 end
 
+-- Glow the server has already paid by `now`: the sample's value plus one rate for each WHOLE second since the
+-- sample. The server settles only at whole seconds (os.time()), and its loop takes each sample right after a
+-- whole second begins (YardService), so between two samples the server's Glow is the sample's value, not the
+-- smooth valueAt. The HUD judges what can be bought with this, so a button never lights up while the server
+-- would still refuse the purchase (`cant_afford`); the counter keeps showing the smooth valueAt.
+function GlowClock.paidAt(sample: Sample, now: number): number
+	return sample.value + sample.rate * math.floor(GlowClock.elapsed(sample, now))
+end
+
 -- Lifetime Glow at `now`. `lifetime` and `glow` are data.lifetimeGlow and data.glow from the newest `data`
 -- write. Everything Glow gained since that write is also lifetime Glow; spending is not taken back.
 function GlowClock.lifetimeAt(lifetime: number, glow: number, sample: Sample, now: number): number

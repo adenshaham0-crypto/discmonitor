@@ -25,7 +25,9 @@
 -- Built in chunk 3: tick reports whether it changed more than Glow, and the one-second loop (`second`, run from
 -- Heartbeat each time os.time() moves to a new whole second). Every second it settles each player's session and
 -- sends the `glow` sample { value, rate, at } (contract 4.3). It sends `data` only when the tick changed more
--- than Glow, so the full table is not resent every second.
+-- than Glow, so the full table is not resent every second. Each sample's `at` is the moment of the whole second
+-- its value was settled for, and an action settles at the second the loop last ran for (catchUp), so the
+-- client's counter does not step back after an action (fixer, after a review).
 -- Not built yet: the star, ready and catch (chunk 5), the recorder (chunk 6). setAurora keeps throwing.
 
 local Players = game:GetService("Players")
@@ -69,6 +71,9 @@ local slotOf: { [Player]: Slot } = {}
 local started = false
 -- The whole second the loop last ran for (os.time()). The loop runs again when os.time() differs.
 local lastSecond: number? = nil
+-- Workspace:GetServerTimeNow() when the loop ran for lastSecond: the moment every session was settled for that
+-- whole second. Every `glow` sample carries this as `at` (see publishGlow). nil before start (a task).
+local secondAt: number? = nil
 
 -- The Act remote (Yard Toy Contract 4.3): 10 calls a second per player, bursts of 20.
 local ACT_LIMIT: Net.HandlerOptions = { rate = 10, burst = 20 }
@@ -231,6 +236,9 @@ local function join(player: Player)
 	YardService.onOpened:fire(player, slot.session)
 end
 
+-- Defined with the one-second loop below; the Act handler and mutate call it first.
+local catchUp: () -> number
+
 -- True for a table with fewer than ACT_MAX_KEYS keys. Stops counting at the limit, so a huge table costs little.
 local function smallTable(value: any): boolean
 	if type(value) ~= "table" then
@@ -253,8 +261,9 @@ local function onAct(player: Player, action: any): Game.Outcome
 	if slot == nil then
 		return { ok = false, reason = Game.Reason.badRequest }
 	end
+	local now = catchUp()
 	local outcome: Game.Outcome = if smallTable(action)
-		then YardService.act(slot, action, os.time())
+		then YardService.act(slot, action, now)
 		else { ok = false, reason = Game.Reason.badRequest }
 	warn(YardService.actLine(slot, action, outcome))
 	if outcome.ok then
@@ -273,13 +282,18 @@ local function leave(player: Player)
 	YardService.close(slot, os.time())
 end
 
--- The `glow` sample (contract 4.3): the Glow in `data`, the base rate, and Workspace:GetServerTimeNow() at the
--- moment of the sample. The client moves the value forward from `at` (GlowClock).
+-- The `glow` sample (contract 4.3): the Glow in `data`, the base rate, and `at`, the server time the value
+-- belongs to. The client moves the value forward from `at` (GlowClock).
+-- `at` is secondAt, the moment the loop settled every session for the current whole second, not the time of
+-- sending. Every settle happens at a whole second (catchUp makes sure an act or a mutate settles at the same
+-- second as the loop), so data.glow is the Glow at that moment. Stamping it with the time of sending instead
+-- made the counter step back after every action made in the middle of a second, then jump at the next one
+-- (chunk 3 review). Before start (a task, no loop) it is the time of sending.
 local function publishGlow(player: Player, session: Game.Session)
 	StateService.set(player, "glow", {
 		value = session.data.glow,
 		rate = session.baseRate,
-		at = Workspace:GetServerTimeNow(),
+		at = secondAt or Workspace:GetServerTimeNow(),
 	})
 end
 
@@ -297,16 +311,23 @@ function YardService.second(now: number)
 	end
 end
 
--- Runs every frame; does the work once per whole second, right after os.time() moves on. Running at the start
--- of each second keeps the sample's value (settled at a whole second) and its `at` less than one frame apart,
--- so the client's counter does not lag a fraction of a second of income behind the server.
-local function onHeartbeat()
+-- Runs the one-second loop now if os.time() has moved past the whole second it last ran for, and returns the
+-- whole second to settle at. Called every frame (Heartbeat), and first thing by the Act handler and mutate, so
+-- that an action arriving just after a new second begins, before this frame's Heartbeat, does not settle at a
+-- second the loop has not sampled yet. Running at the start of each second keeps a sample's value (settled at a
+-- whole second) and its `at` less than one frame apart. Before start it only returns os.time().
+catchUp = function(): number
 	local now = os.time()
-	if now == lastSecond then
-		return
+	if started and now ~= lastSecond then
+		lastSecond = now
+		secondAt = Workspace:GetServerTimeNow()
+		YardService.second(now)
 	end
-	lastSecond = now
-	YardService.second(now)
+	return now
+end
+
+local function onHeartbeat()
+	catchUp()
 end
 
 -- Nothing to wire before start(). ToyWorld.init() is called by Main before this.
@@ -326,6 +347,7 @@ function YardService.start()
 		join(player)
 	end
 	lastSecond = os.time()
+	secondAt = Workspace:GetServerTimeNow()
 	RunService.Heartbeat:Connect(onHeartbeat)
 end
 
@@ -352,7 +374,7 @@ function YardService.mutate(player: Player, fn: (session: Game.Session, now: num
 	if slot == nil then
 		return
 	end
-	local now = os.time()
+	local now = catchUp()
 	Game.settle(slot.session, now)
 	fn(slot.session, now)
 	matchBase(slot.plot, slot.session)
@@ -361,7 +383,7 @@ function YardService.mutate(player: Player, fn: (session: Game.Session, now: num
 end
 
 -- Sends `data` and `glow` to the player (Yard Toy Contract 4.3). `glow` is { value, rate, at }: the Glow in
--- `data`, the base rate, and Workspace:GetServerTimeNow() at the moment of the sample. Does nothing for a
+-- `data`, the base rate, and the server time of the whole second it was settled for (publishGlow). Does nothing for a
 -- player without a session.
 function YardService.publish(player: Player)
 	local slot = slotOf[player]

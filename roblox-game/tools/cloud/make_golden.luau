@@ -12,6 +12,11 @@
 --           Game.dispatch, with the Layout, Rate and YardSize after each step; the modules the chunk 2 boot
 --           requires; the three project-file properties of contract 4.5. Stops if Lune's steps disagree with
 --           the values the contract names (Kit.chunk2Contract), so a rules regression cannot become "expected"
+--   chunk3  every outcome of the chunk 3 script (Kit.CHUNK3: light the crystal, tick, buy a crystal, upgrade
+--           too early, tick until affordable, upgrade, a 1000 s tick) run straight through Game.settle and
+--           Game.dispatch, with Glow, Rate, Layout and YardSize after each step and what each tick paid; the
+--           modules the chunk 3 boot requires (Hud must be one). Stops if Lune's steps disagree with the values
+--           the contract names (Kit.chunk3Contract)
 --   boot    the chunk number both Main files print in their BOOT-OK lines (`local CHUNK = <n>`, which must be
 --           the same in both), and the part counts the client draws for the starter state. session.sh reads it
 --   specs   which specs cannot run in Roblox and why, and the pass counts of the others under Lune
@@ -425,6 +430,92 @@ local function chunk2(game: { [string]: Node }): { [string]: any }
 	return out
 end
 
+-- CHUNK-3 ----------------------------------------------------------------------------------------------
+
+-- The chunk 3 script (Kit.CHUNK3) through the same Game calls YardService.act and YardService.tick make:
+-- act = Game.settle then Game.dispatch, attributes written on success; tick = Game.settle, attributes written
+-- again only when an Atlas entry completed.
+local function chunk3(game: { [string]: Node }): { [string]: any }
+	local plan = Kit.CHUNK3
+	local out: { [string]: any } = { notes = {} }
+	local session = Game.open(Game.newData(plan.key, plan.now))
+	local layout, rate, size = session.data.layout, session.baseRate, session.data.yardSize
+	local function attributes()
+		layout, rate, size = session.data.layout, session.baseRate, session.data.yardSize
+	end
+	local function tick(now: number)
+		local _, completed = Game.settle(session, now)
+		if #completed > 0 then
+			attributes()
+		end
+	end
+	local steps: { any } = {}
+	local second = plan.now
+	for _, step in plan.steps do
+		local record: { [string]: any } = { label = step.label, ok = true, reason = "", cost = 0 }
+		local before = session.data.glow
+		if step.kind == "act" then
+			if not step.follows then
+				second = plan.now + step.at
+			end
+			Game.settle(session, second)
+			local outcome = Game.dispatch(session, step.action(), second)
+			if outcome.ok then
+				attributes()
+			end
+			record.ok = outcome.ok
+			record.reason = outcome.reason or ""
+			record.cost = outcome.cost or 0
+		elseif step.kind == "tick" then
+			second = plan.now + step.at
+			tick(second)
+		elseif step.kind == "tickAfter" then
+			second += step.seconds
+			tick(second)
+		elseif step.kind == "tickUntil" then
+			local ticks = 0
+			while ticks < plan.maxTicks do
+				local price = Game.upgradePrice(session, plan.crystal.x, plan.crystal.y)
+				if price == nil or session.data.glow >= price then
+					break
+				end
+				second += 1
+				ticks += 1
+				tick(second)
+			end
+			record.ticks = ticks
+		else
+			return fail(`Kit.CHUNK3 has a step of unknown kind {tostring(step.kind)}`)
+		end
+		record.at = second - plan.now
+		record.glow = session.data.glow
+		record.paid = session.data.glow - before
+		record.layout = layout
+		record.rate = rate
+		record.size = size
+		table.insert(steps, record)
+	end
+	local disagree: { string } = {}
+	Kit.chunk3Contract(steps, disagree, "")
+	if #disagree > 0 then
+		return fail(
+			`Lune's run of the chunk 3 script disagrees with the contract (Kit.CHUNK3.contract):\n  {table.concat(
+				disagree,
+				"\n  "
+			)}`
+		)
+	end
+	out.steps = steps
+	out.bootModules = {
+		server = bootModules(game, Kit.SERVER_MAIN),
+		client = bootModules(game, Kit.CLIENT_MAIN),
+	}
+	if not table.find(out.bootModules.client, Kit.HUD) then
+		return fail(`the client boot does not require {Kit.HUD} (contract 4.6, chunk 3)`)
+	end
+	return out
+end
+
 -- The boot lines ------------------------------------------------------------------------------------------
 
 local function boot(game: { [string]: Node }, client: { [string]: any }): { [string]: any }
@@ -586,6 +677,7 @@ local golden = {
 	smoke1 = smoke1(gameTree),
 	chunk1 = chunk1Golden,
 	chunk2 = chunk2(gameTree),
+	chunk3 = chunk3(gameTree),
 	boot = boot(gameTree, chunk1Golden.client),
 	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
@@ -618,6 +710,14 @@ else
 		table.insert(steps, if step.ok then step.layout else step.reason)
 	end
 	print(`golden: chunk 2 script: {table.concat(steps, " | ")}`)
+	local glows: { string } = {}
+	for _, step in golden.chunk3.steps do
+		table.insert(
+			glows,
+			if step.ok then `{step.label}: Glow {string.format("%.2f", step.glow)}` else `{step.label}: {step.reason}`
+		)
+	end
+	print(`golden: chunk 3 script: {table.concat(glows, " | ")}`)
 	print(`golden: both boot lines say chunk={golden.boot.chunk}`)
 	print(
 		if quick
