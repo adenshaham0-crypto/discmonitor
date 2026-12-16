@@ -9,6 +9,13 @@
 # Used against Roblox on 2026-12-15 (publish of place version 5, SMOKE-1, SMOKE-2; vault note "Verified in
 # Engine"). Changed since then; the changes are checked only against tools/cloud/mock_cloud.luau.
 
+# jq for Windows writes CRLF line ends, and "$(jq -r ...)" then keeps a carriage return on every value (an id
+# "job-1" arrives as "job-1\r"). --binary turns that off; it exists for exactly this case. Only where cygpath
+# exists (Git Bash, Cygwin), so other machines run jq unchanged.
+if command -v cygpath >/dev/null 2>&1; then
+	jq() { command jq --binary "$@"; }
+fi
+
 CLOUD_API="https://apis.roblox.com" # openapi.json: servers[0].url
 CLOUD_DIR="tools/cloud"
 CLOUD_OUT="build/cloud"
@@ -135,7 +142,8 @@ cloud_key_from_env() {
 	[ "$CLOUD_KEY_MODE" = auto ] && [ -n "${ROBLOX_API_KEY:-}" ] && [ "$CLOUD_MOCK" = 0 ]
 }
 
-# Written to a pipe that curl reads (--header @file), so the key is not on curl's command line either.
+# Piped into curl's standard input (--header @-), so the key is not on curl's command line either. Not a
+# process substitution (--header @<(...)): curl for Windows cannot open the /proc/.../fd path Git Bash gives it.
 cloud_key_header() {
 	if [ "$CLOUD_KEY_MODE" = none ]; then
 		return 0
@@ -222,6 +230,32 @@ cloud_retry_delay() {
 	printf '%s' "$after"
 }
 
+# curl for Windows opens the file named after "@" itself, and Git Bash only translates a path that is a whole
+# argument, so @/c/... or @/tmp/... inside --data-binary and --form would not open. Where cygpath exists (Git
+# Bash, Cygwin) those paths become C:/... first; elsewhere the arguments pass through unchanged.
+# Leaves the arguments in CLOUD_CURL_ARGS.
+cloud_native_file_args() {
+	CLOUD_CURL_ARGS=()
+	local previous="" arg path rest
+	for arg in "$@"; do
+		if command -v cygpath >/dev/null 2>&1; then
+			case "$previous:$arg" in
+				--data-binary:@/*)
+					arg="@$(cygpath -m "${arg#@}")"
+					;;
+				--form:*=@\"/*)
+					path="${arg#*=@\"}"
+					rest="${path#*\"}"
+					path="${path%%\"*}"
+					arg="${arg%%=@\"*}=@\"$(cygpath -m "$path")\"$rest"
+					;;
+			esac
+		fi
+		CLOUD_CURL_ARGS+=("$arg")
+		previous="$arg"
+	done
+}
+
 # cloud_request <max seconds> <METHOD> <url> [extra curl arguments that describe the body]
 # Success (HTTP 2xx): returns 0, CLOUD_STATUS holds the status and CLOUD_BODY names a file with the body.
 # In a dry run it prints the request and returns 0 with an empty JSON object as the body.
@@ -240,15 +274,16 @@ cloud_request() {
 		return 0
 	fi
 
+	cloud_native_file_args "$@"
 	local attempt=1 curl_exit delay
 	while :; do
 		curl_exit=0
 		# No --location: a redirect would carry the key header to another address. No --insecure, ever.
-		CLOUD_STATUS="$(curl --silent --show-error --proto "$CLOUD_PROTO" --noproxy 127.0.0.1 \
+		CLOUD_STATUS="$(cloud_key_header | curl --silent --show-error --proto "$CLOUD_PROTO" --noproxy 127.0.0.1 \
 			--connect-timeout 20 --max-time "$max_time" \
-			--request "$method" --header @<(cloud_key_header) \
+			--request "$method" --header @- \
 			--dump-header "$headers" --output "$CLOUD_BODY" --write-out '%{http_code}' \
-			"$@" "$url" 2>"$errors")" || curl_exit=$?
+			"${CLOUD_CURL_ARGS[@]}" "$url" 2>"$errors")" || curl_exit=$?
 
 		if [ "$curl_exit" -ne 0 ]; then
 			if grep -q -i -E 'CONNECT tunnel failed|response 40[37]' "$errors"; then
