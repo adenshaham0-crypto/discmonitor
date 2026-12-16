@@ -23,6 +23,9 @@
 --   Chunk 3 adds: a PlayerGui in every player, and GuiButton.Activated, which fires only when the caller says
 --   so (world.activate(button)): there is no screen, so nothing here knows where a button is or whether a tap
 --   would reach it.
+--   Round Toy R1 adds world.skip(seconds): moves server time (GetServerTimeNow) and os.time() in every vm forward
+--   together by whole seconds, so a dry run can sit idle for 40 s without waiting 40 real seconds. world.osTime()
+--   is os.time() as the game code sees it.
 --   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
 --   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
@@ -78,6 +81,8 @@ export type World = {
 	players: { any },
 	client: any?,
 	heartbeat: any,
+	-- Seconds world.skip has added to server time and os.time().
+	offset: number,
 	playerAdded: any,
 	playerRemoving: any,
 	remotes: { [string]: any },
@@ -94,6 +99,8 @@ export type World = {
 	fireHeartbeat: () -> (),
 	fireRenderStep: () -> (),
 	activate: (button: any) -> (),
+	skip: (seconds: number) -> (),
+	osTime: () -> number,
 }
 
 local active: World? = nil
@@ -220,7 +227,8 @@ local function install()
 		return found
 	end)
 	roblox.implementMethod("Workspace", "GetServerTimeNow", function(_self: any): number
-		return SERVER_EPOCH + (os.clock() - world().started)
+		local current = world()
+		return SERVER_EPOCH + (os.clock() - current.started) + current.offset
 	end)
 
 	-- Remotes.
@@ -330,6 +338,7 @@ function Standin.world(placeFile: string): World
 		players = {},
 		client = nil,
 		heartbeat = newSignal(),
+		offset = 0,
 		playerAdded = newSignal(),
 		playerRemoving = newSignal(),
 		remotes = {},
@@ -364,6 +373,13 @@ function Standin.world(placeFile: string): World
 		end,
 		fireHeartbeat = function()
 			new.heartbeat:Fire(1 / 60)
+		end,
+		skip = function(seconds: number)
+			assert(seconds == math.floor(seconds) and seconds >= 0, "world.skip takes whole seconds")
+			new.offset += seconds
+		end,
+		osTime = function(): number
+			return os.time() + new.offset
 		end,
 		-- A tap on a GuiButton: fires its Activated signal, as Roblox does for a touch or a click on it.
 		activate = function(button: any)
@@ -504,6 +520,7 @@ function Standin.vm(w: World, side: string): Vm
 				and not string.find(line, "[Glowyard] ACT", 1, true)
 				and not string.find(line, "[Glowyard] TAPMS", 1, true)
 				and not string.find(line, "[Glowyard] ANSWERS", 1, true)
+				and not string.find(line, "[Glowyard] ROUND ", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end
@@ -516,6 +533,15 @@ function Standin.vm(w: World, side: string): Vm
 		task = task,
 		print = capture(""),
 		warn = capture("WARN "),
+		-- os.time() moves with world.skip; everything else in os is Lune's.
+		os = setmetatable({
+			time = function(when: any?): number
+				if when ~= nil then
+					return os.time(when)
+				end
+				return os.time() + w.offset
+			end,
+		}, { __index = os }),
 	}
 	for name, value in roblox :: any do
 		if string.match(name, "^%u") then

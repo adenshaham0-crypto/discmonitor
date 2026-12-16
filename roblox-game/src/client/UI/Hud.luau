@@ -27,15 +27,29 @@
 -- Each tray button carries attributes a check can read without parsing text: `Price`, `Owned`, `Cap`, `InBag`,
 -- `Usable`, `Selected` (and Kit's `Dimmed`). The Glow label carries `Glow`, the number it shows before rounding.
 --
+-- Round Toy R1 (Round Toy Contract 3.9). In yard mode the right column gains `Play` (text "Round") at its bottom,
+-- shown once HudModel.playVisible says so and pulsing until the first round of the visit. In round mode the HUD
+-- shows, from HudModel.round: `Timer` (top of the left column, gold in the last seconds; attributes Seconds, Gold),
+-- `Score` (a vertical bar: ScoreFill for the live points, ScoreBest for the server's best, Ghost for the pace line
+-- labelled "Pace", and Tick_bronze, Tick_silver, Tick_gold, Tick_sun; attributes Points, Best, Ghost), `Points`
+-- under it, `Done`, the `Countdown` over the yard (attribute Count), and the tray with bag counts only (no prices,
+-- dimmed at 0). The bar keeps Pick up only. Hidden in round mode: Glow, Rate, Upgrade, Play and every price. Once
+-- the round's `result` arrives the round elements hide and ResultsPanel takes over. RatePop shows the change in
+-- points of each edit ("+120").
+--
 -- Requiring this module touches no player, camera or PlayerGui (contract chunk 1 note); init does.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
+local Balance = require(ReplicatedStorage.Shared.Config.Balance)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local HudModel = require(ReplicatedStorage.Shared.Logic.HudModel)
+local Round = require(ReplicatedStorage.Shared.Logic.Round)
 
 local BuildController = require(script.Parent.Parent.Controllers.BuildController)
+local RoundController = require(script.Parent.Parent.Controllers.RoundController)
 local SessionController = require(script.Parent.Parent.Controllers.SessionController)
 local Kit = require(script.Parent.Kit)
 local Theme = require(script.Parent.Theme)
@@ -60,6 +74,20 @@ local POP_SECONDS = 1.2
 -- The names on the tray buttons. Names of things, not instructions (U6).
 local TITLES: { [string]: string } = { mirror = "Mirror", crystal = "Crystal", prism = "Prism", lens = "Lens" }
 
+-- The round HUD's left column, top to bottom, as shares of the safe area's height. The selected-piece bar keeps
+-- the bottom 0.36 (from 0.64), so nothing here reaches it.
+local TIMER_HEIGHT = 0.1
+local SCORE_TOP, SCORE_HEIGHT = 0.11, 0.3
+local POINTS_TOP, POINTS_HEIGHT = 0.42, 0.08
+local DONE_TOP, DONE_HEIGHT = 0.51, 0.12
+-- The bar's track takes this share of the column's width; the labels sit to its right.
+local TRACK_WIDTH = 0.32
+-- Play, at the bottom of the right column.
+local PLAY_HEIGHT = 0.16
+-- How fast Play pulses until the first round, in cycles a second.
+local PULSE_RATE = 1.2
+local MEDALS = { "bronze", "silver", "gold", "sun" }
+
 type TrayButton = { button: TextButton, price: TextLabel, count: TextLabel, bag: TextLabel, stroke: UIStroke }
 
 local built = false
@@ -75,9 +103,30 @@ local pickUpButton: TextButton? = nil
 local trayButtons: { [string]: TrayButton } = {}
 -- The colour each button returns to after a flash.
 local baseColors: { [GuiObject]: Color3 } = {}
--- The rate last shown, for RatePop. nil until the first session.
+-- The value last shown by RatePop's rule: the rate at home, the live points in a round. nil until the first session.
 local shownRate: number? = nil
+-- Which session shownRate belongs to (mode and yard seed), so swapping the yard for a board pops nothing.
+local shownKey: string? = nil
 local lastRefresh = -math.huge
+
+-- The round HUD (R1).
+type ScoreBar = {
+	root: Frame,
+	fill: Frame,
+	best: Frame,
+	ghost: Frame,
+	pace: TextLabel,
+	ticks: { [string]: Frame },
+}
+local playButton: TextButton? = nil
+local playStroke: UIStroke? = nil
+local playSending = false
+local timerLabel: TextLabel? = nil
+local scoreBar: ScoreBar? = nil
+local pointsLabel: TextLabel? = nil
+local doneButton: TextButton? = nil
+local doneSending = false
+local countdownLabel: TextLabel? = nil
 
 local function flash(button: GuiObject)
 	local base = baseColors[button] or button.BackgroundColor3
@@ -91,6 +140,26 @@ local function dim(button: TextButton, dimmed: boolean, labels: { TextLabel })
 	Kit.setDimmed(button, dimmed)
 	for _, label in labels do
 		label.TextTransparency = if dimmed then Theme.dimText else 0
+	end
+end
+
+-- Round mode: bag counts only, no prices, dimmed at 0 (contract 3.9).
+local function refreshRoundTray(session: Game.Session)
+	local tool = BuildController.tool()
+	for kind, entry in trayButtons do
+		local count = HudModel.tray(session, kind, 0).inBag
+		entry.price.Text = ""
+		entry.count.Text = ""
+		entry.bag.Text = `x{count}`
+		dim(entry.button, count == 0, { entry.price, entry.count, entry.bag })
+		entry.stroke.Enabled = tool == kind
+		local button = entry.button
+		button:SetAttribute("Price", nil)
+		button:SetAttribute("Owned", nil)
+		button:SetAttribute("Cap", nil)
+		button:SetAttribute("InBag", count)
+		button:SetAttribute("Usable", count > 0)
+		button:SetAttribute("Selected", tool == kind)
 	end
 end
 
@@ -127,13 +196,96 @@ local function refreshBar(session: Game.Session, glow: number)
 	if state == nil then
 		return
 	end
-	upgrade.Visible = state.upgrade
+	-- A round offers no Upgrade: Pick up only.
+	upgrade.Visible = state.upgrade and RoundController.mode() ~= "round"
 	local cost = state.upgradePrice
 	local usable = state.canUpgrade and not BuildController.purchasePending()
 	price.Text = if cost ~= nil then HudModel.number(cost) else "-"
 	dim(upgrade, not usable, { price, title })
 	upgrade:SetAttribute("Price", cost)
 	upgrade:SetAttribute("Usable", usable)
+end
+
+local function setVisible(item: GuiObject?, visible: boolean)
+	if item ~= nil then
+		item.Visible = visible
+	end
+end
+
+-- A horizontal line across the score bar at `fraction` of its height (0 at the bottom).
+local function placeLine(line: GuiObject, fraction: number)
+	line.Position = UDim2.fromScale(line.Position.X.Scale, 1 - math.clamp(fraction, 0, 1))
+end
+
+local function showRound(showing: boolean)
+	local bar = scoreBar
+	setVisible(timerLabel, showing)
+	setVisible(if bar then bar.root else nil, showing)
+	setVisible(pointsLabel, showing)
+	setVisible(doneButton, showing)
+	if not showing then
+		setVisible(countdownLabel, false)
+	end
+end
+
+local function hideRound()
+	showRound(false)
+end
+
+-- The round HUD: timer, score bar, points, countdown and tray, from HudModel.round. Hidden once the result is in.
+local function refreshRound(session: Game.Session)
+	local board, view = RoundController.board(), RoundController.view()
+	local showing = board ~= nil and view ~= nil and RoundController.result() == nil
+	showRound(showing)
+	local timer, bar, points, countdown = timerLabel, scoreBar, pointsLabel, countdownLabel
+	if board == nil or view == nil or not showing then
+		return
+	end
+	local hud = HudModel.round(board, view, session, Workspace:GetServerTimeNow())
+	local top = Balance.round.scaleMax
+	if timer ~= nil then
+		timer.Text = hud.timerText
+		timer.TextColor3 = if hud.gold then Theme.colors.warn else Theme.colors.text
+		timer:SetAttribute("Seconds", hud.seconds)
+		timer:SetAttribute("Gold", hud.gold)
+	end
+	if bar ~= nil then
+		bar.fill.Size = UDim2.fromScale(1, math.clamp(hud.points / top, 0, 1))
+		placeLine(bar.best, hud.best / top)
+		placeLine(bar.ghost, hud.ghost / top)
+		placeLine(bar.pace, hud.ghost / top)
+		for medal, tick in bar.ticks do
+			placeLine(tick, (hud.ticks :: any)[medal] or 0)
+		end
+		bar.root:SetAttribute("Points", hud.points)
+		bar.root:SetAttribute("Best", hud.best)
+		bar.root:SetAttribute("Ghost", hud.ghost)
+	end
+	if points ~= nil then
+		points.Text = tostring(hud.points)
+		points:SetAttribute("Points", hud.points)
+	end
+	if countdown ~= nil then
+		countdown.Visible = hud.phase == "countdown"
+		countdown.Text = if hud.count ~= nil then tostring(hud.count) else ""
+		countdown:SetAttribute("Count", hud.count)
+	end
+	refreshRoundTray(session)
+end
+
+-- Play: shown on the yard once HudModel.playVisible says so; pulses until the first round of the visit.
+local function refreshPlay(inRound: boolean)
+	local button = playButton
+	if button == nil then
+		return
+	end
+	local played = RoundController.roundsPlayed()
+	button.Visible = not inRound and HudModel.playVisible(SessionController.lifetimeGlow(), played)
+	local stroke = playStroke
+	if stroke ~= nil then
+		stroke.Enabled = button.Visible and played == 0
+		stroke.Transparency = 0.5 - 0.5 * math.sin(os.clock() * PULSE_RATE * 2 * math.pi)
+	end
 end
 
 -- Brings every number and every greyed button up to date with the newest mirror and Glow.
@@ -143,6 +295,23 @@ local function refresh()
 	if label == nil or rate == nil then
 		return
 	end
+	local inRound = RoundController.mode() == "round"
+	label.Visible = not inRound
+	rate.Visible = not inRound
+	refreshPlay(inRound)
+	local tray = trayButtons.mirror
+	if tray ~= nil and tray.button.Parent ~= nil then
+		-- The tray hides with the round HUD once the result is in.
+		(tray.button.Parent :: GuiObject).Visible = not (inRound and RoundController.result() ~= nil)
+	end
+	if inRound then
+		if session ~= nil then
+			refreshRound(session)
+			refreshBar(session, 0)
+		end
+		return
+	end
+	hideRound()
 	local glow, baseRate = SessionController.glow()
 	label.Text = HudModel.glowText(glow)
 	label:SetAttribute("Glow", glow)
@@ -155,16 +324,28 @@ local function refresh()
 	refreshBar(session, paid)
 end
 
--- After every rebuild of the mirror: pop the rate difference if the rate changed, then refresh.
+-- What RatePop compares: the live points in a round, the rate at home.
+local function shownValue(session: Game.Session): (number, string)
+	local board = RoundController.board()
+	if RoundController.mode() == "round" and board ~= nil then
+		return Round.pointsOf(board, session.yardRate), `round|{session.data.yardSeed}`
+	end
+	return session.baseRate, `home|{session.data.yardSeed}`
+end
+
+-- After every rebuild of the mirror: pop the difference if it changed, then refresh.
 local function onSessionChanged(session: Game.Session)
 	local pop = ratePop
-	local before = shownRate
-	shownRate = session.baseRate
-	if pop ~= nil and before ~= nil then
-		local text = HudModel.popText(before, session.baseRate)
+	local before, beforeKey = shownRate, shownKey
+	local value, key = shownValue(session)
+	shownRate, shownKey = value, key
+	if pop ~= nil and before ~= nil and beforeKey == key then
+		local text = if string.sub(key, 1, 5) == "round"
+			then HudModel.pointsPopText(before, value)
+			else HudModel.popText(before, value)
 		if text ~= nil then
 			pop.Text = text
-			pop.TextColor3 = if session.baseRate > before then Theme.colors.good else Theme.colors.bad
+			pop.TextColor3 = if value > before then Theme.colors.good else Theme.colors.bad
 			pop.TextTransparency = 0
 			Kit.tween(pop, POP_SECONDS, { TextTransparency = 1 })
 		end
@@ -187,7 +368,10 @@ local function onTray(kind: string)
 	if session == nil or entry == nil then
 		return
 	end
-	if not HudModel.tray(session, kind, SessionController.paidGlow()).usable then
+	local tray = HudModel.tray(session, kind, SessionController.paidGlow())
+	-- In a round only the bag counts: nothing can be bought.
+	local usable = if RoundController.mode() == "round" then tray.inBag > 0 else tray.usable
+	if not usable then
 		flash(entry.button)
 		return
 	end
@@ -223,6 +407,102 @@ local function onPickUp()
 			flash(button)
 		end
 	end)
+end
+
+-- Play and Done send a Round command; a refusal (or no answer) flashes the button. A second tap while one is on its
+-- way does nothing.
+local function onPlay()
+	local button = playButton
+	if button == nil or playSending then
+		return
+	end
+	playSending = true
+	task.spawn(function()
+		local outcome = RoundController.command("play")
+		playSending = false
+		if not outcome.ok then
+			flash(button)
+		end
+	end)
+end
+
+local function onDone()
+	local button = doneButton
+	if button == nil or doneSending then
+		return
+	end
+	doneSending = true
+	task.spawn(function()
+		local outcome = RoundController.command("done")
+		doneSending = false
+		if not outcome.ok then
+			flash(button)
+		end
+	end)
+end
+
+-- A line across the score bar: `width` of the bar from `x`, in `color`.
+local function line(name: string, parent: Instance, x: number, width: number, color: Color3): Frame
+	local frame = Kit.panel({
+		name = name,
+		size = UDim2.fromScale(width, 0.02),
+		position = UDim2.fromScale(x, 1),
+		anchor = Vector2.new(0, 0.5),
+		parent = parent,
+		color = color,
+		transparency = 0,
+		rounded = false,
+	})
+	return frame
+end
+
+-- The vertical score bar of a round: the track with its fill, the best line, the pace line and the medal ticks.
+local function makeScoreBar(parent: Instance): ScoreBar
+	local root = Kit.panel({
+		name = "Score",
+		size = UDim2.fromScale(LEFT_WIDTH, SCORE_HEIGHT),
+		position = UDim2.fromScale(0, SCORE_TOP),
+		parent = parent,
+		transparency = 1,
+		rounded = false,
+	})
+	local track = Kit.panel({
+		name = "Track",
+		size = UDim2.fromScale(TRACK_WIDTH, 1),
+		parent = root,
+		color = Theme.colors.panelAlt,
+		transparency = 0.15,
+		rounded = false,
+	})
+	local fill = Kit.panel({
+		name = "ScoreFill",
+		size = UDim2.fromScale(1, 0),
+		position = UDim2.fromScale(0, 1),
+		anchor = Vector2.new(0, 1),
+		parent = track,
+		color = Theme.colors.accent,
+		transparency = 0,
+		rounded = false,
+	})
+	-- Ticks are placed for each board on refresh (its Bronze and Silver lines differ).
+	local ticks: { [string]: Frame } = {}
+	for _, medal in MEDALS do
+		ticks[medal] = line(`Tick_{medal}`, root, 0, TRACK_WIDTH + 0.12, Theme.medal[medal])
+	end
+	local best = line("ScoreBest", root, 0, TRACK_WIDTH, Theme.colors.text)
+	local ghost = line("Ghost", root, 0, TRACK_WIDTH, Theme.colors.textDim)
+	-- The pace line's name, beside it: "Pace", never a person (contract 7, item 10).
+	local pace = Kit.label({
+		name = "PaceLabel",
+		text = "Pace",
+		size = UDim2.fromScale(1 - TRACK_WIDTH - 0.14, 0.12),
+		position = UDim2.fromScale(TRACK_WIDTH + 0.14, 1),
+		anchor = Vector2.new(0, 0.5),
+		parent = root,
+		color = Theme.colors.textDim,
+		align = Enum.TextXAlignment.Left,
+	})
+	return { root = root, fill = fill, best = best, ghost = ghost, pace = pace, ticks = ticks }
 end
 
 -- A tray button: the piece's name on top, the next one's price in the middle, owned / cap and the bag count at
@@ -405,7 +685,99 @@ function Hud.init(parent: Instance?)
 	baseColors[pickUp] = pickUp.BackgroundColor3
 	pickUpButton = pickUp
 
+	-- Yard mode, right column bottom: Play (R1), hidden until HudModel.playVisible.
+	local play = Kit.button({
+		name = "Play",
+		text = "Round",
+		size = UDim2.fromScale(RIGHT_WIDTH, PLAY_HEIGHT),
+		position = UDim2.fromScale(1, 1),
+		anchor = Vector2.new(1, 1),
+		parent = safe,
+		onActivated = onPlay,
+	})
+	play.Visible = false
+	baseColors[play] = play.BackgroundColor3
+	playStroke = Kit.new("UIStroke", {
+		Name = "Pulse",
+		Color = Theme.colors.text,
+		Thickness = 3,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Enabled = false,
+		Parent = play,
+	}) :: UIStroke
+	playButton = play
+
+	-- Round mode (R1), left column: the timer, the score bar, the points and Done; the countdown over the yard.
+	local timer = Kit.label({
+		name = "Timer",
+		text = "",
+		size = UDim2.fromScale(LEFT_WIDTH, TIMER_HEIGHT),
+		parent = safe,
+		bold = true,
+		textSize = Theme.textBig,
+		color = Theme.colors.text,
+		align = Enum.TextXAlignment.Left,
+	})
+	timer.Visible = false
+	timerLabel = timer
+	local bar = makeScoreBar(safe)
+	bar.root.Visible = false
+	scoreBar = bar
+	local points = Kit.label({
+		name = "Points",
+		text = "0",
+		size = UDim2.fromScale(LEFT_WIDTH, POINTS_HEIGHT),
+		position = UDim2.fromScale(0, POINTS_TOP),
+		parent = safe,
+		bold = true,
+		color = Theme.colors.accent,
+		align = Enum.TextXAlignment.Left,
+	})
+	points.Visible = false
+	pointsLabel = points
+	local done = Kit.button({
+		name = "Done",
+		text = "Done",
+		size = UDim2.fromScale(LEFT_WIDTH, DONE_HEIGHT),
+		position = UDim2.fromScale(0, DONE_TOP),
+		parent = safe,
+		color = Theme.colors.panelAlt,
+		textColor = Theme.colors.text,
+		onActivated = onDone,
+	})
+	done.Visible = false
+	baseColors[done] = done.BackgroundColor3
+	doneButton = done
+	local countdown = Kit.label({
+		name = "Countdown",
+		text = "",
+		size = UDim2.fromScale(0.2, 0.35),
+		position = UDim2.fromScale(0.5, 0.45),
+		anchor = Vector2.new(0.5, 0.5),
+		parent = safe,
+		bold = true,
+		textSize = Theme.textHuge,
+		color = Theme.colors.text,
+	})
+	countdown.Visible = false
+	countdownLabel = countdown
+
 	SessionController.changed:connect(onSessionChanged)
+	BuildController.trayRefused:connect(function(kind: string)
+		local entry = trayButtons[kind]
+		if entry ~= nil then
+			flash(entry.button)
+		end
+	end)
+	RoundController.modeChanged:connect(function()
+		refresh()
+	end)
+	RoundController.viewChanged:connect(function()
+		refresh()
+	end)
+	RoundController.resultChanged:connect(function()
+		refresh()
+	end)
 	BuildController.toolChanged:connect(function()
 		refresh()
 	end)
@@ -415,7 +787,7 @@ function Hud.init(parent: Instance?)
 	RunService.Heartbeat:Connect(onHeartbeat)
 	local session = SessionController.session()
 	if session ~= nil then
-		shownRate = session.baseRate
+		shownRate, shownKey = shownValue(session)
 	end
 	refresh()
 end

@@ -351,3 +351,26 @@ Then tell the lead you are done, so the logs can be read. If you like, also say 
 1. Open DEV - Glowyard. It should still be the chunk 3 yard: place a mirror on the middle tile, watch Glow count up. Nothing new to see.
 2. Leave after a minute and tell the lead. Then `tools/cloud/session.sh logs 14` must show `BOOT-OK ... stage=round chunk=R0` on both sides, `[Glowyard] ANSWERS side=client visible=false`, and no failure entry.
 The chunk 3 phone check (Build Log, chunk 3 entry) can be done in the same visit: version 14 holds chunk 3 unchanged.
+
+## 2026-12-16 - Round Toy R1: one solo round on your plot, ROUND-1 passes in Roblox (PC session)
+
+**What R1 built** ([[Round Toy Contract]] section 4, R1).
+- Server: `RoundService` (3.8 without `next` and hints). `pick` takes the Tight 5 board after the last one this visit played, in id order. A round is parked on the player's own plot: `YardService.park` settles the yard and stops its clock, the plot is rebuilt as the board (`Mode`, `BoardId` attributes), and `unpark` pays the time away through `Game.collectAway` and puts the yard back. While parked, the `Act` remote goes to the round and yard actions get `busy`. The `Round` remote (`play`, `done`, `home`; 2 per second, burst 4) and a Heartbeat that ends a round when its time is up. Log lines `[Glowyard] ROUND event=start|act|end|home` (contract 3.11), all `warn`.
+- Client: `RoundController` (the `mode`, `round` and `result` keys); `BuildController` taps only while a round is live and only from the bag; the HUD gets the Play button (shown from 40 lifetime Glow or after one round, pulsing until the first), the 3-2-1, the timer (gold in the last 15 s), the score bar with Bronze/Silver/Gold ticks, a best marker and the pace ghost, the points label and Done; `ResultsPanel` shows the medal and points with a Home button. In a round the Glow, Rate and Upgrade are hidden and the tray shows bag counts.
+- `HudModel.round`, `playVisible`, `medalOf`, `pointsPopText` with specs; `Round.pace` (the pace line from times, for the HUD). 640 specs under Lune.
+- Cloud tools: the ROUND-1 task (`tasks/round1.luau`, `Kit.round1` on both sides), `dryrun_round1.luau` (Play after 40 s idle with no other action, a whole round through taps, Done, results, Home sent at x.5 of a server second and the Glow label watched for 3 s), `session.sh logs` sums up each round (board, points, medal, how it ended, **seconds to Bronze**) and checks each HOME line's pay, with mock cloud cases for both.
+
+**Where this differs from the contract, in small ways**
+- The HOME line carries one extra field, `rate=<yard rate>`, so `session.sh` can check `paid` = rate x `away` from the line alone.
+- `View.best` is points (as the score bar shows), not a rate.
+- The engine stand-in gained `world.skip(seconds)`, which moves server time and `os.time()` together, so the 40 s idle in the dry run does not wait 40 real seconds.
+
+**Checked**
+- `tools/verify.sh` passes (640 specs; the cloud self-test runs ROUND-1 against the engine stand-in, requires a FAIL from a spoiled copy and from five spoiled contract values, and runs the three dry runs). `tools/cloud/mocktest.sh` passes.
+- In Roblox, version 17: ROUND-1, SMOKE-1, CHUNK-1, CHUNK-2, CHUNK-3 and ROUND-0 all equal to Lune. In-engine spec run on saved version 18: 27 specs, 589 cases, as Lune. Details in [[Verified in Engine]].
+
+**The owner's phone check for R1** (about ten minutes, phone sideways)
+1. Open DEV - Glowyard. Place a mirror on the middle tile so the crystal lights, then wait. When the yard has earned 40 Glow (about 35 seconds) a pulsing **Round** button appears bottom right.
+2. Play **three rounds**: one ended early with **Done**, one left to run out (two minutes), one played as well as you can. After each, the results show a medal and points; press **Home**.
+3. Answer: (1) Did Play appear on the yard, and when? (2) Was the whole board, its rocks and the Sunseed in view during the 3-2-1? (3) Could you read the timer, the score bar with its ticks, and the tray counts? Did the pace line move, and did it feel like you were losing to it? (4) Did Done end the round at once? (5) Did the medal and points appear? (6) Back home, had the Glow grown? (7) One screenshot during play, one of the results.
+4. Leave and tell the lead. Then `tools/cloud/session.sh logs 17` must show `BOOT-OK ... stage=round chunk=R1` on both sides, `ANSWERS visible=false`, three rounds with their points, medal and seconds to Bronze, a HOME line per return with no MISMATCH, and no failure entry.

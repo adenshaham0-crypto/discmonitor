@@ -7,11 +7,18 @@
 -- (SessionController.paidGlow: the last sample plus whole seconds of income), not session.data.glow, which is
 -- only as fresh as the last `data` write, and not the smooth counter, which runs up to one second of income ahead
 -- of what the server will accept (contract 4.5 and its chunk 3 note).
+--
+-- Round Toy R1 (Round Toy Contract 3.9) adds the round HUD: `round` (timer, countdown, live and best points, the
+-- pace line, the medal ticks, the bag), `playVisible` (when the Play button shows on the yard), `medalOf` (so the
+-- results panel never decides a medal) and `pointsPopText`.
 
+local Balance = require("../Config/Balance")
+local BoardPool = require("../Config/BoardPool")
 local BeamSim = require("./BeamSim")
 local Costs = require("./Costs")
 local Game = require("./Game")
 local Layout = require("./Layout")
+local Round = require("./Round")
 local Format = require("../Util/Format")
 
 local HudModel = {}
@@ -133,6 +140,73 @@ function HudModel.popText(before: number, after: number): string?
 		return nil
 	end
 	return (if delta > 0 then "+" else "-") .. text
+end
+
+-- The round HUD (Round Toy Contract 3.9) -------------------------------------------------------------------
+
+export type RoundHud = {
+	phase: Round.Phase,
+	count: number?, -- 3, 2, 1 during the countdown; nil otherwise
+	seconds: number, -- whole seconds left, rounded up (the full length during the countdown)
+	timerText: string, -- m:ss
+	gold: boolean, -- the last Balance.round.goldTimer seconds of a live round
+	points: number, -- live points of the mirror's rate
+	best: number, -- the server's best, in points (the `round` key)
+	ghost: number, -- the pace line, in points (Round.pace)
+	ticks: { bronze: number, silver: number, gold: number, sun: number }, -- 0..1 up the bar (points / scaleMax)
+	mirrors: number, -- in the bag
+	crystals: number, -- in the bag
+}
+
+-- The round's view as the `round` key sends it. `over` comes from the times alone; the results panel takes over when
+-- the `result` key arrives.
+function HudModel.round(board: BoardPool.Board, view: Round.View, mirror: Game.Session, now: number): RoundHud
+	local cfg = Balance.round
+	local length = view.endsAt - view.startsAt
+	local phase: Round.Phase = if now >= view.endsAt then "over" elseif now < view.startsAt then "countdown" else "live"
+	local left = if phase == "countdown" then length else math.clamp(view.endsAt - now, 0, length)
+	local seconds = math.ceil(left - 1e-9)
+	local count: number? = if phase == "countdown" then math.max(1, math.ceil(view.startsAt - now - 1e-9)) else nil
+	local lines = Round.lines(board)
+	local top = cfg.scaleMax
+	return {
+		phase = phase,
+		count = count,
+		seconds = seconds,
+		timerText = string.format("%d:%02d", seconds // 60, seconds % 60),
+		gold = phase == "live" and left <= cfg.goldTimer,
+		points = Round.pointsOf(board, mirror.yardRate),
+		best = view.best,
+		ghost = Round.pace(board, view.startsAt, length, now),
+		ticks = {
+			bronze = lines.bronze / top,
+			silver = lines.silver / top,
+			gold = lines.gold / top,
+			sun = lines.sun / top,
+		},
+		mirrors = inBag(mirror, "mirror"),
+		crystals = inBag(mirror, "crystal"),
+	}
+end
+
+-- The Play button shows on the yard once the yard has earned Balance.round.playAfterGlow in its life, or after the
+-- first round of this visit. `lifetimeGlow` is SessionController.lifetimeGlow(), which moves with the Glow clock.
+function HudModel.playVisible(lifetimeGlow: number, roundsPlayed: number): boolean
+	return lifetimeGlow >= Balance.round.playAfterGlow or roundsPlayed >= 1
+end
+
+-- The medal of `points` on `board`: Round.medalOf, so the results panel never decides.
+function HudModel.medalOf(board: BoardPool.Board, points: number): Round.Medal
+	return Round.medalOf(board, points)
+end
+
+-- The pop after a round edit: "+120" or "-45". nil when the points did not change.
+function HudModel.pointsPopText(before: number, after: number): string?
+	local delta = math.floor(after + 0.5) - math.floor(before + 0.5)
+	if delta == 0 then
+		return nil
+	end
+	return (if delta > 0 then "+" else "-") .. tostring(math.abs(delta))
 end
 
 return HudModel

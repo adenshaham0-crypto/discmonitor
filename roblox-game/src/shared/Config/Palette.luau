@@ -22,6 +22,9 @@ Palette.beam = { 255, 214, 102 }
 Palette.beamFocused = { 255, 244, 200 }
 Palette.sunseed = { 255, 196, 64 }
 Palette.gold = { 255, 200, 60 }
+-- The medal plates of a round (Round Toy Contract 3.9). Gold is Palette.gold, Sun is beamFocused.
+Palette.bronze = { 214, 140, 80 }
+Palette.silver = { 200, 212, 230 }
 Palette.mirror = { 190, 225, 255 }
 Palette.glass = { 205, 230, 255 }
 Palette.pedestal = { 30, 28, 60 }

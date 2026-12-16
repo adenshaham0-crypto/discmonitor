@@ -326,6 +326,14 @@ return function(t: TestKit.TestKit)
 			t.expect(Round.paceAt(round, round.startsAt + span)).toBe(TIGHT.silver)
 			t.expect(Round.paceAt(round, round.endsAt)).toBe(TIGHT.silver)
 		end)
+		t.it("Round.pace gives the same line from the times alone, as the client's HUD calls it", function()
+			local round = Round.open(TIGHT, OPEN)
+			local length = round.endsAt - round.startsAt
+			for _, offset in { -5, 0, 10, 47.5, 96, 120, 500 } do
+				local now = round.startsAt + offset
+				t.expect(Round.pace(TIGHT, round.startsAt, length, now)).toBe(Round.paceAt(round, now))
+			end
+		end)
 	end)
 
 	t.describe("Round.view", function()
@@ -337,7 +345,9 @@ return function(t: TestKit.TestKit)
 			end
 			local view = Round.view(round)
 			t.expect(view.board).toBe(board.id)
-			t.expect(view.best).toBe(round.bestRate)
+			t.expect(view.best).toBe(Round.points(round))
+			-- In points, not a rate: the par layout is 1000.
+			t.expect(view.best).toBe(1000)
 			t.expect(view.guided).toBe(true)
 			for _, text in strings(view, {}) do
 				t.expect(string.find(text, LAYOUT_PATTERN) == nil).toBe(true)

@@ -83,7 +83,7 @@ export type View = {
 	recipe: string,
 	startsAt: number,
 	endsAt: number,
-	best: number,
+	best: number, -- points of the best rate (Round.points), so the client draws it without par
 	bestAt: number?,
 	guided: boolean,
 	hint: Hint?,
@@ -222,10 +222,15 @@ function Round.medalOf(board: Board, points: number): Medal
 end
 
 -- The pace line: climbs from 0 to the board's Silver line over `paceShare` of the round, then stays there.
+-- `length` is the round's length in seconds. The client's HUD calls this with the times of the `round` key.
+function Round.pace(board: Board, startsAt: number, length: number, now: number): number
+	local span = Balance.round.paceShare * length
+	local share = if span > 0 then math.clamp((now - startsAt) / span, 0, 1) else 1
+	return math.floor(board.silver * share + 0.5)
+end
+
 function Round.paceAt(round: Round, now: number): number
-	local span = Balance.round.paceShare * round.recipe.length
-	local share = if span > 0 then math.clamp((now - round.startsAt) / span, 0, 1) else 1
-	return math.floor(round.board.silver * share + 0.5)
+	return Round.pace(round.board, round.startsAt, round.recipe.length, now)
 end
 
 -- R2: the hint clearing rule. R0 and R1: nothing.
@@ -305,7 +310,7 @@ function Round.view(round: Round): View
 		recipe = round.recipe.id,
 		startsAt = round.startsAt,
 		endsAt = round.endsAt,
-		best = round.bestRate,
+		best = Round.points(round),
 		bestAt = round.bestAt,
 		guided = round.guided,
 		hint = round.hint,

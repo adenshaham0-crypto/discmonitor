@@ -20,6 +20,10 @@
 --   round0  Kit.round0 run under Lune (every par layout re-traced, the scripted round on the lowest-id Tight 5
 --           board, its result) and the modules the R0 boot requires. Stops if Lune's run disagrees with the values
 --           the Round Toy Contract names (Kit.round0Contract)
+--   round1  Kit.round1 run under Lune on a model of YardService's and RoundService's cores written here straight on
+--           Round and Game (park = Game.settle, unpark = Game.collectAway, the R1 pick rule, the plot's attributes
+--           and its Base part count from YardBlueprint), and the modules the R1 boot requires. Stops if the run
+--           disagrees with the values the Round Toy Contract names (Kit.round1Contract)
 --   boot    the stage and chunk both Main files print in their BOOT-OK lines (`local STAGE = "round"`,
 --           `local CHUNK = "R0"`; a number works too), which must be the same in both, and the part counts the
 --           client draws for the starter state. session.sh reads it
@@ -593,6 +597,262 @@ local function round0(game: { [string]: Node }): { [string]: any }
 	}
 end
 
+-- ROUND-1 --------------------------------------------------------------------------------------------------
+
+-- A model of YardService's and RoundService's cores for Kit.round1, written straight on Round and Game. It is a second
+-- implementation of the glue: where the place's services and this model disagree, ROUND-1 fails.
+local function round1Driver(): { [string]: any }
+	local BoardPool = require("../../src/shared/Config/BoardPool")
+	local BoardAnswers = require("../../src/server/Data/BoardAnswers")
+	local Round = require("../../src/shared/Logic/Round")
+	local Layout = require("../../src/shared/Logic/Layout")
+	local BeamSim = require("../../src/shared/Logic/BeamSim")
+	local START = Balance.START_YARD
+	local starterParts = #YardBlueprint.base(START, YardGen.starter()).parts
+
+	-- The plots by index: their attributes and Base part count. A plot not yet used is free.
+	type Plot = { attrs: { [string]: any }, baseParts: number }
+	local plots: { [number]: Plot } = {}
+	local open: { [number]: any } = {}
+	local function freePlot(): Plot
+		return {
+			attrs = {
+				Mode = "home",
+				BoardId = 0,
+				YardSeed = 0,
+				YardSize = START,
+				Layout = "",
+				Rate = 0,
+				OwnerUserId = 0,
+			},
+			baseParts = starterParts,
+		}
+	end
+	local function plotOf(index: number): Plot
+		local plot = plots[index]
+		if plot == nil then
+			plot = freePlot()
+			plots[index] = plot
+		end
+		return plot
+	end
+	local function synced(slot: any): any
+		return if slot.round ~= nil then slot.round.session else slot.session
+	end
+	local function refresh(slot: any)
+		local plot = plotOf(slot.index)
+		local session = synced(slot)
+		local data = session.data
+		local boardId = if slot.round ~= nil then slot.round.board.id else 0
+		if
+			plot.attrs.YardSize ~= data.yardSize
+			or plot.attrs.YardSeed ~= data.yardSeed
+			or plot.attrs.BoardId ~= boardId
+		then
+			plot.baseParts = #YardBlueprint.base(data.yardSize, session.terrain).parts
+		end
+		plot.attrs.YardSeed = data.yardSeed
+		plot.attrs.YardSize = data.yardSize
+		plot.attrs.Layout = data.layout
+		plot.attrs.Rate = session.baseRate
+		plot.attrs.Mode = if slot.round ~= nil then "round" else "home"
+		plot.attrs.BoardId = boardId
+	end
+	local function finish(slot: any, now: number, by: string)
+		Round.finish(slot.round, now, by :: any)
+		table.insert(slot.results, Round.result(slot.round))
+	end
+	local function tick(slot: any, now: number): boolean
+		local round = slot.round
+		if round == nil or round.endedAt ~= nil or not (now >= round.endsAt) then
+			return false
+		end
+		finish(slot, now, "time")
+		return true
+	end
+
+	local d: { [string]: any } = { Layout = Layout, BeamSim = BeamSim }
+	function d.open(key: number, _name: string, nowUnix: number): any
+		for index = 1, 8 do
+			if open[index] == nil then
+				local slot = { index = index, session = Game.open(Game.newData(key, nowUnix)), results = {} }
+				open[index] = slot
+				plotOf(index).attrs.OwnerUserId = key
+				refresh(slot)
+				return slot
+			end
+		end
+		return nil
+	end
+	function d.yardAct(slot: any, action: any, nowUnix: number): any
+		if slot.round ~= nil then
+			return { ok = false, reason = "busy" }
+		end
+		Game.settle(slot.session, nowUnix)
+		local outcome = Game.dispatch(slot.session, action, nowUnix)
+		if outcome.ok then
+			refresh(slot)
+		end
+		return outcome
+	end
+	function d.yardTick(slot: any, nowUnix: number)
+		if slot.round == nil then
+			Game.settle(slot.session, nowUnix)
+		end
+	end
+	-- The R1 rule: the Tight 5 board after the last one this slot finished, in id order.
+	function d.pick(slot: any): any
+		local boards = BoardPool.byRecipe("tight5")
+		local last = nil
+		for index = #slot.results, 1, -1 do
+			if slot.results[index].recipe == "tight5" then
+				last = slot.results[index]
+				break
+			end
+		end
+		if last ~= nil then
+			for index, board in boards do
+				if board.id == last.board then
+					return boards[index % #boards + 1]
+				end
+			end
+		end
+		return boards[1]
+	end
+	function d.begin(slot: any, board: any, now: number, nowUnix: number)
+		Game.settle(slot.session, nowUnix)
+		slot.round = Round.open(board, now)
+		refresh(slot)
+	end
+	function d.act(slot: any, action: any, now: number): any
+		if slot.round == nil then
+			return { ok = false, reason = "not_in_round" }
+		end
+		local outcome = Round.act(slot.round, action, now)
+		if outcome.ok then
+			refresh(slot)
+		end
+		return outcome
+	end
+	d.tick = tick
+	function d.done(slot: any, now: number): any
+		local round = slot.round
+		if round == nil then
+			return { ok = false, reason = "not_in_round" }
+		end
+		tick(slot, now)
+		if round.endedAt ~= nil then
+			return { ok = false, reason = "round_over" }
+		end
+		finish(slot, now, "done")
+		return { ok = true }
+	end
+	function d.home(slot: any, now: number, nowUnix: number): any
+		local round = slot.round
+		if round == nil then
+			return nil
+		end
+		tick(slot, now)
+		if round.endedAt == nil then
+			finish(slot, now, "done")
+		end
+		local away = Game.collectAway(slot.session, nowUnix)
+		slot.round = nil
+		refresh(slot)
+		return away
+	end
+	function d.close(slot: any, _nowUnix: number)
+		open[slot.index] = nil
+		slot.round = nil
+		plots[slot.index] = freePlot()
+	end
+	function d.attrs(slot: any): any
+		return table.clone(plotOf(slot.index).attrs)
+	end
+	function d.baseParts(slot: any): number
+		return plotOf(slot.index).baseParts
+	end
+	function d.plotIndex(slot: any): number
+		return slot.index
+	end
+	function d.boardSeed(slot: any): number?
+		local board = synced(slot).data.board
+		return if board ~= nil then board.seed else nil
+	end
+	function d.yardGlow(slot: any): number
+		return slot.session.data.glow
+	end
+	function d.view(slot: any, _now: number): any
+		return if slot.round ~= nil then Round.view(slot.round) else nil
+	end
+	function d.resultView(slot: any): any
+		local round = slot.round
+		if round == nil or round.endedAt == nil then
+			return nil
+		end
+		local result = Round.result(round)
+		return {
+			board = result.board,
+			recipe = result.recipe,
+			points = result.points,
+			medal = result.medal,
+			bestAt = result.bestAt,
+			edits = result.edits,
+			endedBy = result.endedBy,
+		}
+	end
+	function d.tightBoards(): any
+		local list = {}
+		for _, board in BoardPool.byRecipe("tight5") do
+			table.insert(list, { id = board.id, seed = board.seed })
+		end
+		return list
+	end
+	function d.answerLayout(id: number): string
+		local answer = BoardAnswers.byId[id]
+		return if answer then answer.layout else ""
+	end
+	return d
+end
+
+local function round1(game: { [string]: Node }): { [string]: any }
+	for _, fullName in { Kit.ROUND1.roundService, Kit.ROUND1.resultsPanel } do
+		local node = game[fullName]
+		if node == nil or node.className ~= "ModuleScript" then
+			return fail(`{fullName} is not a ModuleScript in default.project.json`)
+		end
+	end
+	local run = Kit.round1(round1Driver())
+	local disagree: { string } = {}
+	Kit.round1Contract(run, disagree, "")
+	if #disagree > 0 then
+		return fail(
+			`Lune's run of ROUND-1 disagrees with the Round Toy Contract (Kit.round1Contract):\n  {table.concat(
+				disagree,
+				"\n  "
+			)}`
+		)
+	end
+	local server = bootModules(game, Kit.SERVER_MAIN)
+	local client = bootModules(game, Kit.CLIENT_MAIN)
+	if not table.find(server, Kit.ROUND1.roundService) or not table.find(client, Kit.ROUND1.resultsPanel) then
+		return fail("the R1 boot must require RoundService (server) and ResultsPanel (client) (contract 3.12)")
+	end
+	-- Each board's Bronze line, by id, for session.sh's "seconds to Bronze" (contract 3.11).
+	local bronze: { [string]: number } = {}
+	for _, board in require("../../src/shared/Config/BoardPool").boards do
+		bronze[tostring(board.id)] = board.bronze
+	end
+	return {
+		run = run,
+		bronze = bronze,
+		bootModules = { server = server, client = client },
+		notes = {
+			"the Round remote, the Act route, the Heartbeat end, the state keys and the HUD in play are the phone's (C1) and dryrun_round1's, not this task's",
+		},
+	}
+end
+
 -- The spec run -------------------------------------------------------------------------------------------
 
 local function dirName(path: string): string
@@ -737,6 +997,7 @@ local golden = {
 	chunk2 = chunk2(gameTree),
 	chunk3 = chunk3(gameTree),
 	round0 = round0(gameTree),
+	round1 = round1(gameTree),
 	boot = boot(gameTree, chunk1Golden.client),
 	specs = specs(index(sourcemap("specs.project.json")), quick),
 }
@@ -780,6 +1041,10 @@ else
 	local round = golden.round0.run
 	print(
 		`golden: round0 re-traces {#round.boards} boards; the script on board {round.scriptBoard} ends with {round.result.points} points ({round.result.medal})`
+	)
+	local r1 = golden.round1.run
+	print(
+		`golden: round1 boards {r1.b1.id}, {r1.b2.id}, {r1.b3.id}; round 1 {r1.r1End.result.points} ({r1.r1End.result.medal}), round 2 {r1.r2Result.points} ({r1.r2Result.medal}); yard Glow {r1.home1.yardGlow} then {r1.home2.yardGlow}`
 	)
 	print(`golden: both boot lines say stage={golden.boot.stage} chunk={golden.boot.chunk}`)
 	print(

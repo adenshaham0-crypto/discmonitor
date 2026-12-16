@@ -1,6 +1,6 @@
 --!strict
 -- Judges, on the build machine, what a task returned from Roblox against what Lune computed.
--- Usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|chunk3|round0|specs> <task.json> [--version N] [--golden <file>]
+-- Usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|chunk3|round0|round1|specs> <task.json> [--version N] [--golden <file>]
 --
 -- <task.json> is the task as Roblox returns it once it has finished (tools/cloud/task.sh saves it under
 -- build/cloud/). The returned table is output.results[1]. The pass rules are the same functions the task
@@ -43,7 +43,7 @@ while index <= #process.args do
 end
 if kind == nil or taskFile == nil then
 	fail(
-		"usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|chunk3|round0|specs> <task.json> [--version N]"
+		"usage: lune run tools/cloud/compare.luau <smoke1|chunk1|chunk2|chunk3|round0|round1|specs> <task.json> [--version N]"
 	)
 end
 assert(kind and taskFile)
@@ -55,10 +55,10 @@ end
 
 local golden = serde.decode("json", fs.readFile(goldenFile))
 local task = serde.decode("json", fs.readFile(taskFile))
-local KINDS = { smoke1 = true, chunk1 = true, chunk2 = true, chunk3 = true, round0 = true, specs = true }
+local KINDS = { smoke1 = true, chunk1 = true, chunk2 = true, chunk3 = true, round0 = true, round1 = true, specs = true }
 local expected = if KINDS[kind] then golden[kind] else nil
 if expected == nil then
-	fail(`unknown check "{kind}": use smoke1, chunk1, chunk2, chunk3, round0 or specs`)
+	fail(`unknown check "{kind}": use smoke1, chunk1, chunk2, chunk3, round0, round1 or specs`)
 end
 
 local problems: { string } = {}
@@ -102,6 +102,13 @@ elseif kind == "round0" then
 		`{#run.boards} par layouts re-traced, {#run.steps} script steps on board {tostring(run.scriptBoard)}, result {tostring(
 			run.result.points
 		)} points, answers only under ServerScriptService`
+elseif kind == "round1" then
+	Kit.checkRound1(expected, result, problems, notes)
+	local run = expected.run
+	summary =
+		`boards {tostring(run.b1.id)}, {tostring(run.b2.id)}, {tostring(run.b3.id)} through YardService and RoundService, round 1 {tostring(
+			run.r1End.result.points
+		)} points, the yard paid for the time away, a mid-round leave, the R1 HUD and results panel built`
 elseif kind == "specs" then
 	Kit.checkSpecs(expected, result, problems)
 	summary = `{expected.specCount} specs, {expected.caseCount} cases`

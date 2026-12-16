@@ -23,6 +23,10 @@
 # It also prints what the client's "[Glowyard] PIVOT ... match=" line says, if any (Yard Toy Contract 2.6), and
 # every "[Glowyard] ACT" line of the server log (one per action from chunk 2, contract 4.6), with their count, and
 # every "[Glowyard] TAPMS" line of the client logs (chunk 3: tap to redraw in milliseconds) with their median.
+# Round Toy R1 on: one summary per round from the server's "[Glowyard] ROUND" lines (Round Toy Contract 3.11): its board,
+# points, medal, how it ended, and its seconds to Bronze (the `t` of the first act line whose best reaches the board's
+# Bronze line, which golden.json lists under round1.bronze). It fails if a round's END points differ from the highest
+# best of its act lines, or a HOME line's paid differs from its rate times away by more than 0.01.
 # Saved under build/cloud/: session.v<version>.server-logs.json and session.v<version>.client-logs.json.
 #
 # Requests (openapi.json operationId, scope, documented limit, stability):
@@ -241,6 +245,48 @@ if [ -s "$TAPMS_LINES" ]; then
 		| [$lines[] | capture(" down=(?<v>[0-9.]+)")? | .v | tonumber] as $down
 		| "median ms=\($ms | median) release=\($release | median) frame=\($frame | median) down=\($down | median) over \($ms | length) taps"' "$TAPMS_LINES")"
 	log "== tap to redraw: $TAPMS_MEDIAN"
+fi
+# Round Toy R1: one summary per round from the ROUND lines, per plot, in log order.
+ROUND_BAD=0
+if jq -e '.round1.bronze' build/cloud/golden.json >/dev/null 2>&1; then
+	BRONZE="$(jq -c '.round1.bronze' build/cloud/golden.json)"
+	ROUND_SUMMARY="$(jq -r --argjson bronze "$BRONZE" '
+		[.[] | (.message // "") | select(contains("[Glowyard] ROUND event="))]
+		| reduce .[] as $line ({cur: {}, out: []};
+			($line | capture("event=(?<e>[a-z]+) plot=(?<p>[0-9]+)")) as $h
+			| if $h.e == "start" then
+				.cur[$h.p] = { board: ($line | capture(" board=(?<b>[0-9]+)").b), best: 0, bronzeAt: null }
+			elif $h.e == "act" and .cur[$h.p] != null then
+				($line | capture(" t=(?<t>[^ ]+) .* best=(?<b>[0-9]+)$")) as $a
+				| ($a.b | tonumber) as $best
+				| .cur[$h.p].best = ([.cur[$h.p].best, $best] | max)
+				| if .cur[$h.p].bronzeAt == null and $best >= ($bronze[.cur[$h.p].board] // 1e9)
+					then .cur[$h.p].bronzeAt = $a.t else . end
+			elif $h.e == "end" and .cur[$h.p] != null then
+				($line | capture(" points=(?<p>[0-9]+) medal=(?<m>[a-z]+) .* by=(?<by>[a-z]+) ")) as $e
+				| .out += [.cur[$h.p] + { points: ($e.p | tonumber), medal: $e.m, by: $e.by }]
+				| .cur[$h.p] = null
+			elif $h.e == "home" then
+				($line | capture(" away=(?<a>[0-9]+) paid=(?<pd>[^ ]+) glow=(?<g>[^ ]+) rate=(?<r>[^ ]+)")) as $o
+				| .out += [{ home: true, away: ($o.a | tonumber), paid: ($o.pd | tonumber), rate: ($o.r | tonumber), glow: $o.g }]
+			else . end)
+		| .out[]
+		| if .home then
+			"home: away \(.away) s, paid \(.paid) at rate \(.rate), Glow \(.glow)"
+				+ (if ((.paid - .rate * .away) | fabs) > 0.01 then "  MISMATCH: paid is not rate x away" else "" end)
+		else
+			"round on board \(.board): \(.points) points, \(.medal), ended by \(.by), seconds to Bronze \(.bronzeAt // "never")"
+				+ (if .best != .points then "  MISMATCH: the act lines best \(.best)" else "" end)
+		end' "$SERVER_LOGS")"
+	if [ -n "$ROUND_SUMMARY" ]; then
+		log "== rounds in the server log:"
+		printf '%s\n' "$ROUND_SUMMARY" | sed 's/^/   /' >&2
+		case "$ROUND_SUMMARY" in *MISMATCH*) ROUND_BAD=1 ;; esac
+	fi
+fi
+if [ "$ROUND_BAD" = 1 ]; then
+	log "error: a round's END points or a HOME line's pay does not agree with the other ROUND lines (listed above)"
+	STATUS="$CLOUD_EXIT_FAILED"
 fi
 if [ "$SERVER_OK" -lt 1 ]; then
 	log "error: no server line \"[Glowyard] BOOT-OK side=server stage=$STAGE chunk=$CHUNK\" in the logs of version $VERSION"

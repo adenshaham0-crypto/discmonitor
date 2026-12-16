@@ -661,6 +661,365 @@ function Kit.layoutStrings(
 	end
 end
 
+-- ROUND-1 (Round Toy Contract, R1, Route A) ------------------------------------------------------------------
+-- One solo round on the player's plot, through YardService's and RoundService's cores with fixed times: the yard
+-- earns, a round is parked beside it, played to Sun with the answer and ended by time, the yard is paid for the time
+-- away; a second round ended with Done; commands with nothing parked; a player who leaves mid-round. Kit.round1 runs
+-- the script against a driver: tasks/round1.luau gives it the place's YardService and RoundService, make_golden.luau
+-- a model written straight on Round and Game, so the glue (park, unpark, pick, the plot's Mode and BoardId) is
+-- checked against a second implementation, and both against the values the contract names (Kit.round1Contract).
+Kit.ROUND1 = {
+	roundService = "ServerScriptService.Server.Services.RoundService",
+	resultsPanel = "StarterPlayer.StarterPlayerScripts.Client.UI.ResultsPanel",
+	key = 1,
+	name = "Round1",
+	now = 1000, -- the yard's clock: whole unix seconds
+	mirror = { type = "place", code = "m", x = 3, y = 3, o = 1 },
+	yardTickAt = 1010,
+	-- Round 1: played to Sun with the answer, ended by time. The round's clock is `now`, the yard's `nowUnix`.
+	r1 = {
+		begin = 5000,
+		beginUnix = 1010,
+		viewAt = 5001,
+		earlyAt = 5001,
+		firstAt = 5004,
+		buyAt = 5020,
+		flipAt = 5021,
+		tickBefore = 5122.9,
+		lateAct = 5123,
+		tickAfter = 5123.2,
+		home = 5130,
+		homeUnix = 1190,
+	},
+	-- Round 2: the answer's crystals only, ended with Done.
+	r2 = { begin = 6000, beginUnix = 1190, firstAt = 6004, doneAt = 6010, home = 6011, homeUnix = 1200 },
+	idleAt = 6012,
+	-- A player who leaves mid-round, and the next player who joins.
+	leave = { begin = 7000, beginUnix = 1210, pieceAt = 7004, closeUnix = 1211 },
+	next = { key = 2, name = "Round1b", now = 1220 },
+	-- What the contract names (R1, Route A pass table).
+	contract = {
+		yardLayout = "m1@3,3;c1@3,5",
+		yardRate = 1.15,
+		glowBefore = 11.5,
+		firstBoard = 1001,
+		secondBoard = 1002,
+		startsAt = 5003,
+		endsAt = 5123,
+		away1 = 180,
+		paid1 = 207,
+		glowAfter1 = 218.5,
+		glowAfter2 = 230,
+		starterBase = 39,
+	},
+	-- Step 11: the two ScreenGuis of R1 and the names in them (contract 3.9, R1 rows).
+	hud = {
+		Hud = {
+			"Play",
+			"Timer",
+			"Score",
+			"ScoreFill",
+			"ScoreBest",
+			"Ghost",
+			"Tick_bronze",
+			"Tick_silver",
+			"Tick_gold",
+			"Tick_sun",
+			"Points",
+			"RatePop",
+			"Done",
+			"Countdown",
+			"Tray_mirror",
+			"Tray_crystal",
+			"Bar",
+			"PickUp",
+		},
+		Results = { "Medal", "ResultPoints", "Home" },
+		touchMin = 44,
+	},
+}
+
+-- The pieces of an answer layout as bag place actions: every crystal in key order, then every mirror in key order.
+local function answerPieces(
+	Layout: any,
+	BeamSim: any,
+	layout: string
+): ({ { [string]: any } }, { { [string]: any } }, { { [string]: any } })
+	local crystals: { { [string]: any } } = {}
+	local mirrors: { { [string]: any } } = {}
+	for _, action in placements(Layout, BeamSim, layout) do
+		local clean: { [string]: any } =
+			{ type = "place", code = action.code, x = action.x, y = action.y, o = action.o }
+		if action.kind == "crystal" then
+			table.insert(crystals, clean)
+		else
+			table.insert(mirrors, clean)
+		end
+	end
+	local list = table.clone(crystals)
+	for _, action in mirrors do
+		table.insert(list, action)
+	end
+	return list, crystals, mirrors
+end
+
+local function outcomeOf(outcome: any): { [string]: any }
+	if type(outcome) ~= "table" then
+		return { ok = false, reason = "not an outcome" }
+	end
+	return { ok = outcome.ok == true, reason = if type(outcome.reason) == "string" then outcome.reason else "" }
+end
+
+local function awayOf(away: any): { [string]: any }?
+	if type(away) ~= "table" then
+		return nil
+	end
+	return { seconds = away.seconds, gain = away.gain, full = away.full == true }
+end
+
+-- Runs ROUND-1 steps 2 to 10 against a driver `d` and returns plain values only. The driver:
+--   open(key, name, nowUnix) -> slot     yardAct(slot, action, nowUnix) -> Outcome   yardTick(slot, nowUnix)
+--   pick(slot) -> board                  begin(slot, board, now, nowUnix)            act(slot, action, now) -> Outcome
+--   tick(slot, now) -> boolean           done(slot, now) -> Outcome                  home(slot, now, nowUnix) -> Away?
+--   close(slot, nowUnix)                 attrs(slot) -> the plot's attributes        baseParts(slot) -> number
+--   plotIndex(slot) -> number            boardSeed(slot) -> the synced data's board seed, or nil
+--   yardGlow(slot) -> number             view(slot, now) -> Round.View?              resultView(slot) -> ResultView?
+--   tightBoards() -> { { id, seed } } in id order                                     answerLayout(id) -> string
+--   Layout, BeamSim                      the modules
+function Kit.round1(d: { [string]: any }): { [string]: any }
+	local plan = Kit.ROUND1
+	local r1, r2, leave = plan.r1, plan.r2, plan.leave
+	local out: { [string]: any } = { r1Steps = {}, r2Steps = {} }
+
+	local tight = d.tightBoards()
+	out.tight = {}
+	for index = 1, math.min(3, #tight) do
+		table.insert(out.tight, { id = tight[index].id, seed = tight[index].seed })
+	end
+
+	-- 2 and 3. The yard earns.
+	local slot = d.open(plan.key, plan.name, plan.now)
+	if slot == nil then
+		out.error = "open returned nil with every plot free"
+		return out
+	end
+	out.plotIndex = d.plotIndex(slot)
+	out.yardMirror = outcomeOf(d.yardAct(slot, table.clone(plan.mirror), plan.now))
+	d.yardTick(slot, plan.yardTickAt)
+	out.yardBefore = { attrs = d.attrs(slot), glow = d.yardGlow(slot), baseParts = d.baseParts(slot) }
+
+	local function step(list: { any }, label: string, at: number, action: any)
+		local outcome = outcomeOf(d.act(slot, action, at))
+		local attrs = d.attrs(slot)
+		local view = d.view(slot, at)
+		table.insert(list, {
+			label = label,
+			at = at,
+			ok = outcome.ok,
+			reason = outcome.reason,
+			layout = attrs.Layout,
+			rate = attrs.Rate,
+			best = if type(view) == "table" then view.best else -1,
+		})
+	end
+
+	-- 4 to 7. Round 1.
+	local b1 = d.pick(slot)
+	out.b1 = { id = b1.id, seed = b1.seed, recipe = b1.recipe }
+	d.begin(slot, b1, r1.begin, r1.beginUnix)
+	local view = d.view(slot, r1.viewAt)
+	local viewLayouts: { string } = {}
+	Kit.layoutStrings(view, {}, "view", viewLayouts)
+	out.afterBegin = {
+		attrs = d.attrs(slot),
+		baseParts = d.baseParts(slot),
+		boardSeed = d.boardSeed(slot),
+		yardGlow = d.yardGlow(slot),
+		view = view,
+		viewLayouts = viewLayouts,
+	}
+	local pieces, _, mirrors1 = answerPieces(d.Layout, d.BeamSim, d.answerLayout(b1.id))
+	out.r1Pieces = #pieces
+	if #pieces == 0 or #mirrors1 == 0 then
+		out.error = `board {b1.id}'s answer has no pieces or no mirror`
+		return out
+	end
+	step(out.r1Steps, "place in the countdown", r1.earlyAt, table.clone(pieces[1]))
+	for index, action in pieces do
+		step(out.r1Steps, `place {action.code}@{action.x},{action.y}`, r1.firstAt + index - 1, table.clone(action))
+	end
+	step(out.r1Steps, "buy a mirror", r1.buyAt, { type = "buy", kind = "mirror" })
+	local flip = { type = "flip", x = mirrors1[1].x, y = mirrors1[1].y }
+	step(out.r1Steps, "flip the first answer mirror", r1.flipAt, table.clone(flip))
+	out.r1End = {
+		tickBefore = d.tick(slot, r1.tickBefore),
+		late = outcomeOf(d.act(slot, table.clone(flip), r1.lateAct)),
+		tickAfter = d.tick(slot, r1.tickAfter),
+		result = d.resultView(slot),
+	}
+	local away1 = d.home(slot, r1.home, r1.homeUnix)
+	out.home1 = {
+		away = awayOf(away1),
+		attrs = d.attrs(slot),
+		baseParts = d.baseParts(slot),
+		yardGlow = d.yardGlow(slot),
+		viewGone = d.view(slot, r1.home) == nil,
+		resultGone = d.resultView(slot) == nil,
+	}
+
+	-- 8. Round 2: the answer's crystals only, then Done.
+	local b2 = d.pick(slot)
+	out.b2 = { id = b2.id, seed = b2.seed, recipe = b2.recipe }
+	d.begin(slot, b2, r2.begin, r2.beginUnix)
+	local _, crystals2 = answerPieces(d.Layout, d.BeamSim, d.answerLayout(b2.id))
+	for index, action in crystals2 do
+		step(out.r2Steps, `place {action.code}@{action.x},{action.y}`, r2.firstAt + index - 1, table.clone(action))
+	end
+	out.r2Done = outcomeOf(d.done(slot, r2.doneAt))
+	out.r2Result = d.resultView(slot)
+	local away2 = d.home(slot, r2.home, r2.homeUnix)
+	out.home2 = { away = awayOf(away2), attrs = d.attrs(slot), yardGlow = d.yardGlow(slot) }
+
+	-- 9. Nothing parked.
+	out.idle = {
+		done = outcomeOf(d.done(slot, plan.idleAt)),
+		act = outcomeOf(d.act(slot, { type = "place", code = "m", x = 1, y = 1, o = 0 }, plan.idleAt)),
+		home = d.home(slot, plan.idleAt, r2.homeUnix) == nil,
+	}
+
+	-- 10. Leave mid-round, then the next player joins.
+	local b3 = d.pick(slot)
+	out.b3 = { id = b3.id, seed = b3.seed, recipe = b3.recipe }
+	d.begin(slot, b3, leave.begin, leave.beginUnix)
+	local pieces3 = answerPieces(d.Layout, d.BeamSim, d.answerLayout(b3.id))
+	out.leavePiece = outcomeOf(d.act(slot, table.clone(pieces3[1]), leave.pieceAt))
+	d.close(slot, leave.closeUnix)
+	out.closed = { attrs = d.attrs(slot), baseParts = d.baseParts(slot) }
+	local slot2 = d.open(plan.next.key, plan.next.name, plan.next.now)
+	if slot2 == nil then
+		out.error = "the next open returned nil after a close"
+		return out
+	end
+	out.next = { plotIndex = d.plotIndex(slot2), attrs = d.attrs(slot2), baseParts = d.baseParts(slot2) }
+	return out
+end
+
+-- The values the contract names for ROUND-1, against a Kit.round1 run. make_golden.luau applies it to Lune's run (and
+-- stops if Lune disagrees); checkRound1 to the engine's.
+function Kit.round1Contract(run: any, problems: { string }, prefix: string)
+	local c = Kit.ROUND1.contract
+	local function problem(text: string)
+		table.insert(problems, prefix .. text)
+	end
+	local function near(value: any, want: number): boolean
+		return type(value) == "number" and math.abs(value - want) <= Kit.TOLERANCE * math.max(1, math.abs(want))
+	end
+	local function want(label: string, value: any, expected: any)
+		local same = if type(expected) == "number" then near(value, expected) else value == expected
+		if not same then
+			problem(`{label} is {tostring(value)}, the contract expects {tostring(expected)}`)
+		end
+	end
+	if type(run) ~= "table" then
+		problem("no run")
+		return
+	end
+	if run.error ~= nil then
+		problem(tostring(run.error))
+		return
+	end
+	local tight = run.tight or {}
+	want("the lowest-id Tight 5 board", tight[1] and tight[1].id, c.firstBoard)
+	want("the second-lowest-id Tight 5 board", tight[2] and tight[2].id, c.secondBoard)
+
+	local before = run.yardBefore or {}
+	local attrs = before.attrs or {}
+	want("yard before the round: Rate", attrs.Rate, c.yardRate)
+	want("yard before the round: Layout", attrs.Layout, c.yardLayout)
+	want("yard before the round: Glow", before.glow, c.glowBefore)
+
+	local b1 = run.b1 or {}
+	want("B1", b1.id, c.firstBoard)
+	local begun = run.afterBegin or {}
+	local a = begun.attrs or {}
+	want("after begin: Mode", a.Mode, "round")
+	want("after begin: BoardId", a.BoardId, b1.id)
+	want("after begin: YardSeed", a.YardSeed, b1.seed)
+	want("after begin: YardSize", a.YardSize, 5)
+	want("after begin: Layout", a.Layout, "")
+	want("after begin: Rate", a.Rate, 0)
+	want("after begin: the synced data's board seed", begun.boardSeed, b1.seed)
+	want("after begin: the yard's Glow", begun.yardGlow, c.glowBefore)
+	local view = begun.view or {}
+	want("view: startsAt", view.startsAt, c.startsAt)
+	want("view: endsAt", view.endsAt, c.endsAt)
+	want("view: best", view.best, 0)
+	if #(begun.viewLayouts or {}) > 0 then
+		problem(`the view holds a layout-like string: {table.concat(begun.viewLayouts, "; ")}`)
+	end
+
+	local steps = run.r1Steps or {}
+	local pieces = run.r1Pieces or 0
+	if #steps ~= pieces + 3 then
+		problem(`round 1: {#steps} steps, expected {pieces + 3} (the early one, {pieces} pieces, the buy and the flip)`)
+	else
+		want("round 1, 5001: reason", steps[1].reason, "round_not_started")
+		for index = 2, pieces + 1 do
+			if steps[index].ok ~= true then
+				problem(`round 1, {steps[index].label}: refused with {tostring(steps[index].reason)}`)
+			end
+		end
+		want("round 1: best after the last piece", steps[pieces + 1].best, 1000)
+		want("round 1, 5020 buy: reason", steps[pieces + 2].reason, "round_locked")
+		want("round 1, 5021 flip: ok", steps[pieces + 3].ok, true)
+		want("round 1, 5021 flip: best", steps[pieces + 3].best, 1000)
+	end
+	local ending = run.r1End or {}
+	want("5122.9: tick", ending.tickBefore, false)
+	want("5123: act reason", (ending.late or {}).reason, "round_over")
+	want("5123.2: tick", ending.tickAfter, true)
+	local result = ending.result or {}
+	want("round 1 result: endedBy", result.endedBy, "time")
+	want("round 1 result: points", result.points, 1000)
+	want("round 1 result: medal", result.medal, "sun")
+
+	local home = run.home1 or {}
+	local away = home.away or {}
+	want("home at 1190: away", away.seconds, c.away1)
+	want("home at 1190: paid", away.gain, c.paid1)
+	want("home at 1190: the yard's Glow", home.yardGlow, c.glowAfter1)
+	local h = home.attrs or {}
+	want("home: Mode", h.Mode, "home")
+	want("home: BoardId", h.BoardId, 0)
+	want("home: YardSeed", h.YardSeed, 0)
+	want("home: Layout", h.Layout, c.yardLayout)
+	want("home: Rate", h.Rate, c.yardRate)
+	want("home: base parts", home.baseParts, c.starterBase)
+	want("home: the round key is gone", home.viewGone, true)
+	want("home: the result key is gone", home.resultGone, true)
+
+	want("B2", (run.b2 or {}).id, c.secondBoard)
+	want("round 2: Done", (run.r2Done or {}).ok, true)
+	want("round 2 result: endedBy", (run.r2Result or {}).endedBy, "done")
+	want("home at 1200: the yard's Glow", (run.home2 or {}).yardGlow, c.glowAfter2)
+
+	local idle = run.idle or {}
+	want("Done with nothing parked: reason", (idle.done or {}).reason, "not_in_round")
+	want("act with nothing parked: reason", (idle.act or {}).reason, "not_in_round")
+	want("home with nothing parked returns nil", idle.home, true)
+
+	local closed = (run.closed or {}).attrs or {}
+	want("after close: Mode", closed.Mode, "home")
+	want("after close: BoardId", closed.BoardId, 0)
+	want("after close: YardSeed", closed.YardSeed, 0)
+	want("after close: OwnerUserId", closed.OwnerUserId, 0)
+	local nextOpen = run.next or {}
+	want("the next player's plot", nextOpen.plotIndex, 1)
+	want("the next player's Mode", (nextOpen.attrs or {}).Mode, "home")
+	want("the next player's BoardId", (nextOpen.attrs or {}).BoardId, 0)
+	want("the next player's base parts", nextOpen.baseParts, c.starterBase)
+end
+
 Kit.SPECS_FOLDER = "ReplicatedStorage.Repo.tests.specs"
 Kit.TEST_KIT = "ReplicatedStorage.Repo.tests.lib.TestKit"
 
@@ -1256,6 +1615,148 @@ function Kit.checkRound0(expected: any, result: any, problems: { string }, notCo
 			table.insert(problems, "no config module under ReplicatedStorage.Shared.Config was walked")
 		end
 	end
+	if expected.notes then
+		for _, note in expected.notes do
+			table.insert(notCompared, note)
+		end
+	end
+end
+
+-- The log lines ROUND-1 collects (contract 3.11), in their shape and agreeing with the run.
+local START_PATTERN =
+	"^%[Glowyard%] ROUND event=start plot=(%d+) board=(%d+) recipe=(%S+) guided=(%a+) startsAt=(%S+) endsAt=(%S+)$"
+local ROUND_ACT_PATTERN =
+	"^%[Glowyard%] ROUND event=act plot=%d+ board=%d+ t=%S+ type=%S+ code=%S+ x=%S+ y=%S+ o=%S+ ok=(%a+) reason=(%S+) points=(%d+) best=(%d+)$"
+local END_PATTERN =
+	"^%[Glowyard%] ROUND event=end plot=%d+ board=(%d+) points=(%d+) medal=(%a+) bestAt=%S+ edits=%d+ refused=%d+ by=(%a+) layout=%S*$"
+local HOME_PATTERN = "^%[Glowyard%] ROUND event=home plot=%d+ away=(%d+) paid=(%S+) glow=(%S+) rate=(%S+)$"
+
+local function checkRound1Lines(run: any, lines: any, problems: { string })
+	if type(lines) ~= "table" then
+		table.insert(problems, "no log lines")
+		return
+	end
+	local starts: { number? } = {}
+	local acts: { string } = {}
+	local ends: { { [string]: any } } = {}
+	local homes: { { [string]: any } } = {}
+	for _, line in lines.start or {} do
+		local plot, board = string.match(line, START_PATTERN)
+		if plot == nil then
+			table.insert(problems, `START line not in the contract's shape: {line}`)
+		else
+			table.insert(starts, tonumber(board))
+		end
+	end
+	for _, line in lines.act or {} do
+		local ok = string.match(line, ROUND_ACT_PATTERN)
+		if ok == nil then
+			table.insert(problems, `ROUND act line not in the contract's shape: {line}`)
+		else
+			table.insert(acts, line)
+		end
+	end
+	for _, line in lines["end"] or {} do
+		local board, points, medal, by = string.match(line, END_PATTERN)
+		if board == nil then
+			table.insert(problems, `END line not in the contract's shape: {line}`)
+		else
+			local entry: { [string]: any } =
+				{ board = tonumber(board), points = tonumber(points), medal = medal, by = by }
+			table.insert(ends, entry)
+		end
+	end
+	for _, line in lines.home or {} do
+		local away, paid = string.match(line, HOME_PATTERN)
+		if away == nil then
+			table.insert(problems, `HOME line not in the contract's shape: {line}`)
+		else
+			local entry: { [string]: any } = { away = tonumber(away), paid = tonumber(paid) }
+			table.insert(homes, entry)
+		end
+	end
+	local boards = { (run.b1 or {}).id, (run.b2 or {}).id, (run.b3 or {}).id }
+	if #starts ~= 3 or starts[1] ~= boards[1] or starts[2] ~= boards[2] or starts[3] ~= boards[3] then
+		table.insert(
+			problems,
+			`START lines for boards {table.concat(starts :: any, ",")}, expected {tostring(boards[1])},{tostring(
+				boards[2]
+			)},{tostring(boards[3])}`
+		)
+	end
+	local wantActs = #(run.r1Steps or {}) + 1 + #(run.r2Steps or {}) + 2
+	if #acts ~= wantActs then
+		table.insert(problems, `{#acts} ROUND act lines, expected {wantActs}`)
+	end
+	-- Two rounds end (round 3 is dropped with the slot): by time with Sun, then by Done.
+	local result1, result2 = run.r1End and run.r1End.result or {}, run.r2Result or {}
+	if
+		#ends ~= 2
+		or ends[1].points ~= result1.points
+		or ends[1].medal ~= result1.medal
+		or ends[1].by ~= "time"
+		or ends[2].points ~= result2.points
+		or ends[2].by ~= "done"
+	then
+		table.insert(problems, `END lines do not agree with the two results ({#ends} lines)`)
+	end
+	local away1 = run.home1 and run.home1.away or {}
+	local away2 = run.home2 and run.home2.away or {}
+	if
+		#homes ~= 2
+		or homes[1].away ~= away1.seconds
+		or math.abs((homes[1].paid or 0) - (away1.gain or -1)) > 0.001
+		or homes[2].away ~= away2.seconds
+		or math.abs((homes[2].paid or 0) - (away2.gain or -1)) > 0.001
+	then
+		table.insert(problems, `HOME lines do not agree with the two returns ({#homes} lines)`)
+	end
+end
+
+function Kit.checkRound1(expected: any, result: any, problems: { string }, notCompared: { string })
+	addAll(problems, "require failed: ", result.requireFailed or {})
+	if result.error ~= nil then
+		table.insert(problems, tostring(result.error))
+		return
+	end
+	local loaded: { string } = {}
+	Kit.diff(expected.bootModules, result.bootModules or {}, 0, "bootModules", loaded)
+	addAll(problems, "boot modules: ", loaded)
+	addAll(problems, "threw: ", result.threw or {})
+
+	-- Every value of the run against the model under Lune.
+	local differences: { string } = {}
+	Kit.diff(expected.run, result.run or {}, Kit.TOLERANCE, "run", differences)
+	addAll(problems, "differs from Lune: ", differences)
+
+	-- The values the contract names.
+	Kit.round1Contract(result.run, problems, "contract: ")
+	if type(result.run) == "table" then
+		checkRound1Lines(result.run, result.lines, problems)
+	end
+
+	-- Step 11: the HUD and the results panel build in this engine, with every name and the 44 px minimum.
+	local want = Kit.ROUND1.hud
+	local hud = result.hud
+	if type(hud) ~= "table" or hud.error ~= nil then
+		table.insert(problems, `the R1 UI failed: {if type(hud) == "table" then tostring(hud.error) else "no report"}`)
+	else
+		for _, screenName in { "Hud", "Results" } do
+			local found = (hud.names or {})[screenName] or {}
+			for _, name in (want :: any)[screenName] do
+				if found[name] == nil then
+					table.insert(problems, `{screenName} has nothing named {name} (contract 3.9)`)
+				end
+			end
+		end
+		for name, size in hud.buttons or {} do
+			if type(size) ~= "table" or (size.x or 0) < want.touchMin or (size.y or 0) < want.touchMin then
+				table.insert(problems, `button {name}: UISizeConstraint.MinSize under {want.touchMin} px (U1)`)
+			end
+		end
+		addAll(problems, "a size or position with a pixel part (U1): ", hud.pixelSized or {})
+	end
+	addAll(problems, "drawn on the server: ", result.serverDrawn or {})
 	if expected.notes then
 		for _, note in expected.notes do
 			table.insert(notCompared, note)

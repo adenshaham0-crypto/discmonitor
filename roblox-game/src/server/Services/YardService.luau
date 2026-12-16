@@ -28,7 +28,13 @@
 -- than Glow, so the full table is not resent every second. Each sample's `at` is the moment of the whole second
 -- its value was settled for, and an action settles at the second the loop last ran for (catchUp), so the
 -- client's counter does not step back after an action (fixer, after a review).
--- Not built yet: the star, ready and catch (chunk 5), the recorder (chunk 6). setAurora keeps throwing.
+-- Built in Round Toy R1 (Round Toy Contract 3.7): a slot keeps its yard session for life, and a round is parked
+-- beside it. While a round is parked the synced session (the one in `data` and on the plot's attributes) is the
+-- round's; the yard earns nothing online (tick and the loop skip it, no `glow` is sent) and is paid at unpark with
+-- Game.collectAway, rate x time away under the Lantern cap. park, unpark, refreshPlot (which also writes the plot's
+-- Mode and BoardId), synced, slot, now, setRoundRoute; the Act handler hands an action to RoundService's route while
+-- a round is parked. swap is R2.
+-- Not built yet: the star, ready and catch (chunk 5), the recorder (R3). setAurora keeps throwing.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +45,7 @@ local Workspace = game:GetService("Workspace")
 local Accrual = require(ReplicatedStorage.Shared.Logic.Accrual)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
+local Round = require(ReplicatedStorage.Shared.Logic.Round)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local StateService = require(ServerScriptService.Server.Services.StateService)
 local ToyWorld = require(ServerScriptService.Server.Services.ToyWorld)
@@ -57,8 +64,14 @@ export type Slot = {
 	star: Star?, -- chunk 5
 	starCount: number, -- chunk 5
 	nextStarAt: number?, -- chunk 5
-	-- rec: Recording.Stream? joins in chunk 6, with the Recording module.
+	-- rec: Recording.Stream? joins in R3, with the Recording module.
+	round: Round.Round?, -- the parked round (R1); nil at home
+	parkedAt: number?, -- the yard's `now` (whole seconds) when the round was parked
+	results: { Round.Result }, -- every round this slot finished, oldest first (RoundService appends)
 }
+
+-- What the Act handler calls instead of the yard while a round is parked: RoundService's route (R1).
+export type RoundRoute = (player: Player, slot: Slot, action: any, now: number) -> Game.Outcome
 
 -- fire(player, session) at the end of the join sequence.
 YardService.onOpened = Signal.new() :: Signal.Signal<Player, Game.Session>
@@ -69,6 +82,7 @@ YardService.onClosing = Signal.new() :: Signal.Signal<Player, Game.Session>
 local slots: { [number]: Slot } = {}
 local slotOf: { [Player]: Slot } = {}
 local started = false
+local roundRoute: RoundRoute? = nil
 -- The whole second the loop last ran for (os.time()). The loop runs again when os.time() differs.
 local lastSecond: number? = nil
 -- Workspace:GetServerTimeNow() when the loop ran for lastSecond: the moment every session was settled for that
@@ -82,6 +96,8 @@ local ACT_LIMIT: Net.HandlerOptions = { rate = 10, burst = 20 }
 local ACT_MAX_KEYS = 8
 -- A field of an untrusted action is cut to this many characters in the ACT line.
 local LOG_FIELD_LENGTH = 24
+-- The refusal of a yard action while a round is parked (the same word RoundService uses for "a round is on").
+local BUSY = "busy"
 
 local function isOpen(slot: Slot): boolean
 	return type(slot) == "table" and slots[slot.index] == slot
@@ -101,12 +117,40 @@ local function writeYard(plot: Model, session: Game.Session)
 	plot:SetAttribute("Rate", session.baseRate)
 end
 
--- Rebuilds the plot's Base when the session's yard is not the one the Base was built for.
-local function matchBase(plot: Model, session: Game.Session)
+-- The session the plot and `data` show: the parked round's while there is one, else the yard's.
+local function synced(slot: Slot): Game.Session
+	local round = slot.round
+	return if round ~= nil then round.session else slot.session
+end
+
+-- 0 at home. Game.Data has no board id, so it comes from the parked round.
+local function boardIdOf(slot: Slot): number
+	local round = slot.round
+	return if round ~= nil then round.board.id else 0
+end
+
+-- Rebuilds the plot's Base when the synced session's yard is not the one the Base was built for: another size,
+-- another seed, or another board (Round Toy Contract 3.7).
+local function matchBase(slot: Slot)
+	local plot = slot.plot
+	local session = synced(slot)
 	local data = session.data
-	if numberAttribute(plot, "YardSize") ~= data.yardSize or numberAttribute(plot, "YardSeed") ~= data.yardSeed then
+	if
+		numberAttribute(plot, "YardSize") ~= data.yardSize
+		or numberAttribute(plot, "YardSeed") ~= data.yardSeed
+		or numberAttribute(plot, "BoardId") ~= boardIdOf(slot)
+	then
 		ToyWorld.rebuildBase(plot, data.yardSize, session.terrain)
 	end
+end
+
+-- The Base and every attribute that follows the synced session, plus Mode ("home" or "round") and BoardId.
+function YardService.refreshPlot(slot: Slot)
+	matchBase(slot)
+	local plot = slot.plot
+	writeYard(plot, synced(slot))
+	plot:SetAttribute("Mode", if slot.round ~= nil then "round" else "home")
+	plot:SetAttribute("BoardId", boardIdOf(slot))
 end
 
 ----------------------------------------------------------------------------------------------------------------
@@ -129,10 +173,8 @@ function YardService.open(key: number, name: string, now: number): Slot?
 
 	local session = Game.open(Game.newData(key, now))
 	local plot = ToyWorld.plot(index)
-	matchBase(plot, session)
 	plot:SetAttribute("OwnerUserId", key)
 	plot:SetAttribute("OwnerName", name)
-	writeYard(plot, session)
 
 	local slot: Slot = {
 		index = index,
@@ -140,35 +182,76 @@ function YardService.open(key: number, name: string, now: number): Slot?
 		session = session,
 		openedAt = now,
 		starCount = 0,
+		results = {},
 	}
 	slots[index] = slot
+	-- Mode "home" and BoardId 0 from the first moment.
+	YardService.refreshPlot(slot)
 	return slot
 end
 
--- Frees the slot's plot: free attributes, and the starter Base if the yard had grown. Closing a slot that is
--- already closed does nothing.
+-- Frees the slot's plot: free attributes, and the starter Base if the yard had grown or a board was on it. A parked
+-- round is dropped with the slot; nothing is saved. Mode and BoardId go back to "home" and 0, so a player who leaves
+-- mid-round leaves no round on the plot. Closing a slot that is already closed does nothing.
 function YardService.close(slot: Slot, _now: number)
 	if not isOpen(slot) then
 		return
 	end
 	slots[slot.index] = nil
+	slot.round = nil
+	slot.parkedAt = nil
 	ToyWorld.free(slot.plot)
+	slot.plot:SetAttribute("Mode", "home")
+	slot.plot:SetAttribute("BoardId", 0)
 end
 
 -- Settles, applies one action, then updates the attributes (and the Base if the yard size changed). Never
--- throws on bad input: Game.dispatch refuses anything malformed. A closed slot refuses with bad_request.
+-- throws on bad input: Game.dispatch refuses anything malformed. A closed slot refuses with bad_request. While a
+-- round is parked the yard is not playable here: refused with busy (the Act handler sends round actions to
+-- RoundService instead).
 function YardService.act(slot: Slot, action: any, now: number): Game.Outcome
 	if not isOpen(slot) then
 		return { ok = false, reason = Game.Reason.badRequest }
+	end
+	if slot.round ~= nil then
+		return { ok = false, reason = BUSY }
 	end
 	local session = slot.session
 	Game.settle(session, now)
 	local outcome = Game.dispatch(session, action, now)
 	if outcome.ok then
-		matchBase(slot.plot, session)
-		writeYard(slot.plot, session)
+		YardService.refreshPlot(slot)
 	end
 	return outcome
+end
+
+-- The session the plot and `data` show: the parked round's while there is one, else the yard's.
+function YardService.synced(slot: Slot): Game.Session
+	return synced(slot)
+end
+
+-- Parks a round beside the yard: settles the yard at `nowUnix` (whole seconds, from YardService.now() in the live
+-- game), then the round's session becomes the synced one. Throws if a round is already parked (R2's swap replaces
+-- one). The yard earns nothing until unpark.
+function YardService.park(slot: Slot, round: Round.Round, nowUnix: number)
+	if slot.round ~= nil then
+		error("YardService.park: a round is already parked on this slot", 2)
+	end
+	Game.settle(slot.session, nowUnix)
+	slot.round = round
+	slot.parkedAt = nowUnix
+	YardService.refreshPlot(slot)
+end
+
+-- Ends the park: pays the yard for the time away (Game.collectAway: rate x time, capped by the Lantern's hours) and
+-- makes the yard the synced session again. Returns what was paid. A slot with nothing parked is paid the same way,
+-- which is a no-op when it was settled at `nowUnix`.
+function YardService.unpark(slot: Slot, nowUnix: number): Game.Away
+	local away = Game.collectAway(slot.session, nowUnix)
+	slot.round = nil
+	slot.parkedAt = nil
+	YardService.refreshPlot(slot)
+	return away
 end
 
 -- One field of an untrusted action as it appears in the ACT line: tostring, cut to LOG_FIELD_LENGTH bytes, and
@@ -182,6 +265,7 @@ local function logField(value: any): string
 	end
 	return (string.gsub(text, "[^%w%p]", "_"))
 end
+YardService.logField = logField
 
 -- The log line for one action (Yard Toy Contract 4.6), made after `act` returned `outcome`:
 --   [Glowyard] ACT plot=<i> type=<t> x=<x> y=<y> ok=<bool> reason=<r> layout=<text>
@@ -198,7 +282,8 @@ end
 -- completed, which changes the rate. Then the attributes are written again, and the player layer resends
 -- `data`. From chunk 5 it also runs the star schedule. Does nothing on a closed slot and returns false.
 function YardService.tick(slot: Slot, now: number): boolean
-	if not isOpen(slot) then
+	if not isOpen(slot) or slot.round ~= nil then
+		-- A parked yard is paid at unpark.
 		return false
 	end
 	local _, completed = Game.settle(slot.session, now)
@@ -262,6 +347,11 @@ local function onAct(player: Player, action: any): Game.Outcome
 		return { ok = false, reason = Game.Reason.badRequest }
 	end
 	local now = catchUp()
+	local route = roundRoute
+	if slot.round ~= nil and route ~= nil and smallTable(action) then
+		-- Round mode: RoundService writes its own ROUND line and publishes (Round Toy Contract 3.8).
+		return route(player, slot, action, Workspace:GetServerTimeNow())
+	end
 	local outcome: Game.Outcome = if smallTable(action)
 		then YardService.act(slot, action, now)
 		else { ok = false, reason = Game.Reason.badRequest }
@@ -303,6 +393,10 @@ end
 -- a task's clock. Public so a dry run can drive it; the live game calls it from Heartbeat.
 function YardService.second(now: number)
 	for player, slot in slotOf do
+		if slot.round ~= nil then
+			-- Parked: no settle and no `glow`; the yard is paid at unpark.
+			continue
+		end
 		if YardService.tick(slot, now) then
 			YardService.publish(player)
 		else
@@ -328,6 +422,18 @@ end
 
 local function onHeartbeat()
 	catchUp()
+end
+
+-- Runs the one-second loop if a new whole second has begun and returns the whole second it settled at (os.time()
+-- before start). The only source of the yard's `now` for park and unpark in the live game, so a park or an unpark
+-- settles at the same second the loop stamps its `glow` samples with (Round Toy Contract 3.7).
+function YardService.now(): number
+	return catchUp()
+end
+
+-- Sets (or clears, with nil) what the Act handler calls while a round is parked. RoundService.start sets it.
+function YardService.setRoundRoute(route: RoundRoute?)
+	roundRoute = route
 end
 
 -- Nothing to wire before start(). ToyWorld.init() is called by Main before this.
@@ -377,21 +483,28 @@ function YardService.mutate(player: Player, fn: (session: Game.Session, now: num
 	local now = catchUp()
 	Game.settle(slot.session, now)
 	fn(slot.session, now)
-	matchBase(slot.plot, slot.session)
-	writeYard(slot.plot, slot.session)
+	YardService.refreshPlot(slot)
 	YardService.publish(player)
 end
 
 -- Sends `data` and `glow` to the player (Yard Toy Contract 4.3). `glow` is { value, rate, at }: the Glow in
--- `data`, the base rate, and the server time of the whole second it was settled for (publishGlow). Does nothing for a
--- player without a session.
+-- `data`, the base rate, and the server time of the whole second it was settled for (publishGlow). `data` is the
+-- synced session's: the round's while one is parked, and then no `glow` is sent (Round Toy Contract 3.7). Does
+-- nothing for a player without a session.
 function YardService.publish(player: Player)
 	local slot = slotOf[player]
 	if slot == nil then
 		return
 	end
-	StateService.set(player, "data", slot.session.data)
-	publishGlow(player, slot.session)
+	StateService.set(player, "data", synced(slot).data)
+	if slot.round == nil then
+		publishGlow(player, slot.session)
+	end
+end
+
+-- The slot of a player, nil before the join sequence opened it, after they left, or when no plot was free.
+function YardService.slot(player: Player): Slot?
+	return slotOf[player]
 end
 
 -- Not in the Toy: there is no Aurora.

@@ -50,6 +50,15 @@ Theme.colors = {
 	premium = rgb(Palette.gold),
 } :: Colors
 
+-- One plate colour per medal of a round (Round Toy Contract 3.9). "none" is the dull grey of a plain panel.
+Theme.medal = {
+	none = rgb(Palette.dull),
+	bronze = rgb(Palette.bronze),
+	silver = rgb(Palette.silver),
+	gold = rgb(Palette.gold),
+	sun = rgb(Palette.beamFocused),
+} :: { [string]: Color3 }
+
 -- Fonts that ship with the client.
 Theme.font = Font.fromEnum(Enum.Font.GothamMedium)
 Theme.fontBold = Font.fromEnum(Enum.Font.GothamBold)
@@ -74,6 +83,8 @@ Theme.touchMin = 44
 Theme.textMin = 12
 Theme.textMax = 28
 Theme.textBig = 44
+-- The 3-2-1 of a round's countdown (Round Toy Contract 3.9).
+Theme.textHuge = 96
 
 -- How a button that cannot be used now looks (unaffordable, at the cap): its colours are faded by these
 -- transparencies. It still answers a tap, so the caller can flash it as a refusal (U6).

@@ -16,18 +16,21 @@
 --      own module sources, through tools/cloud/engine_standin.luau, which stands in for the few engine methods
 --      Lune lacks (GetPivot, GetBoundingBox, ...).
 --   3. feeds each returned table through compare.luau, as task.sh does.
---   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time. For CHUNK-2 and CHUNK-3 it
---      also feeds Kit.chunk2Contract and Kit.chunk3Contract copies of Lune's steps with one contract value changed,
---      and requires a problem each time.
+--   4. repeats 2 and 3 with one expected value changed, and requires a FAIL each time. For CHUNK-2, CHUNK-3 and
+--      ROUND-1 it also feeds Kit.chunk2Contract, Kit.chunk3Contract and Kit.round1Contract copies of Lune's values
+--      with one contract value changed, and requires a problem each time.
 --   5. runs tools/cloud/dryrun_chunk2.luau: both boot scripts, one player joins, the client draws, taps on the
 --      yard go through the camera, BuildController, SessionController, the Act remote and YardService.
 --   6. runs tools/cloud/dryrun_chunk3.luau: the HUD builds (U1, U2, U5), the tap-to-redraw steps of a place and a
 --      flip are counted, the Glow label is compared with the server, a crystal is bought, upgraded, picked up and
 --      put back through the HUD buttons. It waits about two seconds of real time to watch the Glow label.
+--   7. runs tools/cloud/dryrun_round1.luau: Play shows after 40 s idle (world.skip, no real wait), a round on the
+--      board through the HUD and taps, Done, the results panel, Home in the middle of a second, and the Glow label
+--      watched for three seconds of real time after it.
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
 --
--- Without --full (this is what tools/verify.sh runs, in about fifteen seconds, mostly the real-time waits of the
--- two dry runs) the spec run is only bundled
+-- Without --full (this is what tools/verify.sh runs, in about half a minute, mostly the real-time waits of the
+-- three dry runs) the spec run is only bundled
 -- and compiled. With --full the specs are also run under Lune for their pass counts and the spec-run
 -- script is run against build/specs.rbxl, which takes about five seconds. specs.sh does that before it
 -- uploads anything. Everything is written under build/cloud/selftest/; golden.json is left alone.
@@ -231,7 +234,7 @@ end
 must("lune", goldenArgs)
 local golden = serde.decode("json", fs.readFile(GOLDEN))
 
-local TASKS = { "smoke1", "chunk1", "chunk2", "chunk3", "round0", "smoke3", "run_specs" }
+local TASKS = { "smoke1", "chunk1", "chunk2", "chunk3", "round0", "round1", "smoke3", "run_specs" }
 for _, name in TASKS do
 	must("lune", {
 		"run",
@@ -322,6 +325,18 @@ table.insert(cases, {
 	standin = true,
 	spoil = function(copy: any)
 		copy.round0.run.boards[1].rate += 0.01
+	end,
+	rerunWhenSpoiled = true,
+})
+table.insert(cases, {
+	name = "round1",
+	label = "ROUND-1",
+	kind = "round1",
+	place = "build/game.rbxl",
+	project = "default.project.json",
+	standin = true,
+	spoil = function(copy: any)
+		copy.round1.run.home1.yardGlow += 0.01
 	end,
 	rerunWhenSpoiled = true,
 })
@@ -460,6 +475,38 @@ do
 	end
 end
 
+-- The same for ROUND-1: the contract's values catch a glue regression even when the model and the services agree.
+do
+	for _, spoil in
+		{
+			function(run: any)
+				run.home1.away.gain = run.home1.away.gain * 2
+			end,
+			function(run: any)
+				run.afterBegin.attrs.Mode = "home"
+			end,
+			function(run: any)
+				run.b2.id = run.b1.id
+			end,
+			function(run: any)
+				run.closed.attrs.BoardId = run.b3.id
+			end,
+			function(run: any)
+				run.idle.done.reason = "round_over"
+			end,
+		}
+	do
+		local copy = serde.decode("json", fs.readFile(GOLDEN)).round1.run
+		local clean: { string } = {}
+		Kit.round1Contract(copy, clean, "")
+		check(#clean == 0, `Kit.round1Contract finds problems in Lune's own run: {table.concat(clean, "; ")}`)
+		spoil(copy)
+		local found: { string } = {}
+		Kit.round1Contract(copy, found, "")
+		check(#found > 0, "Kit.round1Contract accepted a run with a contract value changed")
+	end
+end
+
 -- 5. Both boot scripts, against the same stand-in, with taps ---------------------------------------------------
 
 local dryOk, dryOutput = run("lune", { "run", "tools/cloud/dryrun_chunk2.luau", "--golden", GOLDEN })
@@ -488,12 +535,24 @@ if dry3Ok then
 	end
 end
 
+-- 7. Round Toy R1: Play after 40 s idle, a round through the HUD, Done, results, Home mid-second ---------------
+
+local dryR1Ok, dryR1Output = run("lune", { "run", "tools/cloud/dryrun_round1.luau", "--golden", GOLDEN })
+check(dryR1Ok, `dryrun_round1.luau failed:\n{dryR1Output}`)
+if dryR1Ok then
+	for line in string.gmatch(dryR1Output, "[^\n]+") do
+		if string.find(line, "dryrun-r1: OK", 1, true) then
+			print(`selftest: {line}`)
+		end
+	end
+end
+
 if failures > 0 then
 	print(`selftest: {failures} checks failed`)
 	process.exit(1)
 end
 print(
-	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 2 boot and tap dry run and the chunk 3 HUD dry run passed (boot files say chunk {golden.boot.chunk}){if FULL
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 2 boot and tap, chunk 3 HUD and R1 round dry runs passed (boot files say chunk {golden.boot.chunk}){if FULL
 		then ""
 		else " (the spec run was not exercised, use --full)"}`
 )

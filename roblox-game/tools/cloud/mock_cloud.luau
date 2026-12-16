@@ -12,7 +12,8 @@
 -- Scenarios: ok (default), rate-limited (every first request of a kind answers 429 with retry-after: 1),
 -- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload),
 -- bad-key (403 "Invalid authentication data provided" on everything, as seen from Roblox on 2026-12-15),
--- boot-error (session.sh: the client never printed its BOOT-OK line and the server log holds an error).
+-- boot-error (session.sh: the client never printed its BOOT-OK line and the server log holds an error),
+-- round-mismatch (session.sh: a round's END points are not the highest best of its act lines).
 
 local fs = require("@lune/fs")
 local net = require("@lune/net")
@@ -241,6 +242,31 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			entry("[Glowyard] ACT plot=1 type=place x=3 y=3 ok=true reason=- layout=m1@3,3;c1@3,5", 2),
 			entry("[Glowyard] ACT plot=1 type=flip x=3 y=3 ok=true reason=- layout=m0@3,3;c1@3,5", 2),
 			entry("[Glowyard] ACT plot=1 type=place x=1 y=1 ok=true reason=- layout=m0@1,1;m0@3,3;c1@3,5", 2),
+			-- One round (Round Toy R1): Bronze is reached at t=12.5 (best 420; every board's Bronze is 200 to 400).
+			entry(
+				"[Glowyard] ROUND event=start plot=1 board=1001 recipe=tight5 guided=false startsAt=1800000103.000 endsAt=1800000223.000",
+				2
+			),
+			entry(
+				"[Glowyard] ROUND event=act plot=1 board=1001 t=1.0 type=place code=c1 x=2 y=2 o=nil ok=true reason=- points=150 best=150",
+				2
+			),
+			entry(
+				"[Glowyard] ROUND event=act plot=1 board=1001 t=12.5 type=place code=m x=3 y=2 o=1 ok=true reason=- points=420 best=420",
+				2
+			),
+			entry(
+				`[Glowyard] ROUND event=act plot=1 board=1001 t=30.2 type=flip code=nil x=3 y=2 o=nil ok=true reason=- points={if scenario
+						== "round-mismatch"
+					then "900 best=900"
+					else "1000 best=1000"}`,
+				2
+			),
+			entry(
+				"[Glowyard] ROUND event=end plot=1 board=1001 points=1000 medal=sun bestAt=30.2 edits=3 refused=0 by=done layout=m1@3,2;c1@2,2",
+				2
+			),
+			entry("[Glowyard] ROUND event=home plot=1 away=130 paid=149.500 glow=160.000 rate=1.1500", 2),
 		}
 		if scenario == "boot-error" then
 			table.insert(logs, entry("mock: ServerScriptService.Server.Main:3: attempt to index nil", 3))

@@ -14,30 +14,39 @@
 -- ROUND TOY R0 (Round Toy Contract 3.12) starts nothing new. After loading ends it prints one ANSWERS line: a smoke
 -- check, by name, that the board answers (server only) did not reach this device. It is not a proof; Roblox's rule
 -- that ServerScriptService is not replicated is.
+--
+-- ROUND TOY R1 (Round Toy Contract 3.12) adds RoundController with the controllers (after SessionController: it
+-- observes `mode`, `round` and `result`, and BuildController and the HUD read it), and ResultsPanel.init() after
+-- Hud.init(). The HUD gains the Play button and the round HUD.
 
 local StateController = require(script.Parent.Controllers.StateController)
 local SessionController = require(script.Parent.Controllers.SessionController)
+local RoundController = require(script.Parent.Controllers.RoundController)
 local YardRenderer = require(script.Parent.Controllers.YardRenderer)
 local BuildController = require(script.Parent.Controllers.BuildController)
 local Hud = require(script.Parent.UI.Hud)
+local ResultsPanel = require(script.Parent.UI.ResultsPanel)
 
 -- The stage and chunk this boot belongs to, in both log lines (Round Toy Contract 3.11). tools/cloud/session.sh reads
 -- the same values from golden.json, which make_golden.luau takes from these lines.
 local STAGE = "round"
-local CHUNK = "R0"
+local CHUNK = "R1"
 
 -- If nothing has been drawn after this long, the log says so and what the state shows.
 local BOOT_WAIT_SECONDS = 60
 
 StateController.init()
 SessionController.init()
+RoundController.init()
 YardRenderer.init()
 BuildController.init()
 
 Hud.init()
+ResultsPanel.init()
 
 StateController.start()
 SessionController.start()
+RoundController.start()
 YardRenderer.start()
 BuildController.start()
 

@@ -19,5 +19,7 @@ return {
 	functions = {
 		"GetState", -- client -> server: () -> {[string]: any}
 		"Act", -- client -> server: (action: table) -> Game.Outcome; 10/s, burst 20
+		-- client -> server: (command: "play" | "done" | "home") -> Game.Outcome; 2/s, burst 4 (Round Toy R1)
+		"Round",
 	},
 }

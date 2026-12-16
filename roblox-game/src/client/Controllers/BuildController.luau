@@ -57,6 +57,12 @@
 -- Nothing here touches the local player, the camera or input when the module is required (contract chunk 1
 -- note): a Route A task requires every client module on the server.
 --
+-- Round mode (Round Toy Contract 3.9, R1): the same taps, with one rule. A tap on an empty free tile with tool T
+-- places from the bag if the bag holds T; otherwise it fires trayRefused(T), so the HUD flashes Tray_<T>, and sends
+-- nothing. A round never sends a buy, and the HUD never offers Upgrade. Taps and holds do nothing during the
+-- countdown and after the round is over (the server would refuse them). When the mode changes the selection is
+-- cleared and the tool goes back to the mirror.
+--
 -- Built in chunk 2: everything in 4.5 except the star branch. Chunk 3 adds the crystal tool's bar, chunk 4
 -- the expanding view (pose already follows yardSize), chunk 5 the star and Ready.
 
@@ -73,6 +79,7 @@ local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local YardGen = require(ReplicatedStorage.Shared.Logic.YardGen)
 local YardView = require(ReplicatedStorage.Shared.World.YardView)
 
+local RoundController = require(script.Parent.RoundController)
 local SessionController = require(script.Parent.SessionController)
 local YardRenderer = require(script.Parent.YardRenderer)
 
@@ -99,6 +106,8 @@ BuildController.toolChanged = Signal.new() :: Signal.Signal<Tool?>
 BuildController.selectionChanged = Signal.new() :: Signal.Signal<number?, number?>
 -- fire(on: boolean) when Yard View is turned on or off.
 BuildController.yardViewChanged = Signal.new() :: Signal.Signal<boolean>
+-- fire(kind: Tool) when a round tap asked for a piece the bag does not hold (nothing was sent).
+BuildController.trayRefused = Signal.new() :: Signal.Signal<Tool>
 
 local currentTool: Tool? = nil
 local selectedX: number? = nil
@@ -403,6 +412,10 @@ function BuildController.start()
 	end
 	started = true
 	SessionController.changed:connect(onSessionChanged)
+	RoundController.modeChanged:connect(function()
+		setSelection(nil, nil)
+		BuildController.setTool("mirror")
+	end)
 	UserInputService.InputBegan:Connect(onInputBegan)
 	UserInputService.InputEnded:Connect(onInputEnded)
 	BuildController.setTool("mirror")
@@ -425,10 +438,15 @@ function BuildController.tool(): Tool?
 	return currentTool
 end
 
+-- True in round mode while the round is not live: taps and holds do nothing then.
+local function roundClosed(): boolean
+	return RoundController.mode() == "round" and RoundController.phase() ~= "live"
+end
+
 -- Everything a tap on tile (x, y) of your own yard does (contract 4.5). Yields while the server answers.
 function BuildController.tapTile(x: number, y: number)
 	local session = SessionController.session()
-	if session == nil then
+	if session == nil or roundClosed() then
 		return
 	end
 	local key = tileIn(session, x, y)
@@ -449,6 +467,11 @@ function BuildController.tapTile(x: number, y: number)
 	local tool = currentTool
 	if piece == nil and tool ~= nil and YardGen.isFree(session.terrain, session.data.yardSize, x, y) then
 		local code = bagCodeFor(session, tool)
+		if code == nil and RoundController.mode() == "round" then
+			-- Round mode: from the bag only. Nothing is sent.
+			BuildController.trayRefused:fire(tool)
+			return
+		end
 		if code == nil and purchaseState ~= "none" then
 			-- A purchase is still on its way: do not buy a second one (a double tap buys once).
 			return
@@ -479,7 +502,7 @@ end
 -- clears the selection.
 function BuildController.holdTile(x: number, y: number)
 	local session = SessionController.session()
-	if session == nil then
+	if session == nil or roundClosed() then
 		return
 	end
 	local key = tileIn(session, x, y)
