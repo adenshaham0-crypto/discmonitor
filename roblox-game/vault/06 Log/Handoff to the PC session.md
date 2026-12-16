@@ -13,6 +13,8 @@ Written by the cloud session that built Stages 0 to 1-chunk-2. The owner started
 
 ## Next build (D56, 2026-12-16)
 The owner chose competitive Rounds with the yard as home. Build the **Round Toy**, chunks R0 to R3, in order, from [[Competitive Rounds Proposal]] section 11 and the **Round Toy Contract** (being written by the cloud session in `04 Engineering/Round Toy Contract.md`; wait for a commit titled "Vault: Round Toy Contract" before starting R0). Yard Toy chunks 4 and 5 are paused.
+- **R0 is being built by the PC session (claimed 2026-12-16, after "Vault: Round Toy Contract").** The cloud session does not edit `src`, `tests` or `tools` while this line stands.
+- PC toolchain: Lune must be **0.10.4** (0.11 breaks `dryrun_chunk2`); the repo needs `core.autocrlf=false` on Windows. `tools/cloud/lib.sh` has Git Bash fixes (key header through stdin, `@file` paths through `cygpath -m`, `jq --binary`); they do nothing on Linux.
 
 ## What to set up on the PC first
 1. Clone the repo, check out the branch, open `roblox-game/`.
