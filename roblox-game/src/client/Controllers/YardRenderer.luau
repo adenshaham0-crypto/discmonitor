@@ -18,6 +18,12 @@
 -- Built in chunk 1: init, start, tileToWorld, drawn, lastDraw. Chunk 2 adds flash and origin (BuildController
 -- places the camera and reads taps against the same origin the drawing uses). Chunk 3 adds press (the tile under
 -- a finger lights while it is down) and select (a plate under the selected piece). Chunk 5 adds the star.
+--
+-- Polish pass 1 (D57, build/polish/spec.md 3.4) adds setCue and cue: the first-minute hint (U6, no words) drawn as
+-- the Model `Ghost` in the plot's Client folder, beside Pieces and Beam and never inside them. A ghost mirror is a
+-- ForceField pedestal and glass where the mirror would stand, over a Neon ring that breathes (Kit.loop). Every
+-- ghost part is collide = false, so CanQuery is false too. OnboardingController decides the cue; this module only
+-- draws it, and draws it again on a new plot.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -25,12 +31,14 @@ local TweenService = game:GetService("TweenService")
 local Blueprint = require(ReplicatedStorage.Shared.Logic.Blueprint)
 local BlueprintBuilder = require(ReplicatedStorage.Shared.World.BlueprintBuilder)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
+local Onboarding = require(ReplicatedStorage.Shared.Logic.Onboarding)
 local Palette = require(ReplicatedStorage.Shared.Config.Palette)
 local PlotGrid = require(ReplicatedStorage.Shared.World.PlotGrid)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local YardBlueprint = require(ReplicatedStorage.Shared.World.YardBlueprint)
 
 local SessionController = require(script.Parent.SessionController)
+local Kit = require(script.Parent.Parent.UI.Kit)
 
 export type Draw = { plot: Model, pieces: number, beam: number }
 
@@ -47,6 +55,12 @@ local PRESS_FADE_SECONDS = 0.15
 -- The plate under the selected piece.
 local SELECTED_NAME = "Selected"
 local SELECTED_TRANSPARENCY = 0.35
+-- The onboarding ghost (spec 3.4): its Model, and its ring's breathing between these transparencies over this many
+-- seconds each way (spec 2.6, "Breathing").
+local GHOST_NAME = "Ghost"
+local GHOST_RING_REST = 0.35
+local GHOST_RING_FAINT = 0.8
+local GHOST_RING_SECONDS = 1.1
 
 local YardRenderer = {}
 
@@ -125,6 +139,92 @@ local function folderFor(plot: Model): Folder
 	return folder
 end
 
+-- The onboarding ghost --------------------------------------------------------------------------------------------
+
+-- The cue setCue was last given (a copy), the Model drawn for it, and its ring's breathing loop.
+local currentCue: Onboarding.Cue? = nil
+local ghostModel: Model? = nil
+local ghostLoop: Kit.LoopHandle? = nil
+
+local function cueKey(cue: Onboarding.Cue?): string
+	if cue == nil then
+		return ""
+	end
+	return `{cue.id}|{tostring(cue.x)}|{tostring(cue.y)}|{tostring(cue.o)}|{tostring(cue.kind)}|{cue.where}`
+end
+
+local function removeGhost()
+	local loop = ghostLoop
+	ghostLoop = nil
+	if loop ~= nil then
+		loop:stop()
+	end
+	local model = ghostModel
+	ghostModel = nil
+	if model ~= nil then
+		model:Destroy()
+	end
+end
+
+-- The ghost of `cue` as a Blueprint in plot space: for a mirror, a pedestal and a pane where the mirror would stand
+-- ("\" for o = 1, "/" otherwise, as YardBlueprint draws a mirror), over a ring on the tile. Any other cue on a tile
+-- gets the ring alone.
+local function ghostBlueprint(cue: Onboarding.Cue, x: number, y: number): Blueprint.Blueprint
+	local bp = Blueprint.new()
+	local wx, wz = YardBlueprint.tileCenter(x, y)
+	if cue.kind == "mirror" then
+		local yaw = if cue.o == 1 then -45 else 45
+		bp:cylinder(2.2, 0.5, { wx, 0.45, wz }, Palette.ghost, {
+			material = "ForceField",
+			name = "GhostPedestal",
+			collide = false,
+			shadow = false,
+		})
+		bp:block({ 5.4, 3.2, 0.3 }, { wx, 2.3, wz }, Palette.ghost, {
+			material = "ForceField",
+			rot = { 0, yaw, 0 },
+			name = "GhostGlass",
+			collide = false,
+			shadow = false,
+		})
+	end
+	bp:cylinder(5.2, 0.06, { wx, 0.24, wz }, Palette.ghost, {
+		material = "Neon",
+		transparency = GHOST_RING_REST,
+		name = "GhostRing",
+		collide = false,
+		shadow = false,
+	})
+	return bp
+end
+
+-- Draws the current cue on the local player's plot, replacing any ghost already drawn. Nothing for no cue, a cue that
+-- is not on a tile, or no plot.
+local function drawGhost()
+	removeGhost()
+	local cue = currentCue
+	local plot = SessionController.plot()
+	if cue == nil or plot == nil or cue.where ~= "tile" then
+		return
+	end
+	local x, y = cue.x, cue.y
+	if x == nil or y == nil then
+		return
+	end
+	local model =
+		BlueprintBuilder.build(ghostBlueprint(cue, x, y), originOf(plot), folderFor(plot), { name = GHOST_NAME })
+	ghostModel = model
+	local ring = model:FindFirstChild("GhostRing")
+	if ring ~= nil then
+		ghostLoop = Kit.loop(
+			ring,
+			GHOST_RING_SECONDS,
+			{ Transparency = GHOST_RING_FAINT },
+			{ Transparency = GHOST_RING_REST }
+		)
+	end
+end
+
 local function redraw()
 	local plot = SessionController.plot()
 	local session = SessionController.session()
@@ -163,6 +263,11 @@ local function redraw()
 	drawnPlot, drawnKey, drawnFolder = plot, key, folder
 	local draw: Draw = { plot = plot, pieces = countParts(pieces), beam = countParts(beam) }
 	last = draw
+	-- A new plot (or a lost Client folder) took the ghost with it: draw it again there.
+	local ghost, cue = ghostModel, currentCue
+	if cue ~= nil and cue.where == "tile" and (ghost == nil or ghost.Parent ~= folder) then
+		drawGhost()
+	end
 	YardRenderer.drawn:fire(plot, draw.pieces, draw.beam)
 end
 
@@ -275,6 +380,31 @@ function YardRenderer.select(x: number?, y: number?)
 		return
 	end
 	selectedPart = plate(plot, x, y, SELECTED_NAME, Palette.trim, SELECTED_TRANSPARENCY, 0.24)
+end
+
+-- Shows `cue` as the plot's Client/Ghost Model (OnboardingController calls this when the cue changes); nil removes
+-- the ghost. A cue equal to the one shown, whose ghost is still in place (inside the plot's live Client folder),
+-- changes nothing; any other cue destroys the ghost and builds it again. Never touches Pieces or Beam.
+function YardRenderer.setCue(cue: Onboarding.Cue?)
+	local ghost = ghostModel
+	local plot = SessionController.plot()
+	-- Once the Client folder is destroyed, the ghost has no parent and the plot no Client folder: both are nil, so the
+	-- folder itself must exist for the ghost to count as in place.
+	local folder = if plot ~= nil then plot:FindFirstChild(CLIENT_FOLDER) else nil
+	if
+		cueKey(cue) == cueKey(currentCue)
+		and (cue == nil or (ghost ~= nil and folder ~= nil and ghost.Parent == folder))
+	then
+		return
+	end
+	currentCue = if cue ~= nil then table.clone(cue) else nil
+	drawGhost()
+end
+
+-- The cue setCue was last given (a copy), or nil.
+function YardRenderer.cue(): Onboarding.Cue?
+	local cue = currentCue
+	return if cue ~= nil then table.clone(cue) else nil
 end
 
 -- The newest drawing and its part counts, nil before the first one (or after the plot was lost).
