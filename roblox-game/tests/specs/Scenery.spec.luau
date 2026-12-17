@@ -38,6 +38,38 @@ local function expectNear(t: TestKit.TestKit, actual: { number }?, want: { numbe
 	end
 end
 
+-- Where islet i's lamp sits by section 2.3: (px - 0.3R, py + 1.1u, pz + 0.2R).
+local function lampAt(i: number, size: number): { number }
+	local cx, cz, side, u = unit(size)
+	local row = Scenery.ISLETS[i]
+	local r = row.r * u
+	return { cx + row.fx * side - 0.3 * r, row.y * u + 1.1 * u, cz + row.fz * side + 0.2 * r }
+end
+
+-- The islets the lamps of `bp` (a size `size` build) sit on, in build order; 0 for a lamp on no islet.
+local function litIslets(bp: Blueprint.Blueprint, size: number): { number }
+	local found: { number } = {}
+	for _, lamp in named(bp, "IsletLamp") do
+		local which = 0
+		for i in Scenery.ISLETS do
+			local want = lampAt(i, size)
+			local dx, dy, dz = lamp.pos[1] - want[1], lamp.pos[2] - want[2], lamp.pos[3] - want[3]
+			if math.abs(dx) <= 1e-6 and math.abs(dy) <= 1e-6 and math.abs(dz) <= 1e-6 then
+				which = i
+			end
+		end
+		table.insert(found, which)
+	end
+	return found
+end
+
+-- The tier's params with `islets` islets.
+local function withIslets(tier: Quality.Tier, islets: number): Quality.Params
+	local params = table.clone(Quality.PARAMS[tier])
+	params.islets = islets
+	return params
+end
+
 return function(t: TestKit.TestKit)
 	t.describe("Scenery.count", function()
 		t.it("is exact at size 5: 36 on low, 64 on medium, 84 on high", function()
@@ -73,6 +105,17 @@ return function(t: TestKit.TestKit)
 			local cap = { low = 40, medium = 70, high = 90 }
 			for _, tier in Quality.TIERS do
 				t.expect(Scenery.count(Quality.PARAMS[tier])).toBeAtMost(cap[tier])
+			end
+		end)
+
+		t.it("equals the parts build makes for any islet count, 0 to 7, with or without sheen and drift", function()
+			for _, tier in Quality.TIERS do
+				for islets = 0, 7 do
+					local params = withIslets(tier, islets)
+					for _, size in SIZES do
+						t.expect(Scenery.count(params)).toBe(#Scenery.build(size, params).parts)
+					end
+				end
 			end
 		end)
 	end)
@@ -128,12 +171,17 @@ return function(t: TestKit.TestKit)
 				local cx, cz, side, u = unit(size)
 				local bp = Scenery.build(size, Quality.PARAMS.high)
 				local sheen = named(bp, "SeaSheen")[1]
-				t.expect(sheen.pos[2]).toBeCloseTo(-40 * u + 0.15, EPSILON)
+				t.expect(sheen.shape).toBe("Block")
+				t.expect(sheen.size).toEqual({ 640, 0.2, 640 })
+				expectNear(t, sheen.pos, { cx, -40 * u + 0.15, cz })
+				t.expect(sheen.rot).toBeNil()
 				t.expect(sheen.material).toBe("ForceField")
 				t.expect(sheen.transparency).toBe(0)
 				local glow = named(bp, "Underglow")[1]
 				t.expect(glow.shape).toBe("Cylinder")
-				t.expect(glow.size[2]).toBeCloseTo(1.5 * side, EPSILON)
+				-- 2·side across (the lead's tuning of section 2.3's 1.5·side), so a rim shows past the slab.
+				t.expect(glow.size[2]).toBeCloseTo(2.0 * side, EPSILON)
+				t.expect(glow.size[3]).toBeCloseTo(2.0 * side, EPSILON)
 				t.expect(glow.pos[2]).toBeCloseTo(-40 * u + 0.3, EPSILON)
 				t.expect(glow.transparency).toBe(0.82)
 				for _, glint in named(bp, "Glint") do
@@ -151,17 +199,48 @@ return function(t: TestKit.TestKit)
 			end
 		end)
 
-		t.it("keeps almost every glint out from under the island", function()
-			local bp = Scenery.build(5, Quality.PARAMS.high)
-			local cx, cz, side = unit(5)
-			local hidden = 0
-			for _, glint in named(bp, "Glint") do
-				if math.abs(glint.pos[1] - cx) < 0.6 * side and math.abs(glint.pos[3] - cz) < 0.6 * side then
-					hidden += 1
+		t.it("keeps every glint out of the island's column, |x - cx| >= 0.85·side at any z", function()
+			for _, tier in Quality.TIERS do
+				for _, size in SIZES do
+					local bp = Scenery.build(size, Quality.PARAMS[tier])
+					local cx, _, side = unit(size)
+					local inColumn = 0
+					for _, glint in named(bp, "Glint") do
+						if math.abs(glint.pos[1] - cx) < 0.85 * side then
+							inColumn += 1
+						end
+					end
+					-- A draw lands in the column with p = 0.85 / 1.6 ~ 0.53, and nine in a row (p ~ 0.003 a glint)
+					-- do not happen for the 48 glints of seed 4099.
+					t.expect(inColumn).toBe(0)
 				end
 			end
-			-- A draw lands under the island with p ~ 0.28; nine in a row (p ~ 1e-5) do not happen with seed 4099.
-			t.expect(hidden).toBe(0)
+		end)
+
+		t.it("is a real change: section 2.3's old rule left some of seed 4099's glints in the column", function()
+			-- The old rule redrew only when |dx| and |dz| were both under 0.6·side, so it kept glints at
+			-- |dx| < 0.85·side behind and in front of the island; the column rule, with no dz condition, redraws them.
+			-- Without this witness the test above would pass under the old rule too.
+			local cx, cz, side = unit(5)
+			local rng = Rng.new(4099)
+			local oldKept = 0
+			for _ = 1, Quality.PARAMS.high.glints do
+				local x = cx + side * rng:nextRange(-1.6, 1.6)
+				local z = cz + side * rng:nextRange(-1.0, 0.55)
+				local redraws = 0
+				while math.abs(x - cx) < 0.6 * side and math.abs(z - cz) < 0.6 * side and redraws < 8 do
+					x = cx + side * rng:nextRange(-1.6, 1.6)
+					z = cz + side * rng:nextRange(-1.0, 0.55)
+					redraws += 1
+				end
+				rng:nextRange(0.35, 0.75)
+				rng:nextRange(0.15, 0.5)
+				if math.abs(x - cx) < 0.85 * side then
+					oldKept += 1
+				end
+			end
+			-- Section 2.3's rule left glints in the column (hidden by the slab on a phone); the tuned one leaves none.
+			t.expect(oldKept).toBeAtLeast(1)
 		end)
 
 		t.it("places islet i's centre by the table formula", function()
@@ -171,6 +250,10 @@ return function(t: TestKit.TestKit)
 				t.expect(#tops).toBe(#Scenery.ISLETS)
 				for i, row in Scenery.ISLETS do
 					local top = tops[i]
+					-- An upright disc: a cylinder whose axis (local X) is turned to world Y.
+					t.expect(top.shape).toBe("Cylinder")
+					t.expect(top.rot).toEqual({ 0, 0, 90 })
+					t.expect(top.size[3]).toBeCloseTo(2 * row.r * u, EPSILON)
 					t.expect(top.pos[1]).toBeCloseTo(cx + row.fx * side, EPSILON)
 					t.expect(top.pos[2]).toBeCloseTo(row.y * u, EPSILON)
 					t.expect(top.pos[3]).toBeCloseTo(cz + row.fz * side, EPSILON)
@@ -180,16 +263,48 @@ return function(t: TestKit.TestKit)
 			end
 		end)
 
-		t.it("matches the islet table of section 2.3", function()
+		t.it("matches the islet table of section 2.3, with the lamps marked on islets 5 and 6", function()
 			t.expect(Scenery.ISLETS).toEqual({
-				{ fx = -0.78, y = -10, fz = -0.04, r = 4.6, lamp = true },
-				{ fx = 0.78, y = -12, fz = 0.10, r = 4.8, lamp = true },
+				{ fx = -0.78, y = -10, fz = -0.04, r = 4.6, lamp = false },
+				{ fx = 0.78, y = -12, fz = 0.10, r = 4.8, lamp = false },
 				{ fx = -0.80, y = -16, fz = 0.24, r = 3.6, lamp = false },
 				{ fx = 0.76, y = -9, fz = 0.36, r = 3.8, lamp = false },
-				{ fx = 0.84, y = -18, fz = -0.42, r = 3.2, lamp = false },
-				{ fx = -0.84, y = -20, fz = -0.50, r = 3.0, lamp = false },
+				{ fx = 0.84, y = -18, fz = -0.42, r = 3.2, lamp = true },
+				{ fx = -0.84, y = -20, fz = -0.50, r = 3.0, lamp = true },
 			})
 		end)
+
+		t.it("lights islets 5 and 6 on medium and high, and the first two islets on low (4 islets)", function()
+			local want = { low = { 1, 2 }, medium = { 5, 6 }, high = { 5, 6 } }
+			for _, tier in Quality.TIERS do
+				for _, size in SIZES do
+					t.expect(litIslets(Scenery.build(size, Quality.PARAMS[tier]), size)).toEqual(want[tier])
+				end
+			end
+			t.expect(Quality.PARAMS.low.islets).toBe(4)
+		end)
+
+		t.it(
+			"keeps 2 lamps whenever 2 or more islets are built, on the first two unless 5 and 6 are both built",
+			function()
+				local want: { [number]: { number } } = {
+					[0] = {},
+					[1] = { 1 },
+					[2] = { 1, 2 },
+					[3] = { 1, 2 },
+					[4] = { 1, 2 },
+					[5] = { 1, 2 },
+					[6] = { 5, 6 },
+					[7] = { 5, 6 },
+				}
+				for islets = 0, 7 do
+					for _, size in SIZES do
+						local bp = Scenery.build(size, withIslets("high", islets))
+						t.expect(litIslets(bp, size)).toEqual(want[islets])
+					end
+				end
+			end
+		)
 
 		t.it("hangs the rocks under each islet top and stands the shards on it", function()
 			local bp = Scenery.build(5, Quality.PARAMS.high)
@@ -269,9 +384,9 @@ return function(t: TestKit.TestKit)
 			for _, size in SIZES do
 				local cx, cz, side, u = unit(size)
 				local bp = Scenery.build(size, Quality.PARAMS.high)
-				-- The underglow: an upright disc 1.5·side across and 0.2 thick (a cylinder's axis is its local X).
+				-- The underglow: an upright disc 2·side across and 0.2 thick (a cylinder's axis is its local X).
 				local glow = named(bp, "Underglow")[1]
-				expectNear(t, glow.size, { 0.2, 1.5 * side, 1.5 * side })
+				expectNear(t, glow.size, { 0.2, 2.0 * side, 2.0 * side })
 				expectNear(t, glow.pos, { cx, -40 * u + 0.3, cz })
 				t.expect(glow.rot).toEqual({ 0, 0, 90 })
 
@@ -321,7 +436,8 @@ return function(t: TestKit.TestKit)
 					local x = cx + side * rng:nextRange(-1.6, 1.6)
 					local z = cz + side * rng:nextRange(-1.0, 0.55)
 					local redraws = 0
-					while math.abs(x - cx) < 0.6 * side and math.abs(z - cz) < 0.6 * side and redraws < 8 do
+					-- Redrawn while in the island's column (|dx| < 0.85·side, any dz), at most 8 times.
+					while math.abs(x - cx) < 0.85 * side and redraws < 8 do
 						x = cx + side * rng:nextRange(-1.6, 1.6)
 						z = cz + side * rng:nextRange(-1.0, 0.55)
 						redraws += 1
