@@ -7,7 +7,8 @@
 --     position as a share of the viewport, plus the top inset of GuiService:GetGuiInset, because the Touch overlay
 --     ignores the inset and InputObject.Position does not);
 --   * from 0.12 s to 0.45 s its Fill grows from nothing to 0.7 of the ring and its Edge goes from transparency 0.6 to
---     0 (Kit.animate); at 0.45 s the Edge turns accent and the Ring pops (1.12): the press is a hold now;
+--     0 (Kit.animate); at 0.45 s the Edge turns from trim to text (near white: Theme.colors.accent is the trim
+--     itself, so it would not show) and the Ring pops (1.12): the press is a hold now;
 --   * on release a ready ring pops and fades out in 0.15 s, any other ring fades out in 0.1 s.
 -- At rest the Ring is not Visible, and every fade re-asserts that with a task.delay guard, so a stand-in without a
 -- tween engine or a Heartbeat still ends hidden.
@@ -120,7 +121,7 @@ local function appear(mine: number, press: BuildController.Press)
 	end, function()
 		if generation == mine and shown then
 			ready = true
-			stroke.Color = Theme.colors.accent
+			stroke.Color = Theme.colors.text
 			Kit.pop(frame, READY_POP)
 		end
 	end)
