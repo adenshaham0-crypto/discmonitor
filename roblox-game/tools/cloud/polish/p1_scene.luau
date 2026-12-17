@@ -6,15 +6,16 @@
 --   * after init and start: the Lighting values of section 2.2, the three named effects with the medium values (Bloom
 --     24 and an Atmosphere), no Sky, DepthOfField or SunRays, and ClockTime, Ambient and GlobalShadows unchanged;
 --   * Plot1.Client.Scenery has 64 parts, none of them CanQuery, CanCollide or CastShadow, the sea's top 40 studs under
---     the plot, and a Drift ParticleEmitter at rate 3; the attribute GlowyardTier is "medium"; exactly one
---     `[Glowyard] SCENE tier=medium why=initial fps=0 scenery=64` line;
+--     the plot, and a Drift ParticleEmitter with section 2.3's values at rate 3; the attribute GlowyardTier is
+--     "medium"; exactly one `[Glowyard] SCENE tier=medium why=initial fps=0 scenery=64` line;
 --   * a second init and start change nothing; a fake Base rebuild (ToyWorld.rebuildBase, then the session's changed and
 --     plotChanged signals) neither duplicates nor rebuilds the Scenery;
 --   * setTier("low", "check"): 36 parts, no Atmosphere, Bloom Size 18, no Drift, the attribute "low", tierChanged fired
 --     and one `SCENE tier=low why=check` line;
---   * a round started as dryrun_round1 starts one (a tap on 3,3, 40 s skipped, a beat, Play): the grade's TintColor is
---     gradeTintRound 0.7 s later (the Kit.tween guard; the stand-in's tweens do nothing), and gradeTint again 0.7 s
---     after Home; the Base rebuilds of round entry and exit leave exactly one Scenery;
+--   * a round started as dryrun_round1 starts one (a tap on 3,3, 40 s skipped, a beat, Play): timed from modeChanged,
+--     the grade's TintColor is still gradeTint 0.5 s in and gradeTintRound 0.7 s in (only the Kit.tween guard moves
+--     it: the stand-in's tweens do nothing), and the same back to gradeTint after Home; the Base rebuilds of round
+--     entry and exit leave exactly one Scenery;
 --   * setTier("high", "check"): 84 parts, Bloom 32, an Atmosphere and a Drift emitter at rate 6;
 --   * Scenery is never duplicated (one in Plot1.Client, none anywhere else), every SCENE line has the section 4.7 form,
 --     and nothing else is printed as an error (the runner checks world.errors).
@@ -27,7 +28,10 @@ local task = require("@lune/task")
 
 local EPS = 1e-4
 local COLOR_EPS = 1e-3
-local GUARD_WAIT = 0.7
+-- The grade's tint, timed from modeChanged (section 2.2: 0.6 s; Kit.tween's guard assigns it at 0.6 + restGuard 0.05):
+-- still the old tint at TINT_EARLY, the new one at TINT_LATE. A tween of 0.45 s or less, or over 0.65 s, fails.
+local TINT_EARLY = 0.5
+local TINT_LATE = 0.7
 local SCENE_LINE = "^client: WARN %[Glowyard%] SCENE tier=(%a+) why=(%S+) fps=(%d+%.?%d*) scenery=(%d+)$"
 local PREVIEW_OUT = "build/polish/scenery.png"
 
@@ -82,8 +86,15 @@ return {
 			return
 		end
 		local fired: { string } = {}
-		signal:connect(function(tier: string)
+		-- Retyped after the guard: the refinement above leaves an error type in the union.
+		local tierChanged: any = signal
+		tierChanged:connect(function(tier: string)
 			table.insert(fired, tier)
+		end)
+		-- When each mode last began (os.clock, the clock Kit.tween's guard runs on): the tint is timed from there.
+		local modeAt: { [string]: number } = {}
+		RoundController.modeChanged:connect(function(mode: string)
+			modeAt[mode] = os.clock()
 		end)
 
 		if plot == nil then
@@ -159,6 +170,37 @@ return {
 					or not near(emitter.Speed.Max, 1.0)
 				then
 					problem(`{step}: the Drift emitter is not section 2.3's (Rate {show(emitter.Rate)})`)
+				end
+				if not near(emitter.SpreadAngle.X, 180) or not near(emitter.SpreadAngle.Y, 180) then
+					problem(
+						`{step}: the Drift emitter's SpreadAngle is {tostring(emitter.SpreadAngle)}, expected 180, 180`
+					)
+				end
+				for _, curve in
+					{
+						{ name = "Size", want = { { 0, 0 }, { 0.2, 0.22 }, { 0.8, 0.22 }, { 1, 0 } } },
+						{ name = "Transparency", want = { { 0, 1 }, { 0.2, 0.2 }, { 0.8, 0.2 }, { 1, 1 } } },
+					}
+				do
+					local keys = emitter[curve.name].Keypoints
+					local same = #keys == #curve.want
+					for index, point in curve.want do
+						local key = keys[index]
+						same = same and key ~= nil and near(key.Time, point[1]) and near(key.Value, point[2])
+					end
+					if not same then
+						problem(`{step}: the Drift emitter's {curve.name} is not section 2.3's`)
+					end
+				end
+				local colors = emitter.Color.Keypoints
+				if
+					#colors ~= 2
+					or not near(colors[1].Time, 0)
+					or not sameColor(colors[1].Value, Theme.rgb(Palette.glint))
+					or not near(colors[2].Time, 1)
+					or not sameColor(colors[2].Value, Theme.rgb(Palette.beam))
+				then
+					problem(`{step}: the Drift emitter's Color is not glint -> beam`)
 				end
 			elseif drift ~= nil then
 				problem(`{step}: a Drift part on {tier}, which has no drift`)
@@ -370,20 +412,57 @@ return {
 			end
 			return nil
 		end
+		-- Waits (in short steps, a beat if the remote needs one) until `mode` begins; returns when it did, or nil.
+		local function began(mode: string): number?
+			for _ = 1, 3 do
+				for _ = 1, 50 do
+					if modeAt[mode] ~= nil then
+						return modeAt[mode]
+					end
+					task.wait(0.01)
+				end
+				ctx.beat()
+			end
+			return modeAt[mode]
+		end
+		-- The tint from `old` to `new` over 0.6 s, timed from modeChanged: still `old` at TINT_EARLY (only the guard
+		-- moves it here, and not before 0.6 + restGuard), and `new` at TINT_LATE, just after the guard's 0.65 s.
+		local function checkTint(at: number, old: string, new: string, step: string)
+			local early = at + TINT_EARLY - os.clock()
+			if early > 0 then
+				task.wait(early)
+				if not sameColor(gradeTint(), Theme.rgb(Palette[old])) then
+					problem(
+						`{step}: the grade's TintColor is {show(gradeTint())} {TINT_EARLY} s in, expected still {old}`
+					)
+				end
+			else
+				note(
+					`{step}: modeChanged was seen {string.format("%.2f", -early + TINT_EARLY)} s late; early tint not checked`
+				)
+			end
+			local late = at + TINT_LATE - os.clock()
+			if late > 0 then
+				task.wait(late)
+			end
+			if not sameColor(gradeTint(), Theme.rgb(Palette[new])) then
+				problem(`{step}: the grade's TintColor is {show(gradeTint())} {TINT_LATE} s in, expected {new}`)
+			end
+		end
+
 		local play = button(hud, "Play")
 		if play == nil then
 			problem("the Hud has no Play button")
 		else
+			table.clear(modeAt)
 			world.activate(play)
-			ctx.settle()
-			ctx.beat()
-			if RoundController.mode() ~= "round" then
+			local roundAt = began("round")
+			if roundAt == nil or RoundController.mode() ~= "round" then
 				problem(`Play did not start a round (mode {RoundController.mode()})`)
 			else
-				task.wait(GUARD_WAIT)
-				if not sameColor(gradeTint(), Theme.rgb(Palette.gradeTintRound)) then
-					problem(`the grade's TintColor is {show(gradeTint())} in a round, expected gradeTintRound`)
-				end
+				checkTint(roundAt, "gradeTint", "gradeTintRound", "in a round")
+				ctx.settle()
+				ctx.beat()
 				checkScenery("low", "in a round, after the Base rebuild")
 				checkTriad("in a round")
 
@@ -397,20 +476,20 @@ return {
 					ctx.beat()
 				end
 				local home = button(results, "Home")
+				local homeAt: number? = nil
 				if home ~= nil then
+					table.clear(modeAt)
 					world.activate(home)
-					ctx.settle()
-					ctx.beat()
+					homeAt = began("home")
 				end
-				if RoundController.mode() ~= "home" then
+				if homeAt == nil or RoundController.mode() ~= "home" then
 					note(
 						`the round did not end through Done and Home (mode {RoundController.mode()}); home tint not checked`
 					)
 				else
-					task.wait(GUARD_WAIT)
-					if not sameColor(gradeTint(), Theme.rgb(Palette.gradeTint)) then
-						problem(`the grade's TintColor is {show(gradeTint())} after Home, expected gradeTint`)
-					end
+					checkTint(homeAt, "gradeTintRound", "gradeTint", "after Home")
+					ctx.settle()
+					ctx.beat()
 					checkScenery("low", "after Home, after the Base rebuild")
 				end
 			end

@@ -12,7 +12,7 @@
 --            the plot and the session exist, and again when the plot, the yard size or the tier changes; hangs the
 --            drift ParticleEmitter on its Drift part; tweens the grade's tint to arena violet in a round and back at
 --            home; and runs the governor: every Heartbeat feeds Quality.sample, which steps the tier down (never up)
---            when the phone cannot hold the tier's floor.
+--            when the phone cannot hold the tier's floor. A long pause (an app switch) counts as one slow frame.
 --   setTier(tier, why)  rebuilds the scenery and the post stack for `tier`, writes the attribute, fires tierChanged
 --            and logs one line. The governor calls it with why = "governor"; checks may call it too.
 --
@@ -57,6 +57,12 @@ local ATMOSPHERE_NAME = "GlowyardAtmosphere"
 local TIER_ATTRIBUTE = "GlowyardTier"
 -- Seconds the grade's tint takes to swap between home and round.
 local GRADE_SECONDS = 0.6
+-- The longest frame the governor judges as it is, in seconds (4 fps). A longer Heartbeat step is a pause, not a frame
+-- rate (the app sent to the background, a locked screen, a window drag, a load stall), and is judged as this long:
+-- Quality.sample averages over time, so one raw 3 s frame among 149 frames at 60 fps reads 27 fps and would step a
+-- phone down for the session, where section 6 asks for 5 s and 150 frames below the floor. A device that really
+-- runs this slowly still reads under every floor and steps. (A lead number: build/polish/spec.md has none.)
+local PAUSE_FRAME = 0.25
 
 local SceneController = {}
 
@@ -202,7 +208,16 @@ local function addDrift(model: Model, rate: number)
 				NumberSequenceKeypoint.new(1, 1),
 			})
 		)
-		set(emitter, "Color", ColorSequence.new(Theme.rgb(Palette.glint), Theme.rgb(Palette.beam)))
+		-- Explicit keypoints: the same as ColorSequence.new(glint, beam) in Roblox, but Lune 0.10's two-colour
+		-- constructor puts the first colour at both ends, so the stand-in would not show the beam end.
+		set(
+			emitter,
+			"Color",
+			ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Theme.rgb(Palette.glint)),
+				ColorSequenceKeypoint.new(1, Theme.rgb(Palette.beam)),
+			})
+		)
 		set(emitter, "LightEmission", 1)
 		set(emitter, "LightInfluence", 0)
 		emitter.Parent = part
@@ -342,8 +357,10 @@ local function onHeartbeat(dt: number)
 		return
 	end
 	local now = os.clock()
-	local fps = addFrame(dt, now)
-	local tier, changed = Quality.sample(g, dt, now)
+	-- A pause is judged as one PAUSE_FRAME, here and in the running copy, so the SCENE line gives what was judged.
+	local judged = math.min(dt, PAUSE_FRAME)
+	local fps = addFrame(judged, now)
+	local tier, changed = Quality.sample(g, judged, now)
 	if changed then
 		pendingFps = fps
 		SceneController.setTier(tier, "governor")

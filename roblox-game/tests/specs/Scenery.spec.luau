@@ -1,7 +1,9 @@
 --!strict
 -- The scenery around the local plot (build/polish/spec.md 2.3 and 7.1, P1).
 local Blueprint = require("../../src/shared/Logic/Blueprint")
+local Palette = require("../../src/shared/Config/Palette")
 local Quality = require("../../src/shared/Logic/Quality")
+local Rng = require("../../src/shared/Util/Rng")
 local Scenery = require("../../src/shared/World/Scenery")
 local TestKit = require("../lib/TestKit")
 local YardBlueprint = require("../../src/shared/World/YardBlueprint")
@@ -25,6 +27,15 @@ end
 local function unit(size: number): (number, number, number, number)
 	local cx, cz, side = YardBlueprint.slab(size)
 	return cx, cz, side, side / 39
+end
+
+local function expectNear(t: TestKit.TestKit, actual: { number }?, want: { number })
+	t.expect(actual).toBeTruthy()
+	local got = actual :: { number }
+	t.expect(#got).toBe(#want)
+	for index, value in want do
+		t.expect(got[index]).toBeCloseTo(value, EPSILON)
+	end
 end
 
 return function(t: TestKit.TestKit)
@@ -217,6 +228,137 @@ return function(t: TestKit.TestKit)
 			end
 		end)
 
+		t.it("gives every part kind section 2.3's material and colour", function()
+			for _, tier in Quality.TIERS do
+				local bp = Scenery.build(5, Quality.PARAMS[tier])
+				local kinds: { { name: string, material: string, color: Palette.Color? } } = {
+					{ name = "Sea", material = "SmoothPlastic", color = Palette.seaDeep },
+					{ name = "SeaSheen", material = "ForceField", color = Palette.seaSheen },
+					{ name = "Underglow", material = "Neon", color = Palette.underglow },
+					{ name = "Glint", material = "Neon" },
+					{ name = "IsletTop", material = "Slate", color = Palette.islet },
+					{ name = "IsletRock", material = "Slate", color = Palette.isletDark },
+					{ name = "IsletShard", material = "Glass" },
+					{ name = "IsletLamp", material = "Neon", color = Palette.lantern },
+				}
+				for _, kind in kinds do
+					for _, spec in named(bp, kind.name) do
+						t.expect(spec.material).toBe(kind.material)
+						if kind.color ~= nil then
+							t.expect(spec.color).toEqual(kind.color)
+						end
+					end
+				end
+				-- Every 6th glint is mix(glint, trim, 0.5); the others are glint.
+				local tinted = Palette.mix(Palette.glint, Palette.trim, 0.5)
+				for index, glint in named(bp, "Glint") do
+					t.expect(glint.color).toEqual(if index % 6 == 0 then tinted else Palette.glint)
+				end
+				-- Shard j of islet i: mix(dull, tier(2 + 3·((i + j) % 4)), 0.35).
+				local shards = named(bp, "IsletShard")
+				for i = 1, Quality.PARAMS[tier].islets do
+					for j = 1, 2 do
+						local want = Palette.mix(Palette.dull, Palette.tier(2 + 3 * ((i + j) % 4)), 0.35)
+						t.expect(shards[2 * (i - 1) + j].color).toEqual(want)
+					end
+				end
+			end
+		end)
+
+		t.it("sizes and places the underglow, rocks, lamps and drift by section 2.3, at sizes 5, 8 and 11", function()
+			for _, size in SIZES do
+				local cx, cz, side, u = unit(size)
+				local bp = Scenery.build(size, Quality.PARAMS.high)
+				-- The underglow: an upright disc 1.5·side across and 0.2 thick (a cylinder's axis is its local X).
+				local glow = named(bp, "Underglow")[1]
+				expectNear(t, glow.size, { 0.2, 1.5 * side, 1.5 * side })
+				expectNear(t, glow.pos, { cx, -40 * u + 0.3, cz })
+				t.expect(glow.rot).toEqual({ 0, 0, 90 })
+
+				local rocks = named(bp, "IsletRock")
+				local lamps = named(bp, "IsletLamp")
+				local lamp = 0
+				for i, row in Scenery.ISLETS do
+					local px, py, pz = cx + row.fx * side, row.y * u, cz + row.fz * side
+					local r = row.r * u
+					local yaw = math.rad(37 * i)
+					local big, small = rocks[2 * i - 1], rocks[2 * i]
+					t.expect(small.shape).toBe("Wedge")
+					expectNear(t, big.size, { 1.6 * r, 1.5 * r, 0.9 * r })
+					expectNear(t, big.pos, { px, py - 0.6 * u - 0.75 * r, pz })
+					expectNear(t, small.size, { 1.1 * r, 1.0 * r, 0.7 * r })
+					expectNear(
+						t,
+						small.pos,
+						{ px + 0.3 * r * math.cos(yaw), py - 0.6 * u - 0.5 * r, pz + 0.3 * r * math.sin(yaw) }
+					)
+					if row.lamp then
+						lamp += 1
+						local ball = lamps[lamp]
+						t.expect(ball.shape).toBe("Ball")
+						expectNear(t, ball.size, { 0.7 * u, 0.7 * u, 0.7 * u })
+						expectNear(t, ball.pos, { px - 0.3 * r, py + 1.1 * u, pz + 0.2 * r })
+					end
+				end
+				t.expect(lamp).toBe(2)
+				t.expect(#lamps).toBe(2)
+
+				local drift = named(bp, "Drift")[1]
+				t.expect(drift.shape).toBe("Block")
+				t.expect(drift.rot).toBeNil()
+				expectNear(t, drift.size, { 1.6 * side, 1, 1.2 * side })
+				expectNear(t, drift.pos, { cx, 10 * u, cz })
+				t.expect(drift.transparency).toBe(1)
+			end
+		end)
+
+		t.it("draws the glints from Rng.new(4099) and each islet's shards from Rng.new(7000 + i)", function()
+			for _, size in SIZES do
+				local cx, cz, side, u = unit(size)
+				local bp = Scenery.build(size, Quality.PARAMS.high)
+				local rng = Rng.new(4099)
+				for _, glint in named(bp, "Glint") do
+					local x = cx + side * rng:nextRange(-1.6, 1.6)
+					local z = cz + side * rng:nextRange(-1.0, 0.55)
+					local redraws = 0
+					while math.abs(x - cx) < 0.6 * side and math.abs(z - cz) < 0.6 * side and redraws < 8 do
+						x = cx + side * rng:nextRange(-1.6, 1.6)
+						z = cz + side * rng:nextRange(-1.0, 0.55)
+						redraws += 1
+					end
+					local diameter = u * rng:nextRange(0.35, 0.75)
+					expectNear(t, glint.pos, { x, -40 * u + 0.45, z })
+					expectNear(t, glint.size, { diameter, diameter, diameter })
+					t.expect(glint.transparency :: number).toBeCloseTo(rng:nextRange(0.15, 0.5), EPSILON)
+				end
+
+				local shards = named(bp, "IsletShard")
+				for i, row in Scenery.ISLETS do
+					local shardRng = Rng.new(7000 + i)
+					local px, py, pz = cx + row.fx * side, row.y * u, cz + row.fz * side
+					local r = row.r * u
+					for j = 1, 2 do
+						local shard = shards[2 * (i - 1) + j]
+						local sign = if j == 1 then 1 else -1
+						local height = u * shardRng:nextRange(1.4, 2.4)
+						local rot = {
+							shardRng:nextRange(-12, 12),
+							shardRng:nextRange(0, 90),
+							shardRng:nextRange(-12, 12),
+						}
+						t.expect(shard.shape).toBe("Block")
+						expectNear(t, shard.size, { 0.55 * u, height, 0.55 * u })
+						expectNear(
+							t,
+							shard.pos,
+							{ px + sign * 0.35 * r, py + 0.6 * u + height / 2, pz - sign * 0.2 * r }
+						)
+						expectNear(t, shard.rot, rot)
+					end
+				end
+			end
+		end)
+
 		t.it(
 			"shows at least 5 of the 6 islets on screen and off the island, on three phones and three sizes",
 			function()
@@ -232,8 +374,10 @@ return function(t: TestKit.TestKit)
 								aspect,
 								{ cx + corner[1] * side / 2, 0, cz + corner[2] * side / 2 }
 							)
-							left, right = math.min(left, x), math.max(right, x)
-							bottom, top = math.min(bottom, y), math.max(top, y)
+							left = math.min(left, x)
+							right = math.max(right, x)
+							bottom = math.min(bottom, y)
+							top = math.max(top, y)
 						end
 						local shown = 0
 						for _, row in Scenery.ISLETS do
