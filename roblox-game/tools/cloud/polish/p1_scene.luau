@@ -8,6 +8,9 @@
 --   * Plot1.Client.Scenery has 64 parts, none of them CanQuery, CanCollide or CastShadow, the sea's top 40 studs under
 --     the plot, and a Drift ParticleEmitter with section 2.3's values at rate 3; the attribute GlowyardTier is
 --     "medium"; exactly one `[Glowyard] SCENE tier=medium why=initial fps=0 scenery=64` line;
+--   * at every tier, the lead's scenery tuning after pass 1 holds in the built world: the Underglow is 2·side across,
+--     no Glint lies in the island's column (|x - cx| < 0.85·side), and the two IsletLamps stand on islets 5 and 6
+--     (medium and high) or, on low's 4 islets, on islets 1 and 2;
 --   * a second init and start change nothing; a fake Base rebuild (ToyWorld.rebuildBase, then the session's changed and
 --     plotChanged signals) neither duplicates nor rebuilds the Scenery;
 --   * setTier("low", "check"): 36 parts, no Atmosphere, Bloom Size 18, no Drift, the attribute "low", tierChanged fired
@@ -34,6 +37,11 @@ local TINT_EARLY = 0.5
 local TINT_LATE = 0.7
 local SCENE_LINE = "^client: WARN %[Glowyard%] SCENE tier=(%a+) why=(%S+) fps=(%d+%.?%d*) scenery=(%d+)$"
 local PREVIEW_OUT = "build/polish/scenery.png"
+-- The lead's tuning after pass 1: the underglow's diameter and the glints' column, as shares of the side, and the
+-- islets that carry the two lamps on each tier.
+local UNDERGLOW_SPAN = 2.0
+local GLINT_COLUMN = 0.85
+local LAMP_ISLETS: { [string]: { number } } = { low = { 1, 2 }, medium = { 5, 6 }, high = { 5, 6 } }
 
 return {
 	name = "p1_scene",
@@ -49,6 +57,7 @@ return {
 		local PlotGrid = ctx.sharedModule("World.PlotGrid")
 		local Quality = ctx.sharedModule("Logic.Quality")
 		local Scenery = ctx.sharedModule("World.Scenery")
+		local YardBlueprint = ctx.sharedModule("World.YardBlueprint")
 		local YardGen = ctx.sharedModule("Logic.YardGen")
 		local Theme = ctx.clientModule("UI.Theme")
 		local RoundController = ctx.clientModule("Controllers.RoundController")
@@ -114,6 +123,57 @@ return {
 			return found
 		end
 
+		-- The lead's tuning, in the world: the Underglow's diameter, the glints out of the island's column, and which
+		-- islets the lamps stand on (by their section 2.3 spot, (px - 0.3R, py + 1.1u, pz + 0.2R)). Plot1 sits unturned
+		-- at PlotGrid.origin(1), so a plot-local spot plus that origin is its world position.
+		local function checkTuning(model: any, tier: string, step: string)
+			local session = SessionController.session()
+			local size = if session ~= nil then session.data.yardSize else 5
+			local ox, oy, oz = PlotGrid.origin(1)
+			local cx, cz, side = YardBlueprint.slab(size)
+			local u = side / 39
+			local glints = 0
+			-- The islet each lamp stands on, 0 for none.
+			local lit: { number } = {}
+			for _, item in model:GetDescendants() do
+				if not item:IsA("BasePart") then
+					continue
+				end
+				local at = item.CFrame.Position
+				if item.Name == "Underglow" then
+					local want = UNDERGLOW_SPAN * side
+					if not near(item.Size.Y, want) or not near(item.Size.Z, want) then
+						problem(`{step}: the Underglow is {item.Size.Y} across, expected {want} (2·side)`)
+					end
+				elseif item.Name == "Glint" then
+					if math.abs(at.X - (ox + cx)) < GLINT_COLUMN * side - EPS then
+						glints += 1
+					end
+				elseif item.Name == "IsletLamp" then
+					local which = 0
+					for index, row in Scenery.ISLETS do
+						local r = row.r * u
+						if
+							near(at.X, ox + cx + row.fx * side - 0.3 * r)
+							and near(at.Y, oy + row.y * u + 1.1 * u)
+							and near(at.Z, oz + cz + row.fz * side + 0.2 * r)
+						then
+							which = index
+						end
+					end
+					table.insert(lit, which)
+				end
+			end
+			if glints > 0 then
+				problem(`{step}: {glints} Glints in the island's column (|x - cx| < {GLINT_COLUMN}·side)`)
+			end
+			table.sort(lit)
+			local got, want = table.concat(lit, ", "), table.concat(LAMP_ISLETS[tier], ", ")
+			if got ~= want then
+				problem(`{step}: the IsletLamps stand on islets {got}, expected {want} on {tier}`)
+			end
+		end
+
 		-- Exactly one Scenery, in Plot1.Client, built for `tier`. Returns it.
 		local function checkScenery(tier: string, step: string): any
 			local all = sceneries()
@@ -146,6 +206,7 @@ return {
 			if SceneController.scenery() ~= model then
 				problem(`{step}: SceneController.scenery() is not Plot1.Client.Scenery`)
 			end
+			checkTuning(model, tier, step)
 			if SceneController.tier() ~= tier then
 				problem(`{step}: SceneController.tier() is {tostring(SceneController.tier())}, expected {tier}`)
 			end

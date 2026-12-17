@@ -5,11 +5,12 @@
 -- tools/scenes/scenery.luau renders it off-platform, and Scenery.spec pins it. The server never draws it, and no
 -- other player sees it.
 --
--- A glass sea far below the floating island, a cyan pool of underglow beneath it, star glints scattered on the
--- water, and small islets at the sides of the view, two of them with a lantern. Coordinates are plot-local, the
--- frame of YardBlueprint: (cx, cz, side) = YardBlueprint.slab(size), and u = side / 39 scales everything with the
--- island (u = 1 at the starter size 5). The sea's top is SEA_DEPTH·u below the slab top; it is 640 studs across
--- at every size, so it fills the camera's view below the island (the camera's top edge looks 60 degrees down).
+-- A glass sea far below the floating island, a cyan pool of underglow beneath it (2·side across, so a rim of it
+-- shows past the slab's edges), star glints scattered on the water in the clear strips beside the island, and small
+-- islets at the sides of the view, two of them with a lantern. Coordinates are plot-local, the frame of
+-- YardBlueprint: (cx, cz, side) = YardBlueprint.slab(size), and u = side / 39 scales everything with the island
+-- (u = 1 at the starter size 5). The sea's top is SEA_DEPTH·u below the slab top; it is 640 studs across at every
+-- size, so it fills the camera's view below the island (the camera's top edge looks 60 degrees down).
 --
 -- Every part is collide = false (so CanQuery is false: taps and rays pass through) and shadow = false. The tier's
 -- Quality.Params choose how much is built; Scenery.count gives the exact part count without building, and at size
@@ -31,14 +32,17 @@ Scenery.SEA_DEPTH = 40
 
 -- The islets, in build order: a tier builds the first `islets` rows. Position (cx + fx·side, y·u, cz + fz·side),
 -- radius r·u. The positions were derived from target screen points on an iPhone 16 (852 x 393) and hold on
--- 667 x 375 and 20:9 for sizes 5, 8 and 11 (Scenery.spec).
+-- 667 x 375 and 20:9 for sizes 5, 8 and 11 (Scenery.spec). `lamp` marks the rows that carry the lanterns: 5 and 6,
+-- the islets in the clear top corners of the phone view, where the slab hides nothing. A tier that does not build
+-- every marked row (low builds 4) puts its lamps on its first islets instead (lampIslets), so every tier with 2 or
+-- more islets has 2 lamps.
 Scenery.ISLETS = {
-	{ fx = -0.78, y = -10, fz = -0.04, r = 4.6, lamp = true },
-	{ fx = 0.78, y = -12, fz = 0.10, r = 4.8, lamp = true },
+	{ fx = -0.78, y = -10, fz = -0.04, r = 4.6, lamp = false },
+	{ fx = 0.78, y = -12, fz = 0.10, r = 4.8, lamp = false },
 	{ fx = -0.80, y = -16, fz = 0.24, r = 3.6, lamp = false },
 	{ fx = 0.76, y = -9, fz = 0.36, r = 3.8, lamp = false },
-	{ fx = 0.84, y = -18, fz = -0.42, r = 3.2, lamp = false },
-	{ fx = -0.84, y = -20, fz = -0.50, r = 3.0, lamp = false },
+	{ fx = 0.84, y = -18, fz = -0.42, r = 3.2, lamp = true },
+	{ fx = -0.84, y = -20, fz = -0.50, r = 3.0, lamp = true },
 } :: { Islet }
 
 -- The side of the starter slab (size 5): u = side / UNIT_SIDE.
@@ -46,9 +50,12 @@ local UNIT_SIDE = 39
 local SEA_SIZE = 640
 local GLINT_SEED = 4099
 local ISLET_SEED = 7000
--- A glint drawn under the island (|dx| and |dz| both below this share of the side) is drawn again, at most
--- GLINT_REDRAWS times; the last draw is kept.
-local GLINT_HIDDEN = 0.6
+-- The underglow disc's diameter, as a share of the side: wider than the slab, so a rim of it shows around the island.
+local UNDERGLOW_SPAN = 2.0
+-- A glint drawn in the island's column (|dx| below this share of the side, at any dz: from the game camera the slab
+-- covers most of that band of sea, near and far) is drawn again, at most GLINT_REDRAWS times; the last draw is kept.
+-- So the glints land in the clear sea strips between the slab and the HUD columns.
+local GLINT_HIDDEN = 0.85
 local GLINT_REDRAWS = 8
 -- Every GLINT_TINT_EVERY-th glint is half trim, so the field is not one flat white.
 local GLINT_TINT_EVERY = 6
@@ -62,27 +69,43 @@ local function isletCount(params: Quality.Params): number
 	return math.clamp(math.floor(params.islets), 0, #Scenery.ISLETS)
 end
 
--- How many of those rows carry a lamp.
-local function lampCount(islets: number): number
+-- Which of the first `islets` rows carry a lamp, and how many: the rows marked `lamp` when all of them are built,
+-- else the first rows, as many as are marked (and at most `islets`). High and medium (6 islets) light 5 and 6; low
+-- (4 islets) lights 1 and 2. build and count both read this, so they always agree.
+local function lampIslets(islets: number): ({ [number]: boolean }, number)
+	local marked: { number } = {}
+	for index, row in Scenery.ISLETS do
+		if row.lamp then
+			table.insert(marked, index)
+		end
+	end
+	local lit: { [number]: boolean } = {}
 	local lamps = 0
-	for index = 1, islets do
-		if Scenery.ISLETS[index].lamp then
+	if #marked == 0 or marked[#marked] <= islets then
+		for _, index in marked do
+			lit[index] = true
+			lamps += 1
+		end
+	else
+		for index = 1, math.min(#marked, islets) do
+			lit[index] = true
 			lamps += 1
 		end
 	end
-	return lamps
+	return lit, lamps
 end
 
 -- The exact number of parts build gives for `params`, at any size: 1 + sheen + 1 + glints + (5·islets + lamps) +
 -- (drift > 0 and 1 or 0). The lamps are 2 whenever islets >= 2 (every tier), which is section 2.3's 5·islets + 2.
 function Scenery.count(params: Quality.Params): number
 	local islets = isletCount(params)
+	local _, lamps = lampIslets(islets)
 	return 1
 		+ (if params.sheen then 1 else 0)
 		+ 1
 		+ math.max(0, math.floor(params.glints))
 		+ 5 * islets
-		+ lampCount(islets)
+		+ lamps
 		+ (if params.drift > 0 then 1 else 0)
 end
 
@@ -95,7 +118,7 @@ local function glints(bp: Blueprint.Blueprint, count: number, cx: number, cz: nu
 		local x = cx + side * rng:nextRange(-1.6, 1.6)
 		local z = cz + side * rng:nextRange(-1.0, 0.55)
 		local redraws = 0
-		while math.abs(x - cx) < hidden and math.abs(z - cz) < hidden and redraws < GLINT_REDRAWS do
+		while math.abs(x - cx) < hidden and redraws < GLINT_REDRAWS do
 			x = cx + side * rng:nextRange(-1.6, 1.6)
 			z = cz + side * rng:nextRange(-1.0, 0.55)
 			redraws += 1
@@ -107,7 +130,15 @@ local function glints(bp: Blueprint.Blueprint, count: number, cx: number, cz: nu
 	end
 end
 
-local function islet(bp: Blueprint.Blueprint, index: number, cx: number, cz: number, side: number, u: number)
+local function islet(
+	bp: Blueprint.Blueprint,
+	index: number,
+	lamp: boolean,
+	cx: number,
+	cz: number,
+	side: number,
+	u: number
+)
 	local row = Scenery.ISLETS[index]
 	local px, py, pz = cx + row.fx * side, row.y * u, cz + row.fz * side
 	local radius = row.r * u
@@ -145,7 +176,7 @@ local function islet(bp: Blueprint.Blueprint, index: number, cx: number, cz: num
 		)
 	end
 
-	if row.lamp then
+	if lamp then
 		bp:ball(
 			0.7 * u,
 			{ px - 0.3 * radius, py + 1.1 * u, pz + 0.2 * radius },
@@ -172,12 +203,14 @@ function Scenery.build(size: number, params: Quality.Params): Blueprint.Blueprin
 			quiet("SeaSheen", "ForceField", 0)
 		)
 	end
-	bp:cylinder(1.5 * side, 0.2, { cx, sea + 0.3, cz }, Palette.underglow, quiet("Underglow", "Neon", 0.82))
+	bp:cylinder(UNDERGLOW_SPAN * side, 0.2, { cx, sea + 0.3, cz }, Palette.underglow, quiet("Underglow", "Neon", 0.82))
 
 	glints(bp, math.max(0, math.floor(params.glints)), cx, cz, side, u)
 
-	for index = 1, isletCount(params) do
-		islet(bp, index, cx, cz, side, u)
+	local islets = isletCount(params)
+	local lit = lampIslets(islets)
+	for index = 1, islets do
+		islet(bp, index, lit[index] == true, cx, cz, side, u)
 	end
 
 	if params.drift > 0 then

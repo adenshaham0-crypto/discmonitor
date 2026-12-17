@@ -57,11 +57,12 @@ local ATMOSPHERE_NAME = "GlowyardAtmosphere"
 local TIER_ATTRIBUTE = "GlowyardTier"
 -- Seconds the grade's tint takes to swap between home and round.
 local GRADE_SECONDS = 0.6
--- The longest frame the governor judges as it is, in seconds (4 fps). A longer Heartbeat step is a pause, not a frame
--- rate (the app sent to the background, a locked screen, a window drag, a load stall), and is judged as this long:
--- Quality.sample averages over time, so one raw 3 s frame among 149 frames at 60 fps reads 27 fps and would step a
--- phone down for the session, where section 6 asks for 5 s and 150 frames below the floor. A device that really
--- runs this slowly still reads under every floor and steps. (A lead number: build/polish/spec.md has none.)
+-- The longest frame the governor judges as it is, in seconds (4 fps). Why the cap: an app switch must not step the
+-- tier down. A longer Heartbeat step is a pause, not a frame rate (the app sent to the background, a locked screen,
+-- a window drag, a load stall), and is judged as this long: Quality.sample averages over time, so one raw 3 s frame
+-- among 149 frames at 60 fps reads 27 fps and would step a phone down for the rest of the session, where section 6
+-- asks for 5 s and 150 frames below the floor. A device that really runs this slowly still reads under every floor
+-- and steps. (Lead decision after pass 1: build/polish/spec.md section 12.)
 local PAUSE_FRAME = 0.25
 
 local SceneController = {}
