@@ -27,7 +27,7 @@ local YardService = require(script.Parent.Services.YardService)
 -- The stage and chunk this boot belongs to, in the log line (Round Toy Contract 3.11 and 3.12). Main.client.luau has
 -- the same values, and make_golden.luau checks that the two agree.
 local STAGE = "round"
-local CHUNK = "R1"
+local CHUNK = "P1"
 
 Net.setupServer()
 StateService.init()

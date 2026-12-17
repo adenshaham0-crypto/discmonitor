@@ -18,6 +18,12 @@
 -- ROUND TOY R1 (Round Toy Contract 3.12) adds RoundController with the controllers (after SessionController: it
 -- observes `mode`, `round` and `result`, and BuildController and the HUD read it), and ResultsPanel.init() after
 -- Hud.init(). The HUD gains the Play button and the round HUD.
+--
+-- POLISH PASS 1 (D57, build/polish/spec.md section 8) adds the client-only look-and-feel layer. SoundController
+-- inits first, so Kit's sound player is registered before any button exists; ShellController and SceneController
+-- follow, then the existing controllers, then Dress, Fx, Onboarding and Transition, then the UI (HoldRing after
+-- ResultsPanel). The new controllers start after the existing ones. The first draw also sets the GlowyardDrawn
+-- attribute on the local player, which ends the ReplicatedFirst loading screen.
 
 local StateController = require(script.Parent.Controllers.StateController)
 local SessionController = require(script.Parent.Controllers.SessionController)
@@ -26,14 +32,28 @@ local YardRenderer = require(script.Parent.Controllers.YardRenderer)
 local BuildController = require(script.Parent.Controllers.BuildController)
 local Hud = require(script.Parent.UI.Hud)
 local ResultsPanel = require(script.Parent.UI.ResultsPanel)
+local SceneController = require(script.Parent.Controllers.SceneController)
+local DressController = require(script.Parent.Controllers.DressController)
+local FxController = require(script.Parent.Controllers.FxController)
+local OnboardingController = require(script.Parent.Controllers.OnboardingController)
+local SoundController = require(script.Parent.Controllers.SoundController)
+local TransitionController = require(script.Parent.Controllers.TransitionController)
+local ShellController = require(script.Parent.Controllers.ShellController)
+local HoldRing = require(script.Parent.UI.HoldRing)
+
+local Players = game:GetService("Players")
 
 -- The stage and chunk this boot belongs to, in both log lines (Round Toy Contract 3.11). tools/cloud/session.sh reads
 -- the same values from golden.json, which make_golden.luau takes from these lines.
 local STAGE = "round"
-local CHUNK = "R1"
+local CHUNK = "P1"
 
 -- If nothing has been drawn after this long, the log says so and what the state shows.
 local BOOT_WAIT_SECONDS = 60
+
+SoundController.init()
+ShellController.init()
+SceneController.init()
 
 StateController.init()
 SessionController.init()
@@ -41,14 +61,28 @@ RoundController.init()
 YardRenderer.init()
 BuildController.init()
 
+DressController.init()
+FxController.init()
+OnboardingController.init()
+TransitionController.init()
+
 Hud.init()
 ResultsPanel.init()
+HoldRing.init()
 
 StateController.start()
 SessionController.start()
 RoundController.start()
 YardRenderer.start()
 BuildController.start()
+
+SceneController.start()
+DressController.start()
+FxController.start()
+OnboardingController.start()
+TransitionController.start()
+SoundController.start()
+ShellController.start()
 
 local booted = false
 
@@ -68,6 +102,11 @@ local function boot(plot: Model, pieces: number, beam: number)
 	warn(
 		`[Glowyard] BOOT-OK side=client stage={STAGE} chunk={CHUNK} plot={plot.Name} pieces={pieces} beam={beam} pivot={where}`
 	)
+	-- The ReplicatedFirst loading screen waits for this attribute (spec 3.5).
+	local localPlayer = Players.LocalPlayer
+	if localPlayer then
+		localPlayer:SetAttribute("GlowyardDrawn", true)
+	end
 end
 
 local first = YardRenderer.lastDraw()

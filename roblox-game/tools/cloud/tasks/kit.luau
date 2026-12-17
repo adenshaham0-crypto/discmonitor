@@ -38,6 +38,8 @@ Kit.SWEEP_MODULES = {
 	"ReplicatedStorage.Shared.World.YardBlueprint",
 	"ReplicatedStorage.Shared.World.WorldGen",
 	"ReplicatedStorage.Shared.World.PlotGrid",
+	"ReplicatedStorage.Shared.World.Scenery",
+	"ReplicatedStorage.Shared.World.YardDress",
 }
 Kit.SERVER_MAIN = "ServerScriptService.Server.Main"
 Kit.CLIENT_MAIN = "StarterPlayer.StarterPlayerScripts.Client.Main"
