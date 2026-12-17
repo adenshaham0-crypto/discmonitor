@@ -42,12 +42,13 @@
 -- and sound, without changing a name, a ClassName, an attribute or what is visible when:
 --   * Glow sits in a glass chip (`GlowChip`) beside a sun icon; RatePop pops and rises while it fades;
 --   * the tray cards lead with the piece's icon, hold the price row (or the bag count), a Count badge, the
---     affordability `Fill` (HudModel.trayProgress; reaching full pops the card with `uiSelect`) and a `Cross` shown
---     for a refusal; a tap that selects plays `uiSelect`;
+--     affordability `Fill` (HudModel.trayProgress; reaching full pops the card with `uiSelect`; none at the cap) and a
+--     `Cross` shown for a refusal; a tap that selects plays `uiSelect`;
 --   * Play pulses through a Kit.loop on its `Pulse` stroke, not inside refresh();
 --   * the round's `Timer` is a chip at the top centre, ember in the last Balance.round.goldTimer seconds, beating with
 --     `tick` at each whole second from 10; ScoreFill follows the points on a spring (Kit.animate); each medal tick
---     carries its letter (`TickLetter`); the countdown pops with `countBeep`, and going live shows `Go` with `go`;
+--     carries its letter (`TickLetter`) in a lane of its own, right of the track and left of the "Pace" caption's; the
+--     countdown pops with `countBeep`, and going live shows `Go` with `go`;
 --   * coming home from a round pops "+N" (HudModel.homecomingText, the Glow earned meanwhile) with `coins`.
 -- New names are those of spec 4.9 only (GlowChip, Fill, Cross, TickLetter, Go, and Kit's Face, Lip, Label, Icon,
 -- Shade, Edge, Press, Pop), so no check that finds a name by its last occurrence finds the wrong thing.
@@ -100,12 +101,21 @@ local READY_POP = 1.08
 local HOMECOMING_WINDOW = 1.5
 
 -- The round HUD's left column, top to bottom, as shares of the safe area's height. The selected-piece bar keeps
--- the bottom 0.36 (from 0.64), so nothing here reaches it. RatePop sits between the score bar and the points.
+-- the bottom 0.36 (from 0.64), but a round shows only its Pick up, from about 0.81, so Done (at least 44 px tall) stays
+-- clear of it. RatePop sits between the score bar and the points. Points is tall enough for the title role's maximum
+-- to bind (32 px on a 375 px phone under the top bar), so it matches Glow and Timer (spec 2.7).
 local SCORE_TOP, SCORE_HEIGHT = 0.02, 0.32
-local POINTS_TOP, POINTS_HEIGHT = 0.42, 0.08
-local DONE_TOP, DONE_HEIGHT = 0.51, 0.12
--- The bar's track takes this share of the column's width; the labels sit to its right.
+local POINTS_TOP, POINTS_HEIGHT = 0.42, 0.11
+local DONE_TOP, DONE_HEIGHT = 0.54, 0.12
+-- The score bar's lanes, as shares of its column's width, left to right: the track; the medal ticks, a short stub past
+-- it; the tick letters; the "Pace" caption. The letters and the caption never share a lane, so the caption can sit on
+-- a medal line (it does for the last fifth of every round, where Round.pace stops at Silver) without printing over the
+-- letter. The caption is tall enough for its role's maximum to bind.
 local TRACK_WIDTH = 0.32
+local TICK_WIDTH = TRACK_WIDTH + 0.04
+local LETTER_LEFT, LETTER_WIDTH = TRACK_WIDTH + 0.06, 0.24
+local PACE_LEFT = LETTER_LEFT + LETTER_WIDTH + 0.02
+local PACE_HEIGHT = 0.16
 -- The timer chip, at the top centre.
 local TIMER_WIDTH, TIMER_HEIGHT = 0.15, 0.11
 -- Play, at the bottom of the right column.
@@ -274,7 +284,8 @@ local function setSelected(entry: TrayButton, selected: boolean)
 	end
 end
 
--- The affordability fill; reaching full pops the card and plays uiSelect once per crossing.
+-- The affordability fill (nil hides it); reaching full pops the card and plays uiSelect once per crossing. Coming back
+-- from hidden (a kind leaving its cap, a mode change) starts again without a pop.
 local function setProgress(entry: TrayButton, progress: number?)
 	local fill = entry.fill
 	if progress == nil then
@@ -350,7 +361,9 @@ local function refreshTray(session: Game.Session, glow: number)
 		entry.bag.Visible = fromBag
 		dimTray(entry, not tray.usable)
 		setSelected(entry, tool == kind)
-		setProgress(entry, HudModel.trayProgress(tray, glow))
+		-- A kind at its cap cannot be bought, whatever the Glow: its card shows no affordability fill and never pops
+		-- "ready" (Costs still prices the next one).
+		setProgress(entry, if tray.atCap then nil else HudModel.trayProgress(tray, glow))
 		trayAttributes(entry.button, tray, tray.inBag, tray.usable, tool == kind)
 	end
 end
@@ -815,13 +828,14 @@ local function makeScoreBar(parent: Instance): ScoreBar
 	-- Ticks are placed for each board on refresh (its Bronze and Silver lines differ).
 	local ticks: { [string]: Frame } = {}
 	for _, medal in MEDALS do
-		local tick = line(`Tick_{medal}`, root, 0, TRACK_WIDTH + 0.12, Theme.medal[medal])
-		-- The medal's letter at the line's right end, so no tick is told by colour alone. Sized against the thin line.
+		local tick = line(`Tick_{medal}`, root, 0, TICK_WIDTH, Theme.medal[medal])
+		-- The medal's letter just past the line's end, in the letters' own lane, so no tick is told by colour alone. Its
+		-- box is given against the thin line (8 line heights tall), so it moves with the line.
 		Kit.label({
 			name = "TickLetter",
 			text = Theme.medalLetter[medal] or "",
-			size = UDim2.fromScale(0.7, 8),
-			position = UDim2.fromScale(1.05, 0.5),
+			size = UDim2.fromScale(LETTER_WIDTH / TICK_WIDTH, 8),
+			position = UDim2.fromScale(LETTER_LEFT / TICK_WIDTH, 0.5),
 			anchor = Vector2.new(0, 0.5),
 			parent = tick,
 			color = Theme.medal[medal],
@@ -832,12 +846,12 @@ local function makeScoreBar(parent: Instance): ScoreBar
 	end
 	local best = line("ScoreBest", root, 0, TRACK_WIDTH, Theme.colors.text)
 	local ghost = line("Ghost", root, 0, TRACK_WIDTH, Theme.colors.textSoft)
-	-- The pace line's name, beside it: "Pace", never a person (contract 7, item 10).
+	-- The pace line's name, at its height in the caption lane: "Pace", never a person (contract 7, item 10).
 	local pace = Kit.label({
 		name = "PaceLabel",
 		text = "Pace",
-		size = UDim2.fromScale(1 - TRACK_WIDTH - 0.14, 0.12),
-		position = UDim2.fromScale(TRACK_WIDTH + 0.14, 1),
+		size = UDim2.fromScale(1 - PACE_LEFT, PACE_HEIGHT),
+		position = UDim2.fromScale(PACE_LEFT, 1),
 		anchor = Vector2.new(0, 0.5),
 		parent = root,
 		color = Theme.colors.textSoft,
@@ -987,18 +1001,19 @@ function Hud.init(parent: Instance?)
 		parent = safe,
 	})
 	glowChip = chip
+	-- The icon about 30 % of the chip, Glow the rest (spec 3.3), with a little air at both ends.
 	Kit.icon("glow", {
 		name = "Icon",
-		size = UDim2.fromScale(0.3, 0.7),
-		position = UDim2.fromScale(0.04, 0.5),
+		size = UDim2.fromScale(0.28, 0.7),
+		position = UDim2.fromScale(0.03, 0.5),
 		anchor = Vector2.new(0, 0.5),
 		parent = chip,
 	})
 	glowLabel = Kit.label({
 		name = "Glow",
 		text = "0",
-		size = UDim2.fromScale(0.62, 0.84),
-		position = UDim2.fromScale(0.34, 0.08),
+		size = UDim2.fromScale(0.66, 0.84),
+		position = UDim2.fromScale(0.32, 0.08),
 		parent = chip,
 		color = Theme.colors.text,
 		align = Enum.TextXAlignment.Left,

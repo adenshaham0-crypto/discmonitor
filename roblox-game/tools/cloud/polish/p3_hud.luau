@@ -6,17 +6,21 @@
 --   every TextButton of Hud and Results has a Face and a UISizeConstraint of at least 44, and nothing is sized in
 --   pixels; the reserved names (the CHUNK3 and ROUND1 lists of tasks/kit, plus Glow, Rate, MedalName, the UIStroke
 --   Pulse under Play and Selected under each tray card) occur once each, in their screen, with their class, and every
---   other descendant has a name of spec 4.9 (or its class name); Glow reads HudModel.glowText of its Glow;
+--   other descendant has a name of spec 4.9 (or its class name); Glow reads HudModel.glowText of its Glow; every
+--   TickLetter sits in a lane of the score bar that the "Pace" caption never enters; the results backdrop reaches past
+--   the safe area, and Skip draws no Edge;
 --   a tap on Tray_crystal while it cannot be paid logs `refuse`, shows its Cross, and the Face's Rotation rests at 0;
---   the crystal card's Fill rises to full and plays uiSelect once the Glow pays it; Play's Pulse is on before the
---   first round;
+--   the crystal card's Fill rises to full and plays uiSelect once the Glow pays it; at its cap (the client's cap
+--   lowered for a beat) it shows no Fill and plays nothing; Play's Pulse is on before the first round;
 --   a round started as dryrun_round1 starts one (a tap on (3,3), 40 s idle, Play): Timer "2:00", Countdown visible with
 --   Count 3 (countBeep), Go there; live: the countdown hides, Go shows (go); the answer placed by taps: ScoreFill on
---   its target after 0.5 s of beats; a skip into the last 15 s: the timer is ember, and under 10 s it beats (tick);
+--   its target after 0.5 s of beats; a skip into the last 15 s: the timer is ember, no tick letter meets the "Pace"
+--   caption at the final pace, and under 10 s the timer beats (tick);
 --   Done: after settle and one beat Medal is visible with the result's medal and ResultPoints carries its points;
---   by 2.7 s the text is final, the backdrop and the plate are at rest, the tick row is lit up to the medal, and
---   uiOpen, the medal's sound and coins were played; Home: Medal hides at once, Glow and Play show, the Pulse is off,
---   and the homecoming "+N" pops with coins; in a second round, Skip during the count makes the text final at once;
+--   the text counts up (shows a value between 0 and the points) and is final by 2.7 s, MedalName reads in its plate's
+--   colour, the backdrop and the plate are at rest, the tick row is lit up to the medal, and uiOpen, the medal's sound
+--   and coins were played; Home: Medal hides at once, Glow and Play show, the Pulse is off, and the homecoming "+N"
+--   pops with coins; in a second round, Skip activated once the count is seen under way makes the text final at once;
 --   a server task's Hud.init(folder) and ResultsPanel.init(folder) build both screens (ROUND-1 step 11).
 
 local task = require("@lune/task")
@@ -96,6 +100,27 @@ local NEW_NAMES = {
 	"TickRow",
 }
 local RANK: { [string]: number } = { none = 0, bronze = 1, silver = 2, gold = 3, sun = 4 }
+local MEDALS = { "bronze", "silver", "gold", "sun" }
+
+-- A GuiObject's box in its parent's units (Scale only, so no pixels are needed): `parent` is the parent's own box.
+type Rect = { x: number, y: number, w: number, h: number }
+local WHOLE: Rect = { x = 0, y = 0, w = 1, h = 1 }
+local function rectIn(item: any, parent: Rect): Rect
+	local size, position, anchor = item.Size, item.Position, item.AnchorPoint
+	local w, h = parent.w * size.X.Scale, parent.h * size.Y.Scale
+	return {
+		x = parent.x + parent.w * position.X.Scale - anchor.X * w,
+		y = parent.y + parent.h * position.Y.Scale - anchor.Y * h,
+		w = w,
+		h = h,
+	}
+end
+local function sharesX(a: Rect, b: Rect): boolean
+	return a.x < b.x + b.w - EPS and b.x < a.x + a.w - EPS
+end
+local function overlaps(a: Rect, b: Rect): boolean
+	return sharesX(a, b) and a.y < b.y + b.h - EPS and b.y < a.y + a.h - EPS
+end
 
 return {
 	name = "p3_hud",
@@ -279,6 +304,25 @@ return {
 		if table.concat(order, ",") ~= "Dim,Skip,Medal,ResultPoints,TickRow,Home" then
 			problem(`the results panel's children are {table.concat(order, ",")}, expected Dim,Skip,Medal,...`)
 		end
+		-- The backdrop dims the whole screen, past the safe area on every side, not a box inside it.
+		local dimFrame = panel and panel:FindFirstChild("Dim")
+		local dimRect = dimFrame and rectIn(dimFrame, WHOLE)
+		if
+			dimRect == nil
+			or dimRect.x >= 0
+			or dimRect.y >= 0
+			or dimRect.x + dimRect.w <= 1
+			or dimRect.y + dimRect.h <= 1
+		then
+			problem("the Dim backdrop does not reach past the safe area on every side")
+		end
+		-- Skip is an invisible tap layer: no frame drawn around the whole screen.
+		local skipButton = panel and panel:FindFirstChild("Skip")
+		local skipFace = skipButton and Kit.face(skipButton)
+		local skipEdge = skipFace and skipFace:FindFirstChild("Edge")
+		if skipEdge ~= nil and skipEdge:IsA("UIStroke") and skipEdge.Enabled then
+			problem("Skip's Edge is drawn: a rounded frame around the whole results screen")
+		end
 		local trayMirror, trayCrystal = named.Tray_mirror, named.Tray_crystal
 		for _, card in { trayMirror, trayCrystal } do
 			local face = card and Kit.face(card)
@@ -292,11 +336,20 @@ return {
 				problem(`{card.Name}'s Selected stroke is not 3 px accent`)
 			end
 		end
-		for _, medal in { "bronze", "silver", "gold", "sun" } do
+		-- Each tick carries its letter, in a lane the "Pace" caption (which slides up the bar with the pace line) never
+		-- enters, so the two never print over each other whatever the pace.
+		local paceLabel = named.Score and named.Score:FindFirstChild("PaceLabel")
+		local paceLane = paceLabel and rectIn(paceLabel, WHOLE)
+		if paceLane == nil then
+			problem("the score bar has no PaceLabel")
+		end
+		for _, medal in MEDALS do
 			local tick = named[`Tick_{medal}`]
 			local letter = tick and tick:FindFirstChild("TickLetter")
 			if letter == nil or letter.Text ~= Theme.medalLetter[medal] then
 				problem(`Tick_{medal} has no TickLetter reading {Theme.medalLetter[medal]}`)
+			elseif paceLane ~= nil and sharesX(rectIn(letter, rectIn(tick, WHOLE)), paceLane) then
+				problem(`Tick_{medal}'s letter shares a lane with the Pace caption`)
 			end
 		end
 		local go: any = nil
@@ -374,6 +427,42 @@ return {
 			problem(
 				`{crossings} cards reached full and uiSelect played {count(soundsSince(earnSince), "uiSelect")} times`
 			)
+		end
+		-- A kind at its cap cannot be bought: its card shows no fill and never pops "ready", however much Glow there is.
+		-- The client's cap for crystals is lowered to what is owned for one beat (Costs reads Balance.caps live), then
+		-- put back; the fill returns without a pop.
+		local session = sessionController.session()
+		local caps = session and Balance.caps[session.data.yardSize]
+		local crystalFill = trayCrystal and Kit.face(trayCrystal) and Kit.face(trayCrystal):FindFirstChild("Fill")
+		local owned = trayCrystal and trayCrystal:GetAttribute("Owned")
+		if caps == nil or crystalFill == nil or type(owned) ~= "number" then
+			problem("cannot try a capped tray card: no caps, no crystal Fill or no Owned attribute")
+		else
+			local savedCap = caps.crystal
+			local capSince = os.clock()
+			caps.crystal = owned
+			local ok, err = pcall(function()
+				ctx.beat()
+				if trayCrystal:GetAttribute("Cap") ~= owned then
+					problem(`the lowered crystal cap did not reach the tray (Cap {trayCrystal:GetAttribute("Cap")})`)
+				elseif crystalFill.Visible then
+					problem(`Tray_crystal at its cap shows its Fill at {crystalFill.Size.Y.Scale}`)
+				end
+				if trayCrystal:GetAttribute("InBag") == 0 and trayCrystal:GetAttribute("Usable") ~= false then
+					problem("Tray_crystal at its cap with an empty bag is still Usable")
+				end
+			end)
+			caps.crystal = savedCap
+			if not ok then
+				problem(`the capped tray case threw: {tostring(err)}`)
+			end
+			ctx.beat()
+			if not crystalFill.Visible or crystalFill.Size.Y.Scale ~= 1 then
+				problem(`after the cap was put back Tray_crystal's Fill is not full: {crystalFill.Size.Y.Scale}`)
+			end
+			if count(soundsSince(capSince), "uiSelect") ~= 0 then
+				problem(`the capped crystal card played uiSelect: {table.concat(soundsSince(capSince), ",")}`)
+			end
 		end
 		local play = named.Play
 		local pulse = play and play:FindFirstChild("Pulse")
@@ -497,6 +586,25 @@ return {
 					)}; expected ember`
 				)
 			end
+			-- The round's final pace: the pace line has stopped on the Silver line (Round.pace). No tick letter's box
+			-- may meet the "Pace" caption's there.
+			local paceLabel = score and score:FindFirstChild("PaceLabel")
+			if paceLabel ~= nil then
+				local paceRect = rectIn(paceLabel, WHOLE)
+				for _, medal in MEDALS do
+					local tick = named[`Tick_{medal}`]
+					local letter = tick and tick:FindFirstChild("TickLetter")
+					if letter ~= nil and overlaps(rectIn(letter, rectIn(tick, WHOLE)), paceRect) then
+						problem(`at the round's final pace the Pace caption overlaps Tick_{medal}'s letter`)
+					end
+				end
+				local silver = named.Tick_silver
+				if silver ~= nil and math.abs(silver.Position.Y.Scale - paceLabel.Position.Y.Scale) > 1e-4 then
+					note(
+						`the final pace sits at {paceLabel.Position.Y.Scale}, the Silver line at {silver.Position.Y.Scale}`
+					)
+				end
+			end
 			local beatSince = os.clock()
 			ctx.skip(4)
 			ctx.beat()
@@ -530,12 +638,27 @@ return {
 			)
 		end
 		local finalText = tostring(math.floor(result.points + 0.5))
+		-- Whether the text ever stood between 0 and the final points: the points count up rather than jump.
+		local counted = false
 		while os.clock() - doneSince < 2.7 do
 			world.fireHeartbeat()
 			task.wait(0.05)
+			local shownPoints = resultPoints and tonumber(resultPoints.Text)
+			if shownPoints ~= nil and shownPoints > 0 and shownPoints < result.points then
+				counted = true
+			end
 		end
 		if resultPoints ~= nil and resultPoints.Text ~= finalText then
 			problem(`ResultPoints reads "{resultPoints.Text}" 2.7 s after Done, expected {finalText}`)
+		end
+		if result.points >= 2 and not counted then
+			problem(`ResultPoints never showed a value between 0 and {finalText}: the points do not count up`)
+		end
+		local nameInk = if result.medal == "none" then Theme.colors.text else Theme.colors.ink
+		if named.MedalName ~= nil and not sameColor(named.MedalName.TextColor3, nameInk) then
+			problem(
+				`MedalName on the {result.medal} plate is {tostring(named.MedalName.TextColor3)}, expected {nameInk}`
+			)
 		end
 		local dim = panel and panel:FindFirstChild("Dim")
 		if dim == nil or math.abs(dim.BackgroundTransparency - 0.35) > 1e-6 then
@@ -625,37 +748,54 @@ return {
 		ctx.beat()
 		if roundController.mode() == "round" then
 			placeAnswer({ "crystal" })
-			local skipSince = os.clock()
+			local skip = panel and panel:FindFirstChild("Skip")
 			world.activate(named.Done)
-			ctx.settle()
-			while os.clock() - skipSince < 0.75 do
+			-- Heartbeats until the count is under way: the second result is in (its Points attribute is set), its
+			-- ceremony has shown "0", and the text has moved on to a value short of the final one. So Skip lands
+			-- mid-count by construction, not by timing, and a result that does not count up fails here.
+			local second: any = nil
+			local sawZero = false
+			local midText: string? = nil
+			local deadline = os.clock() + 3
+			while os.clock() < deadline do
 				world.fireHeartbeat()
 				task.wait(0.03)
+				second = roundController.result()
+				if second ~= nil and resultPoints ~= nil and resultPoints:GetAttribute("Points") == second.points then
+					local text = resultPoints.Text
+					local shownPoints = tonumber(text)
+					if text == "0" then
+						sawZero = true
+					elseif sawZero and shownPoints ~= nil and shownPoints > 0 and shownPoints < second.points then
+						midText = text
+						break
+					end
+				end
 			end
-			local second = roundController.result()
-			local skip = panel and panel:FindFirstChild("Skip")
-			if second == nil or skip == nil then
+			if second == nil or skip == nil or resultPoints == nil then
 				problem("the second round brought no result, or the panel has no Skip")
+			elseif second.points < 2 then
+				problem(`the second round scored {second.points}: too few to try Skip mid-count`)
+			elseif midText == nil then
+				problem(
+					`the second round's points never counted up (saw "0": {sawZero}, now "{resultPoints.Text}"), so Skip could not land mid-count`
+				)
 			else
 				local want = tostring(math.floor(second.points + 0.5))
-				local before = resultPoints and resultPoints.Text
 				world.activate(skip)
-				local after = resultPoints and resultPoints.Text
+				local after = resultPoints.Text
 				if after ~= want then
-					problem(`Skip at 0.75 s left ResultPoints at "{tostring(after)}", expected {want} at once`)
-				end
-				if second.points > 0 and before == want then
-					note(`the count had already reached {want} before Skip`)
+					problem(`Skip at "{midText}" left ResultPoints at "{after}", expected {want} at once`)
 				end
 				ctx.settle()
 				if medal ~= nil and medal.BackgroundTransparency ~= 0 then
 					problem("after Skip the medal plate is not shown")
 				end
-				note(
-					`second round {second.points} ({second.medal}): Skip turned "{tostring(before)}" into "{tostring(
-						after
-					)}"`
-				)
+				local secondInk = if second.medal == "none" then Theme.colors.text else Theme.colors.ink
+				if named.MedalName ~= nil and not sameColor(named.MedalName.TextColor3, secondInk) then
+					problem(`MedalName on the {second.medal} plate is {tostring(named.MedalName.TextColor3)}`)
+				end
+				note(`second round {second.points} ({second.medal}): Skip turned "{midText}" into "{after}"`)
 			end
 		else
 			problem("Play did not start a second round")
