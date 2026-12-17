@@ -383,14 +383,17 @@ function YardRenderer.select(x: number?, y: number?)
 end
 
 -- Shows `cue` as the plot's Client/Ghost Model (OnboardingController calls this when the cue changes); nil removes
--- the ghost. A cue equal to the one shown, whose ghost is still in place, changes nothing; any other cue destroys the
--- ghost and builds it again. Never touches Pieces or Beam.
+-- the ghost. A cue equal to the one shown, whose ghost is still in place (inside the plot's live Client folder),
+-- changes nothing; any other cue destroys the ghost and builds it again. Never touches Pieces or Beam.
 function YardRenderer.setCue(cue: Onboarding.Cue?)
 	local ghost = ghostModel
 	local plot = SessionController.plot()
+	-- Once the Client folder is destroyed, the ghost has no parent and the plot no Client folder: both are nil, so the
+	-- folder itself must exist for the ghost to count as in place.
+	local folder = if plot ~= nil then plot:FindFirstChild(CLIENT_FOLDER) else nil
 	if
 		cueKey(cue) == cueKey(currentCue)
-		and (cue == nil or (ghost ~= nil and plot ~= nil and ghost.Parent == plot:FindFirstChild(CLIENT_FOLDER)))
+		and (cue == nil or (ghost ~= nil and folder ~= nil and ghost.Parent == folder))
 	then
 		return
 	end

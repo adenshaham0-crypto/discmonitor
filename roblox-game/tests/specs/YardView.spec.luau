@@ -44,6 +44,32 @@ local function edgesFor(width: number): YardView.Edges
 	return { left = left, right = right }
 end
 
+-- The pre-pass poses, pinned: YardView.pose as it stood before polish pass 1 (commit 6ca9717), printed to 17
+-- digits. On a screen as wide as a phone in landscape (and on 4:3) the height limits the frame, so the pose depends
+-- on the size alone; narrower screens lift the camera. Spec 3.4 keeps every phone pose bit-identical, so a change to
+-- pose itself, not only to poseClear, fails here.
+type PinnedPose = { size: number, aspect: number?, eye: { number }, target: { number } }
+local PRE_PASS_WIDE: { PinnedPose } = {
+	{ size = 5, eye = { -21, 57.357676649772976, -1.4999999999999964 }, target = { -21, 0.2, -16.815353299545905 } },
+	{ size = 6, eye = { -18, 67.749981495186248, 4.5000000000000044 }, target = { -18, 0.2, -13.599962990372433 } },
+	{ size = 7, eye = { -15, 78.142286340599512, 10.500000000000005 }, target = { -15, 0.2, -10.384572681198959 } },
+	{ size = 8, eye = { -12, 88.53459118601279, 16.500000000000007 }, target = { -12, 0.2, -7.1691823720254888 } },
+}
+local PRE_PASS_NARROW: { PinnedPose } = {
+	{
+		size = 5,
+		aspect = 1,
+		eye = { -21, 74.3916006439635, 2.7941491860612997 },
+		target = { -21, 0.2, -17.08543029166108 },
+	},
+	{
+		size = 5,
+		aspect = 0.6,
+		eye = { -21, 121.34344243830606, 15.02147162343427 },
+		target = { -21, 0.2, -17.438815946236037 },
+	},
+}
+
 -- The pitch of a pose in degrees below the horizon.
 local function pitchOf(pose: YardView.Pose): number
 	local dy = pose.eye[2] - pose.target[2]
@@ -293,6 +319,26 @@ return function(t: TestKit.TestKit)
 					t.expect(YardView.clears(pose, aspect, size, edges)).toBe(true)
 					t.expect(rawequal(YardView.poseClear(size, aspect, edges), pose)).toBe(true)
 				end
+			end
+		end)
+
+		t.it("frames every phone with the pre-pass pose, to 1e-9", function()
+			local function expectPinned(pose: YardView.Pose, pinned: PinnedPose)
+				for index = 1, 3 do
+					t.expect(pose.eye[index]).toBeCloseTo(pinned.eye[index], 1e-9)
+					t.expect(pose.target[index]).toBeCloseTo(pinned.target[index], 1e-9)
+				end
+				t.expect(pose.fov).toBe(30)
+			end
+			for _, screen in PHONES do
+				local aspect = screen[1] / screen[2]
+				for _, pinned in PRE_PASS_WIDE do
+					expectPinned(YardView.poseClear(pinned.size, aspect, edgesFor(screen[1])), pinned)
+					expectPinned(YardView.pose(pinned.size, aspect), pinned)
+				end
+			end
+			for _, pinned in PRE_PASS_NARROW do
+				expectPinned(YardView.pose(pinned.size, pinned.aspect or 0), pinned)
 			end
 		end)
 

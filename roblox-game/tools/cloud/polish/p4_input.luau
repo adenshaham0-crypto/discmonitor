@@ -4,20 +4,25 @@
 --   * The frozen names of 4.5 and 4.6 exist: BuildController.HOLD_SECONDS 0.45 and pressChanged, YardRenderer.setCue
 --     and cue, OnboardingController init, start and cue, HoldRing init and ring.
 --   * Framing: on the stand-in's 667 x 375 camera, after a render step, the camera CFrame is exactly origin *
---     CFrame.lookAt of the pre-pass pose (YardView.pose(5, 667 / 375), from a Lune copy of YardView), and poseClear is
---     that very pose table. With the viewport set to a 1024 x 768 tablet the camera follows YardView.poseClear and
---     moves; set back, it is the phone pose again.
+--     CFrame.lookAt of YardView.pose(5, 667 / 375) (from a Lune copy of YardView), and that pose is the pre-pass one:
+--     6ca9717's numbers, pinned here to 1e-9. poseClear is that very pose table. With the viewport set to a 1024 x 768
+--     tablet the camera follows YardView.poseClear and moves; set back, it is the phone pose again.
 --   * After OnboardingController.init and start (twice, idempotent), Plot1.Client.Ghost is one Model of 3 parts
---     (GhostPedestal, GhostGlass, GhostRing), every one CanQuery and CanCollide false, coloured ghost; the ring rests at
---     transparency 0.35; the cue is ghostMirror (3,3) o = 1; Pieces and Beam hold nothing of it.
+--     (GhostPedestal, GhostGlass, GhostRing), every one CanQuery and CanCollide false, coloured ghost; the ring rests
+--     at transparency 0.35 and breathes (a TweenService:Create of 1.1 s to 0.8, repeating and reversing); the cue is
+--     ghostMirror (3,3) o = 1; Pieces and Beam hold nothing of it.
 --   * HoldRing: init builds the Touch overlay (DisplayOrder 20, ScreenInsets None) with a Ring that is Visible false,
 --     Scale only, RelativeYY, 0.16 x 0.16, an Edge of 3 px trim and a Fill. ctx.press(3, 3) fires pressChanged with
---     x 3 and y 3 (screenX, screenY, began, hold 0.45); held, the Ring shows under the finger, then reaches the hold
---     (Edge transparency 0, accent; Fill 0.7); ctx.release fires nil, the hold acts on release as before, and the Ring
---     rests Visible false. A hold on the crystal selects it and logs uiSelect.
+--     x 3 and y 3, the finger's pixel, began and hold 0.45; the Ring stays hidden for the first 0.1 s; held, it shows
+--     under the finger, then reaches the hold (Edge transparency 0, accent; Fill 0.7); ctx.release fires nil, the
+--     hold acts on release as before, and the Ring rests Visible false. A hold on the crystal fires a Press with x 3,
+--     y 5 and the finger's pixel, selects the crystal and logs uiSelect.
+--   * A crystal the starter cannot afford, tapped on an empty tile, is refused by the server and logs refuse (send's
+--     refusal branch); the layout does not change.
 --   * A full ctx.tap(3, 3) places the mirror as dryrun_chunk3 expects (one TAPMS line at the next render step,
 --     tile=3,3 action=place, and the layout m1@3,3;c1@3,5 on the server and in the mirror), the Pieces and Beam part
---     counts match Lune's YardBlueprint, and the Ghost is gone within 0.6 s with Heartbeats running.
+--     counts match Lune's YardBlueprint, the Ghost is gone by the time the session with the mirror arrives, and in
+--     any case within 0.6 s with Heartbeats running.
 --   * A tap on a rock (the 5 x 5 starter has none, so the first rock or geode of the yard: both take tapTile's
 --     refusal branch) logs refuse in Kit.soundLog.
 -- The runner adds: nothing printed an error (world.errors is empty).
@@ -29,6 +34,12 @@ local YardViewLune = require("../../../src/shared/World/YardView")
 
 local GHOST_PARTS = { "GhostPedestal", "GhostGlass", "GhostRing" }
 local EPS = 1e-6
+-- YardView.pose(5, 667 / 375) as it stood before polish pass 1 (commit 6ca9717), to 17 digits: the phone camera must
+-- stay exactly this (spec 7.1, P4). tests/specs/YardView.spec.luau pins every phone and size 5 to 8 the same way.
+local PRE_PASS_EYE = { -21, 57.357676649772976, -1.4999999999999964 }
+local PRE_PASS_TARGET = { -21, 0.2, -16.815353299545905 }
+-- The HoldRing shows 0.12 s after a press began; before this the Ring must still be hidden.
+local RING_HIDDEN_UNTIL = 0.1
 
 return {
 	name = "p4_input",
@@ -51,6 +62,9 @@ return {
 		local Palette = ctx.sharedModule("Config.Palette")
 		local YardView = ctx.sharedModule("World.YardView")
 		local BeamSim = ctx.sharedModule("Logic.BeamSim")
+		local Balance = ctx.sharedModule("Config.Balance")
+		local PlotGrid = ctx.sharedModule("World.PlotGrid")
+		local YardGen = ctx.sharedModule("Logic.YardGen")
 
 		if plot == nil or camera == nil then
 			problem("no Plot1 or no camera in the booted world")
@@ -119,6 +133,37 @@ return {
 			end
 			return same, worst
 		end
+		-- The pixel the runner's ctx.press puts the finger on for tile (x, y): the centre of the tile, through the
+		-- stand-in's pinhole camera as it stands now (the same sum as dryrun_polish's screenPoint).
+		local function tileScreen(x: number, y: number): (number, number)
+			local tx, tz = YardBlueprintLune.tileCenter(x, y)
+			local ox, oy, oz = PlotGrid.origin(1)
+			local p = camera.CFrame:PointToObjectSpace(roblox.Vector3.new(ox + tx, oy + YardViewLune.PLANE_Y, oz + tz))
+			local viewWidth, viewHeight = ctx.Standin.VIEWPORT[1], ctx.Standin.VIEWPORT[2]
+			local tanHalf = math.tan(math.rad(camera.FieldOfView) / 2)
+			local nx = (p.X / -p.Z) / (tanHalf * viewWidth / viewHeight)
+			local ny = (p.Y / -p.Z) / tanHalf
+			return (nx + 1) / 2 * viewWidth, (1 - ny) / 2 * viewHeight
+		end
+		-- Problems with the Press pressChanged fired for a press on tile (x, y), or nil when it is right: the tile, the
+		-- finger's pixel (InputObject.Position, stored as 32-bit floats, hence 0.01 px), began and hold.
+		local function pressProblem(press: any, x: number, y: number): string?
+			if type(press) ~= "table" then
+				return `pressChanged fired {tostring(press)}`
+			end
+			if press.x ~= x or press.y ~= y then
+				return `the Press is on ({tostring(press.x)},{tostring(press.y)})`
+			end
+			local wantX, wantY = tileScreen(x, y)
+			if not near(press.screenX, wantX, 0.01) or not near(press.screenY, wantY, 0.01) then
+				local got = `({tostring(press.screenX)}, {tostring(press.screenY)})`
+				return `the Press is at pixel {got}, the finger at ({wantX}, {wantY})`
+			end
+			if type(press.began) ~= "number" or press.hold ~= 0.45 then
+				return `the Press has began {tostring(press.began)} and hold {tostring(press.hold)}, expected hold 0.45`
+			end
+			return nil
+		end
 
 		-- 1. The frozen names. ------------------------------------------------------------------------------------
 		if BuildController.HOLD_SECONDS ~= 0.45 then
@@ -154,8 +199,20 @@ return {
 		local origin = YardRenderer.origin(plot)
 		local width, height = ctx.Standin.VIEWPORT[1], ctx.Standin.VIEWPORT[2]
 		local phoneAspect = width / height
+		if width ~= 667 or height ~= 375 then
+			problem(`the stand-in viewport is {width} x {height}, expected the 667 x 375 phone`)
+		end
 		world.fireRenderStep()
+		-- The pose of this branch's YardView, held to the pre-pass numbers, so a change to pose itself fails here too.
 		local prePass = YardViewLune.pose(5, phoneAspect)
+		for index = 1, 3 do
+			if
+				not near(prePass.eye[index], PRE_PASS_EYE[index], 1e-9)
+				or not near(prePass.target[index], PRE_PASS_TARGET[index], 1e-9)
+			then
+				problem(`YardView.pose(5, {width}/{height}) is not the pre-pass pose (component {index})`)
+			end
+		end
 		local phoneFrame = origin * lookAt(vector(prePass.eye), vector(prePass.target))
 		local same, worst = sameFrame(camera.CFrame, phoneFrame)
 		if not same then
@@ -291,9 +348,46 @@ return {
 		if #ghosts() ~= 0 or YardRenderer.cue() ~= nil then
 			problem("setCue(nil) did not remove the ghost")
 		end
-		YardRenderer.setCue(cue)
-		if #ghosts() ~= 1 then
+		-- Drawn again, the GhostRing breathes: a Kit.loop, i.e. one TweenService:Create on it of 1.1 s, repeating for
+		-- ever and reversing, towards transparency 0.8. The stand-in's tweens do nothing, so the Create call is what
+		-- there is to see; it is recorded for the length of this one setCue.
+		local tweenService = ctx.client.env.game:GetService("TweenService")
+		local originalCreate = tweenService.Create
+		local creates: { { instance: any, info: any, goal: any } } = {}
+		tweenService.Create = function(self: any, instance: any, info: any, goal: any): any
+			table.insert(creates, { instance = instance, info = info, goal = goal })
+			return originalCreate(self, instance, info, goal)
+		end
+		local okDraw = pcall(YardRenderer.setCue, cue)
+		tweenService.Create = originalCreate
+		if not okDraw or #ghosts() ~= 1 then
 			problem("setCue(cue) did not draw the ghost again")
+		end
+		local breathing = false
+		for _, call in creates do
+			local info = call.info
+			local args = if type(info) == "table" and type(info.args) == "table" then info.args else nil
+			local seconds: any, repeats: any, reverses: any = nil, nil, nil
+			if args ~= nil then
+				seconds, repeats, reverses = args[1], args[4], args[5]
+			else
+				pcall(function()
+					seconds, repeats, reverses = info.Time, info.RepeatCount, info.Reverses
+				end)
+			end
+			if
+				call.instance.Name == "GhostRing"
+				and type(call.goal) == "table"
+				and near(call.goal.Transparency, 0.8)
+				and near(seconds, 1.1)
+				and repeats == -1
+				and reverses == true
+			then
+				breathing = true
+			end
+		end
+		if not breathing then
+			problem(`the GhostRing has no looping tween to transparency 0.8 over 1.1 s ({#creates} tweens created)`)
 		end
 
 		-- 4. The hold ring. ---------------------------------------------------------------------------------------
@@ -358,17 +452,21 @@ return {
 		local layoutBefore = plot:GetAttribute("Layout")
 		local pressedAt = os.clock()
 		ctx.press(3, 3)
+		-- A moment in, before the ring's 0.12 s, the Ring is still hidden (a short tap never shows it).
+		task.wait(0.03)
+		local early = os.clock() - pressedAt
+		if early < RING_HIDDEN_UNTIL then
+			if ring.Visible then
+				problem(string.format("the Ring is visible %.3f s into a press, before 0.12 s", early))
+			end
+		else
+			note(string.format("the Ring could not be looked at before 0.12 s (%.3f s had passed)", early))
+		end
 		ctx.settle()
 		local press = events[1]
-		if type(press) ~= "table" or press.x ~= 3 or press.y ~= 3 then
-			problem(`ctx.press(3, 3) fired pressChanged with {tostring(press)}, expected x 3 and y 3`)
-		elseif
-			type(press.screenX) ~= "number"
-			or type(press.screenY) ~= "number"
-			or type(press.began) ~= "number"
-			or press.hold ~= 0.45
-		then
-			problem("the Press lacks screenX, screenY, began or hold = 0.45")
+		local pressWrong = pressProblem(press, 3, 3)
+		if pressWrong ~= nil then
+			problem(`ctx.press(3, 3): {pressWrong}`)
 		end
 		waitUntil(0.3, pressedAt)
 		if not ctx.visible(ring) then
@@ -412,10 +510,19 @@ return {
 		-- A hold on the crystal selects it, with uiSelect.
 		local selects = soundCount("uiSelect")
 		local heldAt = os.clock()
+		local holdEvents = #events
 		ctx.press(3, 5)
 		waitUntil(0.55, heldAt)
 		ctx.release(3, 5)
 		ctx.settle()
+		-- The second press is on another row of the same column, so a Press with x and y swapped shows here.
+		local holdWrong = pressProblem(events[holdEvents + 1], 3, 5)
+		if holdWrong ~= nil then
+			problem(`ctx.press(3, 5): {holdWrong}`)
+		end
+		if #events ~= holdEvents + 2 or events[#events] ~= "nil" then
+			problem(`the hold on (3,5) fired pressChanged {#events - holdEvents} times, expected a Press and then nil`)
+		end
 		local sx, sy = BuildController.selection()
 		if sx ~= 3 or sy ~= 5 then
 			problem(`a hold on the crystal at (3,5) selected {tostring(sx)},{tostring(sy)}`)
@@ -429,6 +536,45 @@ return {
 			problem("the Ring is visible at rest after the second hold")
 		end
 
+		-- 4b. A purchase the server refuses flashes its tile red with refuse (send's branch, not tapTile's): the crystal
+		-- tool on an empty tile while the starter has less Glow than any crystal costs. Nothing changes in the yard.
+		local starter = SessionController.session()
+		local okGlow, glowNow = pcall(SessionController.glow)
+		local freeX, freeY = nil, nil
+		if starter ~= nil then
+			local size = starter.data.yardSize
+			for y = 1, size do
+				for x = 1, size do
+					local key = BeamSim.key(x, y)
+					if
+						freeX == nil
+						and not (x == 3 and y == 3)
+						and starter.pieces[key] == nil
+						and YardGen.isFree(starter.terrain, size, x, y)
+					then
+						freeX, freeY = x, y
+					end
+				end
+			end
+		end
+		if not okGlow or type(glowNow) ~= "number" or glowNow >= Balance.crystal.baseCost then
+			problem(`the starter has Glow {tostring(glowNow)}, not less than a crystal's {Balance.crystal.baseCost}`)
+		elseif freeX == nil or freeY == nil then
+			problem("the starter yard has no empty free tile besides (3,3)")
+		else
+			local refusals = soundCount("refuse")
+			local layoutAtStart = plot:GetAttribute("Layout")
+			BuildController.setTool("crystal")
+			ctx.tap(freeX, freeY)
+			BuildController.setTool("mirror")
+			if soundCount("refuse") ~= refusals + 1 then
+				problem(`a crystal the starter cannot afford, tapped on ({freeX},{freeY}), did not log refuse once`)
+			end
+			if plot:GetAttribute("Layout") ~= layoutAtStart then
+				problem(`a refused crystal changed the layout to {tostring(plot:GetAttribute("Layout"))}`)
+			end
+		end
+
 		-- 5. The tap that places the first mirror. ----------------------------------------------------------------
 		-- Frames run as on a device: a Heartbeat every 0.02 s from a side thread, which also notes when the Ghost goes.
 		-- They start 0.6 s before the tap, so OnboardingController's 2 Hz poll is in its own rhythm, not lined up with it.
@@ -437,6 +583,16 @@ return {
 		local framesOn = true
 		local tappedAt: number? = nil
 		local goneAt: number? = nil
+		-- The ghost has the mirror's own shape, so it must leave as the mirror arrives, not a poll later:
+		-- OnboardingController re-asks on SessionController.changed. This handler, connected after it, looks at the
+		-- first session that holds the mirror on (3,3).
+		local ghostsWithMirror: number? = nil
+		local mirrorKey = BeamSim.key(3, 3)
+		local watch = SessionController.changed:connect(function(session: any)
+			if ghostsWithMirror == nil and session ~= nil and session.pieces[mirrorKey] ~= nil then
+				ghostsWithMirror = #ghosts()
+			end
+		end)
 		task.spawn(function()
 			while framesOn do
 				world.fireHeartbeat()
@@ -467,6 +623,12 @@ return {
 		waitUntil(0.75, tappedAt :: number)
 		framesOn = false
 		task.wait(0.05)
+		watch:disconnect()
+		if ghostsWithMirror == nil then
+			problem("SessionController.changed never brought a session with the mirror on (3,3)")
+		elseif ghostsWithMirror ~= 0 then
+			problem(`the Ghost was still drawn ({ghostsWithMirror}) when the session with the mirror on (3,3) arrived`)
+		end
 		local gone = goneAt
 		if gone == nil then
 			problem("the Ghost is still there 0.75 s after the tap that placed the mirror")
@@ -542,8 +704,9 @@ return {
 			ctx.tap(rockX, rockY)
 			if soundCount("refuse") ~= refusals + 1 then
 				problem(`a tap on the rock or geode at ({rockX},{rockY}) did not log refuse once`)
+			else
+				note(`refuse logged for a tap on ({rockX},{rockY}) (the starter's 5 x 5 has a geode there and no rock)`)
 			end
-			note(`refuse logged for a tap on ({rockX},{rockY}) (the starter's 5 x 5 has a geode there and no rock)`)
 		end
 	end,
 }

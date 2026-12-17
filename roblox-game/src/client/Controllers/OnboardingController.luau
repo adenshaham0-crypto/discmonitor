@@ -5,7 +5,8 @@
 -- the cue's context (t: seconds since start; idle: seconds since the last UserInputService.InputBegan; glow and
 -- lifetimeGlow from SessionController) and calls Onboarding.cue on the mirror session. When the cue's id|x|y|o
 -- changes it calls YardRenderer.setCue, which draws `Client/Ghost`. In round mode the cue is nil, at once on the mode
--- change and on every poll. There are no words anywhere (U6): the hint is the ghost piece and its pulsing ring.
+-- change and on every poll. A new mirror session (SessionController.changed) also polls at once, so the ghost leaves
+-- with the tap that fills its tile. There are no words anywhere (U6): the hint is the ghost piece and its pulsing ring.
 --
 -- Nothing here touches a player, the camera or input when the module is required; init and start are idempotent and
 -- never throw, and nothing waits for SessionController or the plot: a poll without them shows no cue.
@@ -97,7 +98,9 @@ function OnboardingController.init()
 	end)
 end
 
--- Starts the clock of `t`, polls once now, then twice a second on Heartbeat; a mode change polls at once.
+-- Starts the clock of `t`, polls once now, then twice a second on Heartbeat. A mode change polls at once, and so
+-- does a new mirror session: the tap that places the first mirror removes the ghost in the same frame that draws the
+-- mirror, instead of up to a poll later (the ghost has the mirror's own shape, and the two would overlap).
 function OnboardingController.start()
 	if started then
 		return
@@ -106,6 +109,9 @@ function OnboardingController.start()
 	OnboardingController.init()
 	startedAt = os.clock()
 	RoundController.modeChanged:connect(function()
+		update()
+	end)
+	SessionController.changed:connect(function()
 		update()
 	end)
 	Kit.connect(RunService, "Heartbeat", onHeartbeat)
