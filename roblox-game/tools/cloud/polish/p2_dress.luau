@@ -11,8 +11,15 @@
 --   the two sleeves meet at the mirror where YardDress.sleeveEnds puts them, no IgniteRing or sun-dot is left, a bead
 --   ran, the lit Core has its Motes and breathes again at rest 1, its caps are Neon in mix(tier, beam, 0.55), the
 --   MirrorGlint_3_3 is a Neon 0.3 x 2.8 x 0.5 at transparency 0.2, and Client.Pieces and Client.Beam still hold
---   Lune's YardBlueprint counts.
---   GlowyardTier "low" and refresh(): 22 dress parts and no sleeves.
+--   Lune's YardBlueprint counts. The Fx overlay is given the AbsolutePosition and AbsoluteSize a full-screen
+--   ScreenGui has on a phone with a cutout (it spreads past the safe area that Camera.ViewportSize measures), and
+--   each of the 3 sun-dots starts within 2 px of its crystal top's Camera:WorldToScreenPoint, in that same GUI space.
+--   The tier steps down as the governor steps it (SceneController.setTier("low"), then DressController's 1 Hz poll
+--   rebuilds the Dress): no infinite tween is left live on a destroyed instance (the pulse's renewed breathing goes
+--   with the old Dress), and the Dress's live infinite tweens stay within section 6's cap (2 per lit crystal, 1 per
+--   mirror glint, the Corona). The check counts tweens by wrapping the stand-in's TweenService:Create, with the
+--   engine's rule that a newer tween on a property cancels the older one. Then 22 dress parts and no sleeves, and
+--   refresh() keeps 22.
 --   A round started as dryrun_round1 starts one (skip 40 s, beat, Play): the Trim is `arena` and the gold cage stays
 --   hidden on the rebuilt Base, and the only event is a swap; after Done and Home the Trim is `trim` again, the cage
 --   hidden, and the only event a swap. Then the first edit at home (a tap that flips the mirror) gives `flipped`, no
@@ -27,6 +34,18 @@ local YardBlueprint = require("../../../src/shared/World/YardBlueprint")
 local YardDress = require("../../../src/shared/World/YardDress")
 
 local WAIT_SECONDS = 1.3
+-- The Fx overlay as a full-screen ScreenGui (ScreenInsets None) sits on a phone with a cutout: Camera.ViewportSize
+-- is the device safe area (the stand-in's VIEWPORT, whose top left the stand-in's WorldToScreenPoint measures from),
+-- and the overlay spreads past it by these many pixels on the left, top, right and bottom.
+local INSET_LEFT, INSET_TOP, INSET_RIGHT, INSET_BOTTOM = 48, 12, 24, 20
+-- How far (px) a sun-dot may start from its crystal's projected point.
+local DOT_SLACK = 2
+-- The sun-dots of one newly lit crystal (spec 2.5).
+local DOTS_PER_CRYSTAL = 3
+-- The longest the 1 Hz poll may take to see a tier change, and the time after the rebuild by which the glint's
+-- repeating sweep has taken over from its first one (GLINT_SWEEP plus the rest guard).
+local POLL_WAIT = 2.5
+local SETTLE_AFTER_REBUILD = 1.4
 
 return {
 	name = "p2_dress",
@@ -38,7 +57,9 @@ return {
 		local DressController = ctx.clientModule("Controllers.DressController")
 		local FxController = ctx.clientModule("Controllers.FxController")
 		local RoundController = ctx.clientModule("Controllers.RoundController")
+		local SceneController = ctx.clientModule("Controllers.SceneController")
 		local SessionController = ctx.clientModule("Controllers.SessionController")
+		local YardRenderer = ctx.clientModule("Controllers.YardRenderer")
 		if plot == nil then
 			problem("no Plot1")
 			return
@@ -213,6 +234,105 @@ return {
 				end
 			end
 		end
+		-- The top of crystal (x, y) on the screen, in the GUI space (Camera:WorldToScreenPoint): its highest cap's
+		-- top above the tile centre, where FxController starts the burst and the sun-dots. Nil without caps.
+		local function crystalScreenPoint(x: number, y: number): any
+			local top: number? = nil
+			for _, cap in dressNamed(`Cap_{x}_{y}`) do
+				local capTop = cap.CFrame.Y + cap.Size.Y / 2
+				if top == nil or capTop > top then
+					top = capTop
+				end
+			end
+			if top == nil then
+				return nil
+			end
+			local ground = YardRenderer.tileToWorld(plot, x, y)
+			return ctx.camera:WorldToScreenPoint(ctx.roblox.Vector3.new(ground.X, top, ground.Z))
+		end
+		-- Lune hands out a new userdata for the same instance on each read: instances are compared with ==.
+		local function same(a: any, b: any): boolean
+			local ok, equal = pcall(function(): boolean
+				return a == b
+			end)
+			return ok and equal == true
+		end
+		local function inside(instance: any, root: any): boolean
+			local ok, within = pcall(function(): boolean
+				return root ~= nil and instance:IsDescendantOf(root)
+			end)
+			return ok and within == true
+		end
+
+		-- Every tween the client creates from here on, as the engine would run it: Play starts it; Cancel, or a newer
+		-- tween playing on one of its properties of the same instance, ends it (TweenService: the initial tween is
+		-- cancelled and overwritten). `infinite`: RepeatCount -1.
+		type TweenRecord = { instance: any, keys: { string }, infinite: boolean, live: boolean }
+		local tweenLog: { TweenRecord } = {}
+		local tweenService = ctx.client.env.game:GetService("TweenService")
+		local createTween = tweenService.Create
+		local function repeatCount(info: any): number
+			local ok, count = pcall(function(): any
+				if type(info) == "table" and info.args ~= nil then
+					return info.args[4]
+				end
+				return info.RepeatCount
+			end)
+			return if ok and type(count) == "number" then count else 0
+		end
+		local function overlaps(a: { string }, b: { string }): boolean
+			for _, key in a do
+				if table.find(b, key) ~= nil then
+					return true
+				end
+			end
+			return false
+		end
+		tweenService.Create = function(self: any, instance: any, info: any, goal: any): any
+			local tween = createTween(self, instance, info, goal)
+			local record: TweenRecord =
+				{ instance = instance, keys = {}, infinite = repeatCount(info) < 0, live = false }
+			for key in goal do
+				table.insert(record.keys, key)
+			end
+			table.insert(tweenLog, record)
+			local play, cancel = tween.Play, tween.Cancel
+			tween.Play = function(...: any)
+				play(...)
+				for _, other in tweenLog do
+					if
+						other ~= record
+						and other.live
+						and overlaps(other.keys, record.keys)
+						and same(other.instance, instance)
+					then
+						other.live = false
+					end
+				end
+				record.live = true
+			end
+			tween.Cancel = function(...: any)
+				cancel(...)
+				record.live = false
+			end
+			return tween
+		end
+		local function stopRecordingTweens()
+			tweenService.Create = createTween
+		end
+		-- The infinite tweens made on `instance`, and how many of them are live.
+		local function liveLoopsOn(instance: any): (number, number)
+			local all, live = 0, 0
+			for _, record in tweenLog do
+				if record.infinite and same(record.instance, instance) then
+					all += 1
+					if record.live then
+						live += 1
+					end
+				end
+			end
+			return all, live
+		end
 
 		-- 1. Start both controllers after boot. -----------------------------------------------------------------------
 		player:SetAttribute("GlowyardTier", "medium")
@@ -241,8 +361,36 @@ return {
 		if #FxController.lastEvents() ~= 0 then
 			problem(`FxController.start() played events: {kinds()}`)
 		end
+		-- The Fx overlay as the engine lays out a full-screen ScreenGui on a phone with a cutout (Lune has no layout:
+		-- the check writes the two read-only properties the engine would compute).
+		local fxOverlay = ctx.playerGui and ctx.playerGui:FindFirstChild("Fx")
+		local overlayCorner: any, overlaySize: any = nil, nil
+		local okInset = pcall(function()
+			local viewport = ctx.Standin.VIEWPORT
+			overlayCorner = ctx.roblox.Vector2.new(-INSET_LEFT, -INSET_TOP)
+			overlaySize =
+				ctx.roblox.Vector2.new(viewport[1] + INSET_LEFT + INSET_RIGHT, viewport[2] + INSET_TOP + INSET_BOTTOM)
+			fxOverlay.AbsolutePosition = overlayCorner
+			fxOverlay.AbsoluteSize = overlaySize
+		end)
+		if not okInset then
+			problem("could not give the Fx overlay an inset AbsolutePosition and AbsoluteSize")
+		end
 
 		-- 2. The first mirror. ------------------------------------------------------------------------------------------
+		-- Each sun-dot's Position as it is made (Kit.new), before any Heartbeat moves it, and the lit crystal's
+		-- projected top at that moment.
+		local dotStarts: { { position: any, expected: any } } = {}
+		local kitNew = Kit.new
+		Kit.new = function(className: string, ...: any): any
+			local made = kitNew(className, ...)
+			pcall(function()
+				if made.Name == "Dot" then
+					table.insert(dotStarts, { position = made.Position, expected = crystalScreenPoint(3, 5) })
+				end
+			end)
+			return made
+		end
 		local emittedBefore = world.emitted
 		local soundsFrom = os.clock()
 		world.fireRenderStep()
@@ -284,6 +432,36 @@ return {
 			ringsSeen = math.max(ringsSeen, rings)
 		end
 		ctx.beat()
+		Kit.new = kitNew
+
+		-- The sun-dots start on their crystal, in the overlay's own space: the dot's centre (Position over the
+		-- overlay's AbsoluteSize, from its AbsolutePosition) is the crystal top's WorldToScreenPoint.
+		if #dotStarts ~= DOTS_PER_CRYSTAL then
+			problem(`{#dotStarts} sun-dots flew for the one newly lit crystal, expected {DOTS_PER_CRYSTAL}`)
+		end
+		if okInset then
+			local worst, worstText = -1, ""
+			for index, start in dotStarts do
+				local position, expected = start.position, start.expected
+				if expected == nil then
+					worst, worstText = math.huge, `sun-dot {index}: the lit crystal (3, 5) has no caps to project`
+					break
+				end
+				local px = overlayCorner.X + position.X.Scale * overlaySize.X + position.X.Offset
+				local py = overlayCorner.Y + position.Y.Scale * overlaySize.Y + position.Y.Offset
+				local off = math.max(math.abs(px - expected.X), math.abs(py - expected.Y))
+				if off > worst then
+					worst = off
+					worstText =
+						`sun-dot {index} starts at ({math.round(px)}, {math.round(py)}) px, {math.round(off)} px from its crystal's projected point ({math.round(
+							expected.X
+						)}, {math.round(expected.Y)}), on an overlay at ({-INSET_LEFT}, {-INSET_TOP})`
+				end
+			end
+			if worst > DOT_SLACK then
+				problem(worstText)
+			end
+		end
 
 		if dressParts() ~= 23 then
 			problem(`after the mirror the Dress has {dressParts()} parts, expected 23`)
@@ -410,14 +588,93 @@ return {
 			)
 		end
 
-		-- 3. Low tier. ----------------------------------------------------------------------------------------------------
-		player:SetAttribute("GlowyardTier", "low")
-		DressController.refresh()
+		-- 3. Low tier, as the governor steps down. -------------------------------------------------------------------
+		-- The pulse has handed the lit Core's light back to its breathing: the Dress's own loop and the renewed one
+		-- were made on it, and one is live.
+		local medium = folder("Dress")
+		local made, live = liveLoopsOn(light)
+		if light == nil or made < 2 or live ~= 1 then
+			problem(
+				`before the tier change the lit Core's light has {made} infinite tweens ({live} live), expected its breathing renewed after the pulse (2 or more, 1 live)`
+			)
+		end
+		-- SceneController.setTier writes the attribute (tierChanged fires at once); DressController's 1 Hz poll
+		-- rebuilds the Dress up to a second later.
+		SceneController.setTier("low", "p2_dress")
+		local stepped = os.clock()
+		while same(folder("Dress"), medium) and os.clock() - stepped < POLL_WAIT do
+			world.fireHeartbeat()
+			task.wait(0.05)
+		end
+		if same(folder("Dress"), medium) then
+			problem(`the poll did not rebuild the Dress within {POLL_WAIT} s of setTier("low")`)
+		end
+		local rebuilt = os.clock()
+		while os.clock() - rebuilt < SETTLE_AFTER_REBUILD do
+			world.fireHeartbeat()
+			task.wait(0.05)
+		end
+		-- No infinite tween outlives its instance; the Dress's live ones (and any left on a destroyed instance) stay
+		-- within section 6's cap.
+		local lowDress = folder("Dress")
+		local gone: { string } = {}
+		local owned = 0
+		for _, record in tweenLog do
+			if not (record.infinite and record.live) then
+				continue
+			end
+			if not inside(record.instance, ctx.dataModel) then
+				table.insert(gone, table.concat(record.keys, "+"))
+				owned += 1
+			elseif inside(record.instance, lowDress) then
+				owned += 1
+			end
+		end
+		if #gone > 0 then
+			problem(
+				`after the poll's rebuild on low, {#gone} infinite tweens are still live on destroyed instances ({table.concat(
+					gone,
+					", "
+				)})`
+			)
+		end
+		local litCount = 0
+		local lowSession = SessionController.session()
+		if lowSession ~= nil then
+			for key in lowSession.result.pay do
+				local piece = lowSession.pieces[key]
+				if piece ~= nil and piece.kind == "crystal" then
+					litCount += 1
+				end
+			end
+		end
+		local glintCount = 0
+		if lowDress ~= nil then
+			for _, item in lowDress:GetChildren() do
+				if string.match(item.Name, "^MirrorGlint_") then
+					glintCount += 1
+				end
+			end
+		end
+		local coronaCount = if lowDress ~= nil and lowDress:FindFirstChild("Corona") ~= nil then 1 else 0
+		local cap = 2 * litCount + glintCount + coronaCount
+		if owned > cap then
+			problem(
+				`after the poll's rebuild on low, {owned} infinite tweens are live on the Dress or destroyed instances, over the cap {cap} (2 x {litCount} lit, {glintCount} glints, {coronaCount} Corona)`
+			)
+		end
+		stopRecordingTweens()
+		note(`low: {owned} live infinite tweens on the Dress (cap {cap}), {#gone} on destroyed instances`)
 		if dressParts() ~= 22 then
 			problem(`on low the Dress has {dressParts()} parts, expected 22`)
 		end
 		if sleeves() ~= 0 or DressController.sleeve(1) ~= nil then
 			problem(`on low there are {sleeves()} sleeves, expected none`)
+		end
+		-- refresh() rebuilds at once, at the tier the attribute names.
+		DressController.refresh()
+		if dressParts() ~= 22 then
+			problem(`after refresh() on low the Dress has {dressParts()} parts, expected 22`)
 		end
 
 		-- 4. A round, as dryrun_round1 starts one, then Done and Home. -----------------------------------------------

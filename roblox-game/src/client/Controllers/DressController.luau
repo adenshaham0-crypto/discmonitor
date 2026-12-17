@@ -10,7 +10,9 @@
 --     so that the corner is covered once (YardDress.sleeveEnds);
 --   * motes: a `Motes` ParticleEmitter on the Core of the first params.motes lit crystals (tier, then key);
 --   * breathing, through Kit.loop (TweenService, no Lua per frame): each lit crystal's Core light and outer halo,
---     the corona; and each mirror's glint sweeps along its glass (one way, then a pause; the first sweep at once);
+--     the corona; and each mirror's glint sweeps along its glass (one way, then a pause; the first sweep at once).
+--     FxController's ignition pulse takes a Core light's Brightness over, and relight() then breathes it again with
+--     a loop the Dress owns, so every rebuild stops it with the rest (a tier change rebuilds without a drawing);
 --   * the bead: a `Bead` ball in `Client/Fx` that runs the beam from the Sunseed every 2 s (medium and high).
 -- The server's Base is skinned locally: its 4 gold SunseedCage parts get LocalTransparencyModifier 1 (the brass cage
 -- of the dress stands in for them) and its 4 Trim parts take `arena` in round mode and `trim` at home. These are the
@@ -23,7 +25,8 @@
 -- by BlueprintBuilder; the Attachments, Beams and ParticleEmitters hang on parts it made. Every handler is guarded:
 -- a failure is swallowed, never thrown into a Signal. Requiring this module touches no player, camera or PlayerGui.
 --
--- API: init, start (idempotent; builds at once when YardRenderer.lastDraw exists), dress(), sleeve(n), refresh().
+-- API: init, start (idempotent; builds at once when YardRenderer.lastDraw exists), dress(), sleeve(n), refresh(),
+-- relight(light, key).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -366,6 +369,17 @@ local function sweep(part: BasePart, from: CFrame, to: CFrame, rest: CFrame): Ki
 	return handle :: Kit.LoopHandle
 end
 
+-- The breathing of lit crystal `key`'s Core light, out of step with its neighbours by its key.
+local function breatheCore(light: Instance, key: number): Kit.LoopHandle
+	return Kit.loop(
+		light,
+		CRYSTAL_BREATH,
+		{ Brightness = CORE_PEAK },
+		{ Brightness = CORE_REST },
+		(key % 7) * BREATH_STEP
+	)
+end
+
 local function startLoops(model: Model, lit: { number })
 	for _, key in lit do
 		local x, y = BeamSim.xy(key)
@@ -373,10 +387,7 @@ local function startLoops(model: Model, lit: { number })
 		local core = model:FindFirstChild(`Core_{x}_{y}`)
 		local light = if core ~= nil then core:FindFirstChildOfClass("PointLight") else nil
 		if light ~= nil then
-			table.insert(
-				loops,
-				Kit.loop(light, CRYSTAL_BREATH, { Brightness = CORE_PEAK }, { Brightness = CORE_REST }, delayTime)
-			)
+			table.insert(loops, breatheCore(light, key))
 		end
 		local halo = model:FindFirstChild(`HaloOuter_{x}_{y}`)
 		if halo ~= nil then
@@ -616,6 +627,20 @@ end
 -- Rebuilds the dress now, for the current drawing and the tier the attribute names now.
 function DressController.refresh()
 	guarded(rebuild)
+end
+
+-- Breathes `light`, the Core PointLight of lit crystal `key`, again after FxController's ignition pulse (a tween of
+-- the Brightness cancelled the Dress's own loop on it). The new loop joins the Dress's loops, so the next build
+-- stops it with the rest: a drawing, refresh() and the poll's tier rebuild alike. A light that is not in the current
+-- Dress (it was rebuilt during the pulse) is left alone.
+function DressController.relight(light: PointLight, key: number)
+	guarded(function()
+		local model = dressModel
+		if model == nil or model.Parent == nil or not light:IsDescendantOf(model) then
+			return
+		end
+		table.insert(loops, breatheCore(light, key))
+	end)
 end
 
 return DressController
