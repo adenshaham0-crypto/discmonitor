@@ -7,7 +7,8 @@
 -- yaw 0 and pitch 75 are the game camera's angles (YardView: it looks north, 75 degrees down). The renderer is
 -- orthographic and frames everything it draws, so a 640-stud sea would shrink the island to a speck. The view is
 -- chosen with the SCENERY_VIEW environment variable:
---   near (default)  the sea and its sheen trimmed to the band the glints and islets use; every other part as built.
+--   near (default)  the sea and its sheen trimmed to the band the glints, islets and underglow use; every other part
+--                   as built.
 --   full            every part exactly as built, the whole 640-stud sea included (a wide view).
 --   game            what an iPhone 16 (852 x 393, YardView.pose(5, 852 / 393)) shows through the game camera: every
 --                   part is moved and scaled about its centre by the camera's perspective (big flat blocks and the
@@ -67,11 +68,20 @@ local function scene(): Blueprint.Blueprint
 	return bp
 end
 
--- The sea and its sheen cut down to the band around the island that the glints and islets use.
+-- The sea and its sheen cut down to the band around the island that the glints, the islets and the underglow use.
+-- The glints and islets end 0.7·side south of the centre; the underglow disc (2·side across) reaches further, so the
+-- south edge is taken from the built disc, with a small margin, so the disc never hangs past the sea.
 local function near(full: Blueprint.Blueprint): Blueprint.Blueprint
 	local cx, cz, side = YardBlueprint.slab(SIZE)
+	local reach = 0.7 * side
+	for _, spec in full.parts do
+		if spec.name == "Underglow" then
+			-- An upright cylinder's size is { height, diameter, diameter }.
+			reach = math.max(reach, spec.size[3] / 2 + 0.05 * side)
+		end
+	end
 	local west, east = cx - 1.75 * side, cx + 1.75 * side
-	local north, south = cz - 1.15 * side, cz + 0.7 * side
+	local north, south = cz - 1.15 * side, cz + reach
 	local out = Blueprint.new()
 	for _, spec in full.parts do
 		local part = copy(spec)

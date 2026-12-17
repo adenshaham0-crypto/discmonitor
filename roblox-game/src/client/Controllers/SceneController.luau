@@ -62,7 +62,7 @@ local GRADE_SECONDS = 0.6
 -- a window drag, a load stall), and is judged as this long: Quality.sample averages over time, so one raw 3 s frame
 -- among 149 frames at 60 fps reads 27 fps and would step a phone down for the rest of the session, where section 6
 -- asks for 5 s and 150 frames below the floor. A device that really runs this slowly still reads under every floor
--- and steps. (A lead number, accepted by the lead after pass 1: build/polish/spec.md has none.)
+-- and steps. (Lead decision after pass 1: build/polish/spec.md section 12.)
 local PAUSE_FRAME = 0.25
 
 local SceneController = {}
