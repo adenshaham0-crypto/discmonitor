@@ -174,7 +174,7 @@ return function(t: TestKit.TestKit)
 		end)
 
 		t.it("tints caps by the tier when lit and by beam alone when unlit", function()
-			-- c3@5,5 and c2@3,4 are lit, c1@1,1 is not (see the maxDress layout below).
+			-- c3@5,5, c2@3,4 and c1@4,5 are lit, c1@1,1 is not (see the maxDress layout below).
 			local bp = dressOf(open("c1@1,1;m1@3,3;c2@3,4;m1@3,5;c1@4,5;c3@5,5"), Quality.PARAMS.high)
 			for _, lit in
 				{ { name = "Cap_5_5", tier = 3 }, { name = "Cap_3_4", tier = 2 }, { name = "Cap_4_5", tier = 1 } }
