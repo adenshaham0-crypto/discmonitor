@@ -14,6 +14,8 @@
 --   Lune's YardBlueprint counts. The Fx overlay is given the AbsolutePosition and AbsoluteSize a full-screen
 --   ScreenGui has on a phone with a cutout (it spreads past the safe area that Camera.ViewportSize measures), and
 --   each of the 3 sun-dots starts within 2 px of its crystal top's Camera:WorldToScreenPoint, in that same GUI space.
+--   The stand-in has no top bar to tell WorldToScreenPoint from WorldToViewportPoint, so FxController's source is
+--   read: its sunDots calls WorldToScreenPoint, and no WorldToViewportPoint before the overlay's Absolute reads.
 --   The tier steps down as the governor steps it (SceneController.setTier("low"), then DressController's 1 Hz poll
 --   rebuilds the Dress): no infinite tween is left live on a destroyed instance (the pulse's renewed breathing goes
 --   with the old Dress), and the Dress's live infinite tweens stay within section 6's cap (2 per lit crystal, 1 per
@@ -461,6 +463,58 @@ return {
 			if worst > DOT_SLACK then
 				problem(worstText)
 			end
+		end
+		-- Which projection the start comes from. In the engine Camera:WorldToScreenPoint counts the top bar (the GUI
+		-- space of AbsolutePosition) and WorldToViewportPoint does not, so a start taken from WorldToViewportPoint
+		-- would sit one top bar low. The stand-in's two are one projection with no inset, and Lune 0.10 refuses to
+		-- implement a Camera method twice, so the dots above cannot tell them apart: the check reads the source
+		-- FxController runs instead. In sunDots (comments left out), WorldToScreenPoint is called, and
+		-- WorldToViewportPoint is not called before the last read of the overlay's AbsolutePosition or AbsoluteSize
+		-- (the ViewportSize fallback after them may use it).
+		local fxSource: string? = nil
+		pcall(function()
+			local module =
+				ctx.dataModel:GetService("StarterPlayer").StarterPlayerScripts.Client.Controllers.FxController
+			if type(module.Source) == "string" then
+				fxSource = module.Source
+			end
+		end)
+		local function projectionProblem(source: string?): string?
+			if source == nil then
+				return "could not read FxController's source"
+			end
+			local code = string.gsub(source, "%-%-[^\n]*", "")
+			local first = string.find(code, "local function sunDots(", 1, true)
+			if first == nil then
+				return "FxController has no local function sunDots"
+			end
+			local last = string.find(code, "\nend\n", first, true)
+			local body = string.sub(code, first, last or #code)
+			if string.find(body, ":WorldToScreenPoint(", 1, true) == nil then
+				return "FxController's sunDots never calls Camera:WorldToScreenPoint"
+			end
+			local lastRead: number? = nil
+			local from = 1
+			while true do
+				local at = string.find(body, ".Absolute", from, true)
+				if at == nil then
+					break
+				end
+				lastRead = at
+				from = at + 1
+			end
+			if lastRead == nil then
+				return "FxController's sunDots never reads the overlay's AbsolutePosition or AbsoluteSize"
+			end
+			local viewport = string.find(body, ":WorldToViewportPoint(", 1, true)
+			if viewport ~= nil and viewport < lastRead then
+				return "FxController's sunDots calls Camera:WorldToViewportPoint before it reads the overlay's AbsolutePosition and AbsoluteSize: the start would sit one top bar low in the engine (WorldToScreenPoint counts the GUI inset)"
+			end
+			return nil
+		end
+		local projectionText = projectionProblem(fxSource)
+		if projectionText ~= nil then
+			problem(projectionText)
 		end
 
 		if dressParts() ~= 23 then
