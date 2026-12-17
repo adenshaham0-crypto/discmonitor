@@ -133,6 +133,9 @@ Balance.multiplier = {
 Balance.firstMinute = {
 	-- When the first star ever lands. It waits until it is caught.
 	starAt = 45,
+	-- The ghost mirror of the first-minute hint (Onboarding.cue rule 1, polish pass 1): the tile and orientation
+	-- ("\") of the first mirror that lights the starter crystal.
+	ghost = { x = 3, y = 3, o = 1 },
 }
 
 Balance.star = {

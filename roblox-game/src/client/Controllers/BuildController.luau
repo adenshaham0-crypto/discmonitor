@@ -65,6 +65,15 @@
 --
 -- Built in chunk 2: everything in 4.5 except the star branch. Chunk 3 adds the crystal tool's bar, chunk 4
 -- the expanding view (pose already follows yardSize), chunk 5 the star and Ready.
+--
+-- Polish pass 1 (D57, build/polish/spec.md 3.4) adds feedback and framing and changes no verb: taps still act on
+-- release and holds are still decided on release at HOLD_SECONDS.
+--   * pressChanged fires a Press when a press begins over a tile (the same moment the tile lights), and nil when it
+--     ends; HoldRing draws the hold's progress from it;
+--   * Yard View frames the yard between the HUD's columns: YardView.poseClear with HudLayout.innerEdges of the
+--     viewport's width. On a phone that is YardView.pose's own table, so the camera is exactly as before;
+--   * a refusal that flashes a tile red also plays `refuse`, and a hold that selects a piece plays `uiSelect`
+--     (Kit.playSound).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -74,6 +83,7 @@ local Workspace = game:GetService("Workspace")
 local BeamSim = require(ReplicatedStorage.Shared.Logic.BeamSim)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local Guard = require(ReplicatedStorage.Shared.Util.Guard)
+local HudLayout = require(ReplicatedStorage.Shared.Config.HudLayout)
 local Layout = require(ReplicatedStorage.Shared.Logic.Layout)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local YardGen = require(ReplicatedStorage.Shared.Logic.YardGen)
@@ -82,9 +92,14 @@ local YardView = require(ReplicatedStorage.Shared.World.YardView)
 local RoundController = require(script.Parent.RoundController)
 local SessionController = require(script.Parent.SessionController)
 local YardRenderer = require(script.Parent.YardRenderer)
+local Kit = require(script.Parent.Parent.UI.Kit)
 
 -- A piece kind: "mirror" | "crystal" | "prism" | "lens" | "tunnel".
 export type Tool = string
+
+-- A press that began over tile (x, y) of the yard (pressChanged): screenX and screenY are InputObject.Position in
+-- pixels, began is os.clock() at InputBegan, hold is HOLD_SECONDS.
+export type Press = { x: number, y: number, screenX: number, screenY: number, began: number, hold: number }
 
 local RENDER_STEP_NAME = "GlowyardYardView"
 -- A press held this long or longer is a hold (contract 4.5).
@@ -100,6 +115,12 @@ local TOOLS: { [string]: boolean } = { mirror = true, crystal = true, prism = tr
 
 local BuildController = {}
 
+-- A press held this long or longer is a hold (the same value the release decides with).
+BuildController.HOLD_SECONDS = HOLD_SECONDS
+
+-- fire(press: Press) when a press begins over a tile of the yard in Yard View, fire(nil) when it ends (or another
+-- press that began outside the yard takes over, or Yard View is turned off).
+BuildController.pressChanged = Signal.new() :: Signal.Signal<Press?>
 -- fire(kind: Tool?) when the selected tool changes.
 BuildController.toolChanged = Signal.new() :: Signal.Signal<Tool?>
 -- fire(x: number?, y: number?) when the selected tile changes; nil, nil when the selection is cleared.
@@ -117,10 +138,12 @@ local started = false
 
 -- Presses in progress: os.clock() at InputBegan and the tile lit then (nil outside the yard). Keyed by the
 -- InputObject for a touch (each finger keeps its own), and by the string "mouse" for the left button.
-type Press = { at: number, x: number?, y: number? }
-local presses: { [any]: Press } = {}
+type HeldPress = { at: number, x: number?, y: number? }
+local presses: { [any]: HeldPress } = {}
 -- The press whose tile is lit (YardRenderer.press), if any.
 local litPress: any = nil
+-- True while the newest pressChanged was a Press, so the nil that ends it fires once.
+local pressShown = false
 -- The type of the last action `send` passed to SessionController.act, for the TAPMS line.
 local lastSent: string? = nil
 local lastRelease: { at: number, kind: Enum.UserInputType }? = nil
@@ -137,7 +160,7 @@ local purchaseMark = ""
 -- Bumped on every purchase, so a late timer cannot end a newer one.
 local purchaseToken = 0
 
--- The pose for the newest (size, aspect), so a still yard costs one table lookup per frame.
+-- The pose for the newest (size, aspect, viewport width), so a still yard costs one table lookup per frame.
 type Pose = { cframe: CFrame, fov: number }
 local poseKey: string? = nil
 local poseCache: Pose? = nil
@@ -166,13 +189,21 @@ local function reportTaps()
 	table.clear(tapTimings)
 end
 
-local function poseFor(size: number, aspect: number): Pose
-	local key = `{size}|{aspect}`
+-- The camera for a yard of `size` on a viewport `aspect` wide and `width` pixels across, framed between the HUD's
+-- columns (YardView.poseClear). A width not known yet (0) frames for the whole screen, as YardView.pose does.
+local function poseFor(size: number, aspect: number, width: number): Pose
+	local key = `{size}|{aspect}|{width}`
 	local cached = poseCache
 	if key == poseKey and cached ~= nil then
 		return cached
 	end
-	local pose = YardView.pose(size, aspect)
+	local pose: YardView.Pose
+	if width > 0 then
+		local left, right = HudLayout.innerEdges(width)
+		pose = YardView.poseClear(size, aspect, { left = left, right = right })
+	else
+		pose = YardView.pose(size, aspect)
+	end
 	local fresh: Pose = { cframe = CFrame.lookAt(vector(pose.eye), vector(pose.target)), fov = pose.fov }
 	poseKey, poseCache = key, fresh
 	return fresh
@@ -193,7 +224,7 @@ local function frameYard()
 	end
 	local viewport = camera.ViewportSize
 	local aspect = if viewport.Y > 0 then viewport.X / viewport.Y else FALLBACK_ASPECT
-	local pose = poseFor(session.data.yardSize, aspect)
+	local pose = poseFor(session.data.yardSize, aspect, viewport.X)
 	camera.CFrame = YardRenderer.origin(plot) * pose.cframe
 	camera.FieldOfView = pose.fov
 end
@@ -281,6 +312,7 @@ local function send(action: { [string]: any }, x: number, y: number): Game.Outco
 	end
 	if not outcome.ok then
 		YardRenderer.flash(x, y, "bad")
+		Kit.playSound("refuse")
 	elseif action.type == "place" then
 		YardRenderer.flash(x, y, "good")
 	end
@@ -338,14 +370,38 @@ local function onInputBegan(input: InputObject, gameProcessedEvent: boolean)
 	if key == nil then
 		return
 	end
-	local press: Press = { at = os.clock() }
+	local press: HeldPress = { at = os.clock() }
 	presses[key] = press
 	if yardViewOn then
 		-- Light the tile at once; the action waits for the release (a long press is a hold) and is on this tile.
-		local x, y = tileAtScreen(input.Position)
+		local position = input.Position
+		local x, y = tileAtScreen(position)
 		press.x, press.y = x, y
 		YardRenderer.press(x, y)
 		litPress = if x ~= nil then key else nil
+		if x ~= nil and y ~= nil then
+			pressShown = true
+			BuildController.pressChanged:fire({
+				x = x,
+				y = y,
+				screenX = position.X,
+				screenY = position.Y,
+				began = press.at,
+				hold = HOLD_SECONDS,
+			})
+		elseif pressShown then
+			-- As the lit tile went dark, so does the press it showed.
+			pressShown = false
+			BuildController.pressChanged:fire(nil)
+		end
+	end
+end
+
+-- Ends the shown press, if any (pressChanged fires nil once).
+local function endShownPress()
+	if pressShown then
+		pressShown = false
+		BuildController.pressChanged:fire(nil)
 	end
 end
 
@@ -359,6 +415,7 @@ local function onInputEnded(input: InputObject, gameProcessedEvent: boolean)
 	if litPress ~= nil and litPress == key then
 		litPress = nil
 		YardRenderer.press(nil, nil)
+		endShownPress()
 	end
 	if press == nil or gameProcessedEvent or not yardViewOn then
 		return
@@ -495,6 +552,7 @@ function BuildController.tapTile(x: number, y: number)
 	setSelection(nil, nil)
 	if session.terrain.rocks[key] or isGeode(session, key) then
 		YardRenderer.flash(x, y, "bad")
+		Kit.playSound("refuse")
 	end
 end
 
@@ -508,6 +566,7 @@ function BuildController.holdTile(x: number, y: number)
 	local key = tileIn(session, x, y)
 	if key ~= nil and session.pieces[key] ~= nil then
 		setSelection(x, y)
+		Kit.playSound("uiSelect")
 	else
 		setSelection(nil, nil)
 	end
@@ -579,6 +638,7 @@ function BuildController.setYardView(on: boolean)
 		table.clear(tapTimings)
 		litPress = nil
 		YardRenderer.press(nil, nil)
+		endShownPress()
 		local camera = Workspace.CurrentCamera
 		if camera ~= nil then
 			camera.CameraType = Enum.CameraType.Custom

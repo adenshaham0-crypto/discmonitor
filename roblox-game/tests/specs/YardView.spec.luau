@@ -1,5 +1,6 @@
 --!strict
 local Balance = require("../../src/shared/Config/Balance")
+local HudLayout = require("../../src/shared/Config/HudLayout")
 local TestKit = require("../lib/TestKit")
 local YardBlueprint = require("../../src/shared/World/YardBlueprint")
 local YardView = require("../../src/shared/World/YardView")
@@ -30,6 +31,60 @@ local function tapAt(size: number, aspect: number, wx: number, wz: number): (num
 	local sx, sy = YardView.project(pose, aspect, { wx, YardView.PLANE_Y, wz })
 	local origin, direction = YardView.screenRay(pose, aspect, sx, sy)
 	return YardView.tileUnder(origin, direction, size)
+end
+
+-- Polish pass 1 (build/polish/spec.md 7.1, P4): the framing between the HUD's columns.
+-- Phones in landscape, where every pose already clears the HUD, and tablets (4:3, the 11" iPad, 16:10), where it
+-- does not.
+local PHONES = { { 667, 375 }, { 852, 393 }, { 900, 405 }, { 932, 430 } }
+local TABLETS = { { 1024, 768 }, { 1194, 834 }, { 1280, 800 } }
+
+local function edgesFor(width: number): YardView.Edges
+	local left, right = HudLayout.innerEdges(width)
+	return { left = left, right = right }
+end
+
+-- The pitch of a pose in degrees below the horizon.
+local function pitchOf(pose: YardView.Pose): number
+	local dy = pose.eye[2] - pose.target[2]
+	local dz = pose.eye[3] - pose.target[3]
+	return math.deg(math.atan2(dy, dz))
+end
+
+-- The tile a tap at (wx, wz) hits through the screen of `pose`, and where on the screen the point is.
+local function tapThrough(
+	pose: YardView.Pose,
+	size: number,
+	aspect: number,
+	wx: number,
+	wz: number
+): (number?, number?, number, number)
+	local sx, sy = YardView.project(pose, aspect, { wx, YardView.PLANE_Y, wz })
+	local origin, direction = YardView.screenRay(pose, aspect, sx, sy)
+	local x, y = YardView.tileUnder(origin, direction, size)
+	return x, y, sx, sy
+end
+
+-- The shortest on-screen side, in pixels, of the smallest tile seen through `pose` (YardView.tilePixels' measure for
+-- any pose).
+local function tilePixelsOf(pose: YardView.Pose, size: number, aspect: number, viewportHeight: number): number
+	local halfWidthPixels = aspect * viewportHeight / 2
+	local halfHeightPixels = viewportHeight / 2
+	local planeY = YardView.PLANE_Y
+	local smallest = math.huge
+	for y = 1, size do
+		for x = 1, size do
+			local west, north = YardBlueprint.tileCenter(x - 0.5, y - 0.5)
+			local east, south = YardBlueprint.tileCenter(x + 0.5, y + 0.5)
+			local nwX, nwY = YardView.project(pose, aspect, { west, planeY, north })
+			local neX = YardView.project(pose, aspect, { east, planeY, north })
+			local swX, swY = YardView.project(pose, aspect, { west, planeY, south })
+			local seX = YardView.project(pose, aspect, { east, planeY, south })
+			smallest =
+				math.min(smallest, math.min(neX - nwX, seX - swX) * halfWidthPixels, (nwY - swY) * halfHeightPixels)
+		end
+	end
+	return smallest
 end
 
 return function(t: TestKit.TestKit)
@@ -206,6 +261,104 @@ return function(t: TestKit.TestKit)
 		t.it("scales with the screen height", function()
 			t.expect(YardView.tilePixels(5, SMALL, 2 * SMALL_HEIGHT))
 				.toBeCloseTo(2 * YardView.tilePixels(5, SMALL, SMALL_HEIGHT), 1e-9)
+		end)
+
+		t.it("keeps 5x5 tiles at least 60 px on a 1024 x 768 tablet, framed or cleared", function()
+			local aspect = 1024 / 768
+			t.expect(YardView.tilePixels(5, aspect, 768)).toBeAtLeast(60)
+			t.expect(tilePixelsOf(YardView.poseClear(5, aspect, edgesFor(1024)), 5, aspect, 768)).toBeAtLeast(60)
+		end)
+	end)
+
+	t.describe("YardView.pose memo", function()
+		t.it("gives the same frozen table for the same size and aspect", function()
+			local pose = YardView.pose(6, SMALL)
+			t.expect(rawequal(pose, YardView.pose(6, SMALL))).toBe(true)
+			t.expect(rawequal(pose, YardView.pose(7, SMALL))).toBe(false)
+			t.expect(table.isfrozen(pose)).toBe(true)
+			t.expect(table.isfrozen(pose.eye)).toBe(true)
+			t.expect(table.isfrozen(pose.target)).toBe(true)
+			-- A screen not sized yet takes the default aspect, as before.
+			t.expect(rawequal(YardView.pose(5, 0), YardView.pose(5, 16 / 9))).toBe(true)
+		end)
+	end)
+
+	t.describe("YardView.clears and poseClear", function()
+		t.it("returns pose itself on phones, where every tile column already clears the HUD", function()
+			for _, screen in PHONES do
+				local aspect = screen[1] / screen[2]
+				local edges = edgesFor(screen[1])
+				for size = 5, 8 do
+					local pose = YardView.pose(size, aspect)
+					t.expect(YardView.clears(pose, aspect, size, edges)).toBe(true)
+					t.expect(rawequal(YardView.poseClear(size, aspect, edges), pose)).toBe(true)
+				end
+			end
+		end)
+
+		t.it("moves the camera on a 4:3 tablet, where the framed yard runs under the HUD", function()
+			local aspect = 1024 / 768
+			local edges = edgesFor(1024)
+			local pose = YardView.pose(5, aspect)
+			t.expect(YardView.clears(pose, aspect, 5, edges)).toBe(false)
+			t.expect(rawequal(YardView.poseClear(5, aspect, edges), pose)).toBe(false)
+		end)
+
+		t.it("clears the HUD on tablets with the same pitch and field of view, every tile tappable", function()
+			for _, screen in TABLETS do
+				local aspect = screen[1] / screen[2]
+				local edges = edgesFor(screen[1])
+				for size = 5, 8 do
+					local base = YardView.pose(size, aspect)
+					local pose = YardView.poseClear(size, aspect, edges)
+					t.expect(YardView.clears(pose, aspect, size, edges)).toBe(true)
+					t.expect(pose.fov).toBe(YardView.FOV)
+					t.expect(pitchOf(pose)).toBeCloseTo(YardView.PITCH, 1e-9)
+					-- Still looking straight north: eye and target on one world X.
+					t.expect(pose.eye[1]).toBeCloseTo(pose.target[1], 1e-9)
+					-- Pulled back along the view by at most 1.8 times pose()'s distance, never pushed in.
+					local function distance(p: YardView.Pose): number
+						local dx = p.eye[1] - p.target[1]
+						local dy = p.eye[2] - p.target[2]
+						local dz = p.eye[3] - p.target[3]
+						return math.sqrt(dx * dx + dy * dy + dz * dz)
+					end
+					local pull = distance(pose) / distance(base)
+					t.expect(pull).toBeAtLeast(1 - 1e-9)
+					t.expect(pull).toBeAtMost(1.8 + 1e-9)
+					for y = 1, size do
+						for x = 1, size do
+							local wx, wz = YardBlueprint.tileCenter(x, y)
+							local hitX, hitY, sx, sy = tapThrough(pose, size, aspect, wx, wz)
+							t.expect(hitX).toBe(x)
+							t.expect(hitY).toBe(y)
+							t.expect(math.abs(sx)).toBeAtMost(1)
+							t.expect(math.abs(sy)).toBeAtMost(1)
+						end
+					end
+				end
+			end
+		end)
+
+		t.it("does not count the porch, column 0", function()
+			-- A pose that frames the tiles exactly between the edges, with the porch beyond the left edge, clears.
+			local aspect = 1024 / 768
+			local edges = edgesFor(1024)
+			local pose = YardView.poseClear(5, aspect, edges)
+			local porchX = YardBlueprint.tileCenter(0, 5)
+			local _, south = YardBlueprint.tileCenter(5, 5.5)
+			local sx = YardView.project(pose, aspect, { porchX, YardView.PLANE_Y, south })
+			t.expect(sx).toBeLessThan(edges.left + HudLayout.CLEAR_PAD)
+			t.expect(YardView.clears(pose, aspect, 5, edges)).toBe(true)
+		end)
+
+		t.it("refuses tiles beyond either edge or behind the camera", function()
+			local pose = YardView.pose(5, SMALL)
+			t.expect(YardView.clears(pose, SMALL, 5, { left = -0.2, right = 1 })).toBe(false)
+			t.expect(YardView.clears(pose, SMALL, 5, { left = -1, right = 0.2 })).toBe(false)
+			local behind: YardView.Pose =
+				{ eye = { pose.eye[1], pose.eye[2], -100 }, target = { pose.eye[1], 0, -200 }, fov = YardView.FOV }
+			t.expect(YardView.clears(behind, SMALL, 5, { left = -100, right = 100 })).toBe(false)
 		end)
 	end)
 end
