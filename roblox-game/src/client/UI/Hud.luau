@@ -89,7 +89,8 @@ local REFRESH_SECONDS = 0.1
 -- RatePop: it fades over this long while it rises this share of the safe area's height (spec 3.3).
 local RATE_POP_SECONDS = 0.9
 local RATE_POP_RISE = 0.04
--- Where RatePop rests: under Rate at home, between the score bar's lowest caption and Points in a round.
+-- Where RatePop rests: under Rate at home, between the score bar's lowest caption and Points in a round (clear of both
+-- at rest; its rise takes it up into the bar's foot as it fades).
 local RATE_POP_HOME = UDim2.fromScale(0, 0.215)
 local RATE_POP_ROUND = UDim2.fromScale(0, 0.46)
 local RATE_POP_HEIGHT = 0.07
@@ -105,13 +106,15 @@ local HOMECOMING_WINDOW = 1.5
 -- chip at the top, the score bar, RatePop, Points, then Done. The timer sits at the top of the left column, not at the
 -- top centre of spec 3.3, where it covered part of the board's far row (lead decision after pass 1; the contract and
 -- Yard Toy U4 win). A tick letter or the "Pace" caption is centred on its line, so it reaches half its height (0.09 of
--- the bar) past the bar's top or bottom when its line sits there: the bar starts far enough under the chip, and
--- RatePop far enough under the bar, that neither is ever met. The selected-piece bar keeps the bottom 0.36 (from
--- 0.64), but a round shows only its Pick up, from about 0.827, so Done stays clear of it even where Kit's 44 px minimum
--- makes it taller than its share (a 280 px safe area: a 375 px phone under a 58 px top bar and a 21 px home inset).
--- The timer and Points are tall enough for the title role's maximum to bind (32 px on a 375 px phone under the top
--- bar), so they match Glow (spec 2.7). Laid out for 667 x 375, 852 x 393 and 1024 x 768; p3_hud checks it in pixels
--- on all three.
+-- the bar) past the bar's top or bottom when its line sits there: the bar starts far enough under the chip that the
+-- two never meet, and RatePop rests far enough under the bar to be clear of all it draws. That holds at rest only: as
+-- RatePop rises (RATE_POP_RISE) and fades, its box's top passes into the bar's foot. The selected-piece bar keeps the
+-- bottom 0.36 (from 0.64), but a round shows only its Pick up, from about 0.827, so Done stays clear of it even where
+-- Kit's 44 px minimum makes it taller than its share (a 280 px safe area: a 375 px phone under a 58 px top bar and a
+-- 21 px home inset); under the 36 px reference top bar Done's own share is 44 px or more on each screen it is laid out
+-- for, so the minimum does not stretch it there. The timer and Points are tall enough for the title role's maximum to
+-- bind under the reference top bar (32 px on a 375 px phone), so they match Glow (spec 2.7). Laid out for 667 x 375,
+-- 852 x 393 and 1024 x 768; p3_hud checks it in pixels on all three, the text roles and RatePop's resting place too.
 local TIMER_TOP, TIMER_HEIGHT = 0, 0.11
 local SCORE_TOP, SCORE_HEIGHT = 0.15, 0.28
 local POINTS_TOP, POINTS_HEIGHT = 0.53, 0.11
@@ -119,8 +122,9 @@ local DONE_TOP, DONE_HEIGHT = 0.65, 0.15
 -- The score bar's lanes, as shares of its column's width, left to right: the track; the medal ticks, a short stub past
 -- it; the tick letters; the "Pace" caption. The letters and the caption never share a lane, so the caption can sit on
 -- a medal line (it does for the last fifth of every round, where Round.pace stops at Silver) without printing over the
--- letter. The caption is tall enough for its role's maximum to bind (14 px on a 375 px phone); a letter's box is
--- LETTER_LINES line heights (LINE_HEIGHT of the bar each) tall.
+-- letter. The caption is tall enough for its role's maximum to bind (14 px on a 375 px phone, even on its 280 px
+-- safe area); a letter's box is LETTER_LINES line heights (LINE_HEIGHT of the bar each) tall, enough for the micro
+-- role's (12 px there).
 local TRACK_WIDTH = 0.32
 local TICK_WIDTH = TRACK_WIDTH + 0.04
 local LETTER_LEFT, LETTER_WIDTH = TRACK_WIDTH + 0.06, 0.24
