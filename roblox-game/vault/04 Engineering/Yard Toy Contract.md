@@ -396,7 +396,9 @@ One yard per player, no saving, no shop, no Beacon. The server still owns every 
 | `SessionController` (skeleton) | built, with the D50 rule, section 4.5 | 1 to 3 |
 | `YardRenderer` (skeleton) | built for the local player's plot only | 1, 2, 5 |
 | `BuildController` (skeleton) | built | 2 to 5 |
-| `Kit` (skeleton) | `new`, `screen`, `safeArea` (new), `panel`, `label`, `button`, `progressBar`, `tween`. `modal` and `playSound` keep throwing | 3 |
+| `Kit` (skeleton) | `new`, `screen`, `safeArea` (new), `panel`, `label`, `button`, `progressBar`, `tween`; polish pass 1 adds the functions in build/polish/spec.md 4.4. `playSound` calls the registered SoundController; `modal` keeps throwing | 3, P1 |
+| `SceneController`, `DressController`, `FxController`, `OnboardingController`, `TransitionController`, `SoundController`, `ShellController`, `HoldRing` (client) | built in polish pass 1 (D57): lighting and scenery, dressed pieces and beam, crystal-lit effects, the ghost cue, fades, sound, CoreGui trims | P1 |
+| `Scenery`, `YardDress` (`Shared/World`); `FxModel`, `Ceremony`, `TextRoles`, `Quality`, `Onboarding` (`Shared/Logic`); `Sounds`, `HudLayout` (`Shared/Config`) | pure modules of polish pass 1 (D57), each with a Lune spec | P1 |
 | `Hud` (skeleton) | Toy subset: Glow, rate, tray, selected-piece bar, Expand, goal chip | 3 to 5 |
 | `Goals` (skeleton, pure) | `current` built. `sunriseProgress` keeps throwing | 5 |
 | `Stars` (skeleton, pure) | `nextDelay`, `pickTile`, `isCharged` built. `beaconNeeded` and `beaconCharge` keep throwing (D38 changes them) | 5 |
@@ -405,7 +407,7 @@ One yard per player, no saving, no shop, no Beacon. The server still owns every 
 | `Recording` (new, pure, `Shared/Logic`), `Recorder` (new, server) | the action recorder (D33) | 6 |
 | `Net`, `RemoteNames`, `StateService`, `StateController`, `Theme`, `BlueprintBuilder` | used as they are. `RemoteNames` gains `Ready`. `Theme` gains `safeMargin: UDim` and `touchMin = 44` | 1 on |
 | `Game`, `BeamSim`, `YardBlueprint`, `Balance`, `Costs` | small pure additions named in the chunks | 1 to 5 |
-| **Not used at all:** `WorldGen`, `WorldService`, `EventsService`, `FxController`, `Toast`, `ShopPanel`, `AwayPanel`, `SunrisePanel` | stay skeletons, never required | |
+| **Not used at all:** `WorldGen`, `WorldService`, `EventsService`, `Toast`, `ShopPanel`, `AwayPanel`, `SunrisePanel` | stay skeletons, never required | |
 | **Finished but not started:** `DataService`, `MonetizationService`, `StoreService`, `Telemetry`, `Entitlements`, `ShopRules`, `Catalog`, `Server/Logic/*` | never required | |
 
 ### 4.2 World tree and plot attributes
@@ -417,7 +419,7 @@ Workspace
         └── Plot1 … Plot8    Model       pivot = ToyWorld.origin(index), unrotated. Plot1 exists from boot, the rest on first use
             ├── Base         Model       server-built, rebuilt on expand
             ├── Spawn        SpawnLocation
-            └── Client       Folder      made by the owner's client, not replicated: Pieces, Beam, Ghost, Star
+            └── Client       Folder      made by the owner's client, not replicated: Pieces, Beam, Ghost, Star, Dress, Scenery, Fx
 ```
 
 Attributes, same names as the First Playable Contract: `Index`, `OwnerUserId`, `OwnerName`, `YardSeed`, `YardSize`, `Layout`, `Rate`, and from chunk 5 `StarId`, `StarX`, `StarY`, `StarEnds`. `StarEnds = 0` means the star waits until it is caught. `Rays` is not written.
@@ -562,12 +564,12 @@ What `tapTile` does, first match wins:
 
 | Rule | |
 |---|---|
-| U1 | Every size and position is Scale. No UIScale. Each button has a `UISizeConstraint` with a minimum of `Theme.touchMin` (44) and text has a `UITextSizeConstraint` |
-| U2 | `Kit.screen` makes a ScreenGui with `ResetOnSpawn = false` and `ScreenInsets = CoreUISafeInsets`, holding one full-size Frame named `Safe` padded by `Theme.safeMargin` on every side. `Kit.safeArea(screen)` returns it and everything is parented to it |
-| U3 | All colours and fonts come from `Theme` (D52) |
+| U1 | Every size and position is Scale. A UIScale may exist only as an animation driver (named `Press` or `Pop`); it rests at Scale 1, every animation re-asserts the rest value when it ends, and no layout depends on it (D57). Each button is a hit box with a `UISizeConstraint` of at least `Theme.touchMin` (44); its look is its `Face`. Text has a `UITextSizeConstraint` whose maximum is its text role's size (`TextRoles`) |
+| U2 | `Kit.screen` makes a ScreenGui with `ResetOnSpawn = false` and `ScreenInsets = CoreUISafeInsets`, holding one full-size Frame named `Safe` padded by `Theme.safeMargin` on every side. `Kit.safeArea(screen)` returns it and everything is parented to it. Full-screen layers (`Fx`, `Touch`, `Fade`) use `Kit.overlay`: ScreenInsets None, no Safe frame, nothing a player taps. The `Loading` screen in ReplicatedFirst is the one ScreenGui not built by Kit (Kit has not replicated when it runs); its colours are Palette values, checked by `p5_shell` (D57) |
+| U3 | All colours and fonts come from `Theme` (D52). Fonts: display Fredoka One, body Builder Sans (`Theme.fonts`). Gold means the gold medal or the top tier; the arena hue is violet (`arena`), and the hot timer is `ember` (D57) |
 | U4 | Landscape layout: the yard keeps the full height of the screen. Glow, rate and the goal chip sit in the left column, the tray and Expand in the right column, the selected-piece bar bottom left |
-| U5 | Stable names: ScreenGui `Hud`; `Glow`, `Rate`, `RatePop`, `Chip` (`ChipText`, `ChipBar`), `Tray` (`Tray_mirror`, `Tray_crystal`, `Tray_prism`, `Tray_lens`), `Expand`, `Bar` (`Upgrade`, `PickUp`) |
-| U6 | No words of instruction anywhere. Hints are ghost pieces and pulsing highlights (D54 item 23). A refusal flashes the tile or button; there is no Toast |
+| U5 | Stable names: ScreenGui `Hud`; `Glow`, `Rate`, `RatePop`, `Chip` (`ChipText`, `ChipBar`), `Tray` (`Tray_mirror`, `Tray_crystal`, `Tray_prism`, `Tray_lens`), `Expand`, `Bar` (`Upgrade`, `PickUp`). Polish pass 1 adds the names in build/polish/spec.md section 4.9; none of them may reuse a name in this row or in the Round Toy Contract's 3.9 list (D57) |
+| U6 | No words of instruction anywhere. Hints are ghost pieces and pulsing highlights (D54 item 23). A refusal flashes the tile or button; there is no Toast. A refusal also wobbles the button and plays `refuse`. The first-minute hint is the ghost mirror with its pulsing ring (`YardRenderer.setCue`, D57) |
 
 **Tile size on a small phone.** With pitch 75 and field of view 30, on a 667 x 375 screen, `YardView.tilePixels` (chunk 2, measured under Lune on the pose the code builds) gives the shortest side of the smallest tile as 61.3 px at 5x5, 51.5 at 6x6, 44.5 at 7x7 and 39.1 at 8x8. (My first estimate here, before the code existed, was 58, 49, 42 and 37, and said 7x7 falls just short of 44 px; the code's pose fills the screen height more tightly, so 7x7 now measures 44.5.) On an iPhone 16 in landscape (852 x 393 points) the same sizes give 64.2, 54.0, 46.6 and 41.0. So 8x8 still falls short of 44 px on the smallest phones. These numbers ignore Roblox's top bar, which covers part of the top row (see the chunk 2 note); no engine measurement exists yet. The Toy accepts this at 7x7 and measures mis-taps there. Larger yards need zoom or pan, which is Stage 2.
 
