@@ -18,7 +18,8 @@
 --   to world.soundsPlayed, a repeat within MIN_GAP adds none, and pitch 1.06 adds one of speed 1.06. Silence: with
 --   lit's id set to "" playSound adds nothing (restored after); and in a fresh client vm whose Sounds has tick's id set
 --   to "", init makes no Sound for tick and playSound("tick") adds nothing. The yard music plays at start, and the
---   round music takes over on a round: both play mid-crossfade, and the yard music has stopped after it.
+--   round music takes over on a round: both play mid-crossfade (about 0.55 s in and 0.15 s before MUSIC_FADE ends),
+--   and the yard music has stopped after it.
 --   TransitionController: the Fade overlay (DisplayOrder 90, ScreenInsets None) holds Cover and Flash, hidden and not
 --   Active. On modeChanged (a round started as dryrun_round1 starts one, then Home) Cover is Visible at transparency
 --   0 and is hidden by 0.55 s. A round that ends by time shows Flash at 0.75, hidden by 0.35 s; a round ended by Done
@@ -789,9 +790,12 @@ return {
 		if SoundController.music() ~= "round" then
 			problem(`in a round the music is {tostring(SoundController.music())}, expected round`)
 		end
-		-- About 0.55 s into the MUSIC_FADE crossfade both musics play: the yard one not yet silent, the round one not
-		-- yet at its volume (the stand-in's tweens do nothing, so the guarded end values come at MUSIC_FADE).
-		if #modes >= 1 and yardMusic ~= nil and roundMusic ~= nil then
+		-- Mid-crossfade both musics play: the yard one not yet silent, the round one not yet at its volume (the
+		-- stand-in's tweens do nothing, so the guarded end values come at MUSIC_FADE).
+		local function midCrossfade()
+			if #modes < 1 or yardMusic == nil or roundMusic == nil then
+				return
+			end
 			local into = os.clock() - modes[1].at
 			if into >= Sounds.MUSIC_FADE then
 				problem(`the crossfade was read {string.format("%.2f", into)} s in, after MUSIC_FADE: nothing to see`)
@@ -808,7 +812,11 @@ return {
 				)
 			end
 		end
+		-- About 0.55 s in, and again 0.15 s before MUSIC_FADE ends, so a crossfade much shorter than 1.5 s fails.
+		midCrossfade()
 		if #modes >= 1 then
+			waitUntil(modes[1].at + Sounds.MUSIC_FADE - 0.15)
+			midCrossfade()
 			waitUntil(modes[1].at + Sounds.MUSIC_FADE + 0.15)
 			if yardMusic ~= nil and (yardMusic.IsPlaying ~= false or not near(yardMusic.Volume, 0)) then
 				problem("the yard music still plays after the crossfade into a round")
