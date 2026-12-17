@@ -610,8 +610,9 @@ end
 -- IconDial, IconHand), plus the medal's Letter, so no part can take a name the HUD's checks look up (spec 1.2).
 -- Pass 2 (D59, build/pass2/spec.md 4.4) adds `next` (IconChevronA and IconChevronB, a ">"), `music` (IconNote, a
 -- round head, and IconStem), `sound` (IconSpeaker, a box; IconCone, a wedge; IconWave, an arc of a UIStroke ring)
--- and, with `off`, IconSlash over any kind.
-function Kit.icon(kind: IconKind, props: IconProps): Frame
+-- and, with `off`, IconSlash over any kind. `options` may be left out (4.2: `Kit.icon("sound")`).
+function Kit.icon(kind: IconKind, options: IconProps?): Frame
+	local props: IconProps = options or {}
 	local icon = Kit.new("Frame", {
 		Name = props.name or "Icon",
 		Size = scaleOnly(props.size or FULL, "size", props.name),
