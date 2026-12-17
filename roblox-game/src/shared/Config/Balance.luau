@@ -136,6 +136,24 @@ Balance.firstMinute = {
 	-- The ghost mirror of the first-minute hint (Onboarding.cue rule 1, polish pass 1): the tile and orientation
 	-- ("\") of the first mirror that lights the starter crystal.
 	ghost = { x = 3, y = 3, o = 1 },
+	-- Teaching past the first mirror (D59; build/pass2/spec.md 3.4). Cues are derived from state; nothing is saved.
+	-- No Glow threshold ends them: the walk ends itself, and the buy cue stops once a crystal has been upgraded.
+	teach = {
+		-- Seconds after the yard is visible before the walk's mirror steps show (D27: the crossing within 2 minutes).
+		mirrorFrom = 20,
+		idle = 12, -- seconds without input before the tray or upgrade cue shows
+		-- Play's Pulse waits while the walk is in progress, at most this many seconds after the yard is visible.
+		pulseAfter = 120,
+		-- The starter crossing, in this order; the income never drops (1.15 > 2.21 > 2.21 > 2.21 > 2.50 > 3.80).
+		walk = {
+			{ kind = "crystal", x = 2, y = 3 },
+			{ kind = "mirror", x = 4, y = 3, o = 1 },
+			{ kind = "mirror", x = 4, y = 5, o = 0 },
+			{ pickup = true, x = 3, y = 3 },
+			{ kind = "mirror", x = 2, y = 5, o = 1 },
+		},
+		roundCueRounds = 1, -- the round cue shows while the saved history.n is below this
+	},
 }
 
 Balance.star = {
@@ -204,6 +222,14 @@ Balance.round = {
 	unlockClassic = 2, -- rounds with a medal needed for Classic 5 (R2)
 	firstEasy = 2, -- the first rounds are easy Tight 5 boards (R2)
 	mix = { easy = 0.4, medium = 0.4, hard = 0.2 }, -- (R2)
+	hintMax = 8, -- guided round: at most this many hints per round (D59)
+	-- Glow from a finished round, in seconds of the yard's base rate (D59; Competitive Rounds Proposal 175-179)
+	reward = {
+		seconds = { none = 0, bronze = 120, silver = 180, gold = 240, sun = 300 },
+		firstRound = 180, -- the first round that scores (no earlier recorded round scored) pays at least this
+		fullPerDay = 15, -- rounds per UTC day paid in full
+		lateShare = 0.25, -- share paid for each later round that day
+	},
 	pool = {
 		candidates = 120,
 		count = 60,

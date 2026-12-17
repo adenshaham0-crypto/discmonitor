@@ -759,7 +759,8 @@ function Standin.vm(w: World, side: string): Vm
 			table.insert(w.printed, `{side}: {line}`)
 			-- The boot, PIVOT, ACT, TAPMS, ANSWERS, ROUND and SCENE lines use warn on purpose (Roblox logs keep only
 			-- Warning and Error), so they are not failures. ANSWERS says visible=true here, since server and client share one
-			-- DataModel in this stand-in; only a real client can say false.
+			-- DataModel in this stand-in; only a real client can say false. Pass 2 (D59, build/pass2/spec.md 3.9 and 4.3)
+			-- adds the DATA, VISIT, FUNNEL, SETTINGS, BOOT-WAIT and CUE lines. FULL and [Telemetry] stay failures.
 			if
 				prefix ~= ""
 				and not string.find(line, "[Glowyard] BOOT-OK", 1, true)
@@ -769,6 +770,12 @@ function Standin.vm(w: World, side: string): Vm
 				and not string.find(line, "[Glowyard] ANSWERS", 1, true)
 				and not string.find(line, "[Glowyard] ROUND ", 1, true)
 				and not string.find(line, "[Glowyard] SCENE ", 1, true)
+				and not string.find(line, "[Glowyard] DATA ", 1, true)
+				and not string.find(line, "[Glowyard] VISIT ", 1, true)
+				and not string.find(line, "[Glowyard] FUNNEL ", 1, true)
+				and not string.find(line, "[Glowyard] SETTINGS ", 1, true)
+				and not string.find(line, "[Glowyard] BOOT-WAIT ", 1, true)
+				and not string.find(line, "[Glowyard] CUE ", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end

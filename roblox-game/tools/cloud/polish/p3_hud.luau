@@ -104,6 +104,20 @@ local NEW_NAMES = {
 	"Dim",
 	"Skip",
 	"TickRow",
+	-- Pass 2 (D59, build/pass2/spec.md 4.4 and 6.2 item 14).
+	"SoundToggle",
+	"CuePulse",
+	"Next",
+	"RewardRow",
+	"RewardText",
+	"IconSlash",
+	"IconChevronA",
+	"IconChevronB",
+	"IconNote",
+	"IconStem",
+	"IconSpeaker",
+	"IconCone",
+	"IconWave",
 }
 local RANK: { [string]: number } = { none = 0, bronze = 1, silver = 2, gold = 3, sun = 4 }
 local MEDALS = { "bronze", "silver", "gold", "sun" }

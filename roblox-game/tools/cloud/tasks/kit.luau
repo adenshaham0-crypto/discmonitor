@@ -699,6 +699,7 @@ Kit.ROUND1 = {
 	-- A player who leaves mid-round, and the next player who joins.
 	leave = { begin = 7000, beginUnix = 1210, pieceAt = 7004, closeUnix = 1211 },
 	next = { key = 2, name = "Round1b", now = 1220 },
+	boards = { 1001, 1002, 1003 }, -- begun by id: pick deals through Deal (D59)
 	-- What the contract names (R1, Route A pass table).
 	contract = {
 		yardLayout = "m1@3,3;c1@3,5",
@@ -782,6 +783,7 @@ end
 -- Runs ROUND-1 steps 2 to 10 against a driver `d` and returns plain values only. The driver:
 --   open(key, name, nowUnix) -> slot     yardAct(slot, action, nowUnix) -> Outcome   yardTick(slot, nowUnix)
 --   pick(slot) -> board                  begin(slot, board, now, nowUnix)            act(slot, action, now) -> Outcome
+--   board(id) -> board (D59: Kit.round1 begins Kit.ROUND1.boards by id, since pick deals through Deal)
 --   tick(slot, now) -> boolean           done(slot, now) -> Outcome                  home(slot, now, nowUnix) -> Away?
 --   close(slot, nowUnix)                 attrs(slot) -> the plot's attributes        baseParts(slot) -> number
 --   plotIndex(slot) -> number            boardSeed(slot) -> the synced data's board seed, or nil
@@ -826,7 +828,7 @@ function Kit.round1(d: { [string]: any }): { [string]: any }
 	end
 
 	-- 4 to 7. Round 1.
-	local b1 = d.pick(slot)
+	local b1 = d.board(plan.boards[1])
 	out.b1 = { id = b1.id, seed = b1.seed, recipe = b1.recipe }
 	d.begin(slot, b1, r1.begin, r1.beginUnix)
 	local view = d.view(slot, r1.viewAt)
@@ -870,7 +872,7 @@ function Kit.round1(d: { [string]: any }): { [string]: any }
 	}
 
 	-- 8. Round 2: the answer's crystals only, then Done.
-	local b2 = d.pick(slot)
+	local b2 = d.board(plan.boards[2])
 	out.b2 = { id = b2.id, seed = b2.seed, recipe = b2.recipe }
 	d.begin(slot, b2, r2.begin, r2.beginUnix)
 	local _, crystals2 = answerPieces(d.Layout, d.BeamSim, d.answerLayout(b2.id))
@@ -890,7 +892,7 @@ function Kit.round1(d: { [string]: any }): { [string]: any }
 	}
 
 	-- 10. Leave mid-round, then the next player joins.
-	local b3 = d.pick(slot)
+	local b3 = d.board(plan.boards[3])
 	out.b3 = { id = b3.id, seed = b3.seed, recipe = b3.recipe }
 	d.begin(slot, b3, leave.begin, leave.beginUnix)
 	local pieces3 = answerPieces(d.Layout, d.BeamSim, d.answerLayout(b3.id))
@@ -1771,7 +1773,13 @@ local MAX_FAILURES_SHOWN = 5
 -- The only specs that may be skipped in the engine (Yard Toy Contract 3.3, Round Toy Contract 1.1): Pacing needs
 -- tools/lab/Bot, Signal and RoundPurity need @lune/fs. Any other skip is reported, so that a new Lune-only require somewhere cannot quietly
 -- empty the spec run and still let it pass.
-Kit.ALLOWED_SKIPS = { Pacing = true, Signal = true, RoundPurity = true } :: { [string]: boolean }
+Kit.ALLOWED_SKIPS = {
+	Pacing = true,
+	Signal = true,
+	RoundPurity = true,
+	-- DataService runs tests/lib/ServerSandbox, which reads files (D59)
+	DataService = true,
+} :: { [string]: boolean }
 
 function Kit.checkSpecs(expected: any, report: any, problems: { string })
 	if report.error ~= nil then

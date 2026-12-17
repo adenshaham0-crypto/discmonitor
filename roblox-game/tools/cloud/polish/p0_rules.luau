@@ -6,7 +6,8 @@
 --   R3  RenderStepped or .Completed anywhere
 --   R4  the string "UIScale" outside Kit.luau
 --   R5  Instance.new("Part" | "WedgePart" | "MeshPart") outside BlueprintBuilder.luau
---   R6  a warn( without "[Glowyard] SCENE" in a file pass 1 creates (the list of section 4.1)
+--   R6  a warn( without "[Glowyard] SCENE" or "[Glowyard] CUE" in a file pass 1 creates (the list of section 4.1);
+--       pass 2 (D59, build/pass2/spec.md 6.2 item 8) allows the CUE line, which OnboardingController prints
 --   R7  CRLF, or a first line other than --!strict, in any src file
 -- Comments are blanked before R1 to R6 look (the Kit header names Tween.Completed and RenderStepped on purpose);
 -- strings are kept, since R4 is about a string. A negative test feeds every rule a synthetic violating source, and
@@ -214,7 +215,11 @@ local function scan(path: string, source: string, findings: { Finding })
 	if isPass1 then
 		for _, at in positions(code, "%f[%w_]warn%s*%(", false) do
 			local open = string.find(code, "(", at, true) :: number
-			if not string.find(callText(code, open), "[Glowyard] SCENE", 1, true) then
+			local call = callText(code, open)
+			if
+				not string.find(call, "[Glowyard] SCENE", 1, true)
+				and not string.find(call, "[Glowyard] CUE", 1, true)
+			then
 				report("R6", at)
 			end
 		end
@@ -348,7 +353,17 @@ local CASES: { Case } = {
 				source = src('warn(\n\t"[Glowyard] SCENE tier=low"\n)'),
 			},
 			{ path = "src/client/UI/Hud.luau", source = src('warn("not a pass-1 file")') },
+			{
+				path = "src/client/Controllers/OnboardingController.luau",
+				source = src("warn(`[Glowyard] CUE id={id} where={where} x={x} y={y} t={t}`)"),
+			},
 		},
+	},
+	{
+		rule = "R6",
+		path = "src/client/Controllers/OnboardingController.luau",
+		source = src('warn("CUE id=hint where=tile")'),
+		clean = {},
 	},
 	{
 		rule = "R7",

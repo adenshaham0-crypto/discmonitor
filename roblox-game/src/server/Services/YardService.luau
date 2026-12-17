@@ -34,6 +34,10 @@
 -- Game.collectAway, rate x time away under the Lantern cap. park, unpark, refreshPlot (which also writes the plot's
 -- Mode and BoardId), synced, slot, now, setRoundRoute; the Act handler hands an action to RoundService's route while
 -- a round is parked. swap is R2.
+-- Pass 2 scaffold (D59, build/pass2/spec.md 3.1.6, 4.2 and 6.2 item 6): a Slot gains `history` (its
+-- RoundHistory.History, a new one at open until the player layer loads the profile), `dealKey`, `lastPay` and
+-- `finalized`; onFinalizing is declared (nothing fires it yet); markDirty is a no-op stub; swap (R2 Next) is built.
+-- The rest of pass 2's player layer (the load at join, finalize, the save) is P5's.
 -- Not built yet: the star, ready and catch (chunk 5), the recorder (R3). setAurora keeps throwing.
 
 local Players = game:GetService("Players")
@@ -46,6 +50,7 @@ local Accrual = require(ReplicatedStorage.Shared.Logic.Accrual)
 local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local Net = require(ReplicatedStorage.Shared.Net.Net)
 local Round = require(ReplicatedStorage.Shared.Logic.Round)
+local RoundHistory = require(ReplicatedStorage.Shared.Logic.RoundHistory)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local StateService = require(ServerScriptService.Server.Services.StateService)
 local ToyWorld = require(ServerScriptService.Server.Services.ToyWorld)
@@ -68,6 +73,10 @@ export type Slot = {
 	round: Round.Round?, -- the parked round (R1); nil at home
 	parkedAt: number?, -- the yard's `now` (whole seconds) when the round was parked
 	results: { Round.Result }, -- every round this slot finished, oldest first (RoundService appends)
+	history: RoundHistory.History, -- always set: profile.rounds live, RoundHistory.new() in tasks (D59)
+	dealKey: number?, -- RoundService, at the first pick (D59)
+	lastPay: { seconds: number, share: number, why: string, amount: number }?, -- RoundService.finish (D59)
+	finalized: boolean?, -- YardService.finalize (D59)
 }
 
 -- What the Act handler calls instead of the yard while a round is parked: RoundService's route (R1).
@@ -77,6 +86,9 @@ export type RoundRoute = (player: Player, slot: Slot, action: any, now: number) 
 YardService.onOpened = Signal.new() :: Signal.Signal<Player, Game.Session>
 -- fire(player, session) at the start of the leave sequence, while the session can still be changed.
 YardService.onClosing = Signal.new() :: Signal.Signal<Player, Game.Session>
+-- fire(slot, nowUnix, roundNow?) inside finalize (D59, build/pass2/spec.md 3.1.6); its handlers never yield.
+-- Declared by the scaffold; nothing fires it until P5 builds finalize.
+YardService.onFinalizing = Signal.new() :: Signal.Signal<Slot, number, number?>
 
 -- The open slots by plot index. A slot is open while slots[slot.index] is that slot.
 local slots: { [number]: Slot } = {}
@@ -183,6 +195,7 @@ function YardService.open(key: number, name: string, now: number): Slot?
 		openedAt = now,
 		starCount = 0,
 		results = {},
+		history = RoundHistory.new(),
 	}
 	slots[index] = slot
 	-- Mode "home" and BoardId 0 from the first moment.
@@ -252,6 +265,20 @@ function YardService.unpark(slot: Slot, nowUnix: number): Game.Away
 	slot.parkedAt = nil
 	YardService.refreshPlot(slot)
 	return away
+end
+
+-- Player layer: P5 replaces the body with DataService.saveSoon for the slot's player. Never yields.
+function YardService.markDirty(_slot: Slot) end
+
+-- R2 Next (Round Toy Contract line 440): replaces an ended parked round with a new one. parkedAt stays, so the
+-- yard's away time keeps counting from the first park.
+function YardService.swap(slot: Slot, round: Round.Round)
+	local parked = slot.round
+	if parked == nil or parked.endedAt == nil then
+		error("YardService.swap: no ended round is parked on this slot", 2)
+	end
+	slot.round = round
+	YardService.refreshPlot(slot)
 end
 
 -- One field of an untrusted action as it appears in the ACT line: tostring, cut to LOG_FIELD_LENGTH bytes, and

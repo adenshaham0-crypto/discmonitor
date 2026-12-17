@@ -140,6 +140,9 @@ local function run(): string?
 	function d.pick(slot: any): any
 		return call("RoundService.pick", RoundService.pick, slot) or BoardPool.byRecipe("tight5")[1]
 	end
+	function d.board(id: number): any
+		return BoardPool.byId(id)
+	end
 	function d.begin(slot: any, board: any, now: number, nowUnix: number)
 		local round = call("RoundService.begin", RoundService.begin, slot, board, now, nowUnix)
 		if round ~= nil then

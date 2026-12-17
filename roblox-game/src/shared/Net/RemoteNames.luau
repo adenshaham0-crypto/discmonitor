@@ -9,6 +9,7 @@ return {
 		"PromptPurchase", -- client -> server: (kind: "pass" | "product", key: string); 2/s, burst 4
 		"CatchStar", -- client -> server: (starId: number); 4/s, burst 8
 		"DismissAway", -- client -> server: (); 1/s, burst 2
+		"SetSettings", -- client -> server: (music: boolean, sounds: boolean); 2/s, burst 4 (D59)
 		-- server -> client: (kind: string, payload: table?)
 		--   "starCaught" { plot: number, x: number, y: number, charged: boolean, gain: number }  to everyone
 		--   "auroraStart" { ends: number }

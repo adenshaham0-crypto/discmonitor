@@ -497,6 +497,8 @@ return {
 		local SoundController = ctx.clientModule("Controllers.SoundController")
 		SoundController.init()
 		SoundController.start()
+		-- pass 2: the music starts on the first applySettings (build/pass2/spec.md 3.6)
+		SoundController.applySettings({ music = true, sounds = true })
 		local soundService = dataModel:GetService("SoundService")
 		local groups: { [string]: any } = {}
 		for group, name in GROUP_NAMES do

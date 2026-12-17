@@ -78,7 +78,7 @@ local KIT_FUNCTIONS = {
 	"soundLog",
 }
 
-local ICON_KINDS = { "glow", "mirror", "crystal", "upgrade", "pickup", "medal", "timer" }
+local ICON_KINDS = { "glow", "mirror", "crystal", "upgrade", "pickup", "medal", "timer", "next", "music", "sound" }
 
 local EPS = 1e-6
 
