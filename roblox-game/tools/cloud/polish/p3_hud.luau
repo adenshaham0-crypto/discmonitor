@@ -9,6 +9,9 @@
 --   other descendant has a name of spec 4.9 (or its class name); Glow reads HudModel.glowText of its Glow; every
 --   TickLetter sits in a lane of the score bar that the "Pace" caption never enters; the results backdrop reaches past
 --   the safe area, and Skip draws no Edge;
+--   the Timer chip sits at the top of the left column (inside HudLayout's left edge), above the score track and clear
+--   of all the score bar draws; at 667x375, 852x393 and 1024x768 the timer, the bar with its letters and caption,
+--   Points, Done and Pick up never overlap, nothing starts under the top inset, and the buttons are 44 x 44 px or more;
 --   a tap on Tray_crystal while it cannot be paid logs `refuse`, shows its Cross, and the Face's Rotation rests at 0;
 --   the crystal card's Fill rises to full and plays uiSelect once the Glow pays it; at its cap (the client's cap
 --   lowered for a beat) it shows no Fill and plays nothing; Play's Pulse is on before the first round;
@@ -137,6 +140,7 @@ return {
 		local buildController = ctx.clientModule("Controllers.BuildController")
 		local sessionController = ctx.clientModule("Controllers.SessionController")
 		local HudModel = ctx.sharedModule("Logic.HudModel")
+		local HudLayout = ctx.sharedModule("Config.HudLayout")
 		local Balance = ctx.sharedModule("Config.Balance")
 		local Sounds = ctx.sharedModule("Config.Sounds")
 		local workspace = ctx.dataModel:GetService("Workspace")
@@ -171,6 +175,147 @@ return {
 			return typeof(a) == "Color3"
 				and typeof(b) == "Color3"
 				and math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 0.01
+		end
+
+		-- The round's left column (Round Toy Contract 3.9; the lead's decision after pass 1 over spec 3.3's top centre,
+		-- where the chip covered part of the board's far row): the Timer chip sits at the top of the left column, inside
+		-- its inner edge (HudLayout), above the score track and clear of everything the score bar can draw, wherever its
+		-- lines sit; Points, Done and Pick up follow without overlap. Then in pixels, on each SCREEN under each INSETS
+		-- case, with Kit's minimum growing a button past its Scale box from its anchor: no two of these overlap, nothing
+		-- starts above the safe area (under the top inset), and the timer's right edge is inside HudLayout.innerEdges.
+		local function leftColumn(found: { [string]: any })
+			local timer, score, points, done, bar, pickUp =
+				found.Timer, found.Score, found.Points, found.Done, found.Bar, found.PickUp
+			if timer == nil or score == nil or points == nil or done == nil or bar == nil or pickUp == nil then
+				problem("the left column lacks one of Timer, Score, Points, Done, Bar and PickUp")
+				return
+			end
+			local timerBox = rectIn(timer, WHOLE)
+			local scoreBox = rectIn(score, WHOLE)
+			if timerBox.x < -EPS or timerBox.x + timerBox.w > HudLayout.LEFT_WIDTH + EPS then
+				problem(
+					`the Timer spans x {timerBox.x} to {timerBox.x + timerBox.w} of the safe area, not inside the left column (0 to {HudLayout.LEFT_WIDTH})`
+				)
+			end
+			if timerBox.y < -EPS then
+				problem(`the Timer starts at y {timerBox.y}, above the safe area (under the top inset)`)
+			end
+			local track = score:FindFirstChild("Track")
+			local trackBox = track and rectIn(track, scoreBox)
+			if trackBox == nil or timerBox.y + timerBox.h > trackBox.y + EPS then
+				problem(
+					`the Timer (y {timerBox.y} to {timerBox.y + timerBox.h}) is not above the score track (from {trackBox and trackBox.y})`
+				)
+			end
+			-- Every box the score bar can draw: the bar, the track with its fill, and each line (Tick_*, ScoreBest, Ghost,
+			-- the PaceLabel) with what it carries, with the line at the bar's top and at its bottom (the HUD moves only a
+			-- line's Position.Y).
+			local scoreBoxes: { Rect } = { scoreBox }
+			local reach = { top = scoreBox.y, bottom = scoreBox.y + scoreBox.h }
+			for _, child in score:GetChildren() do
+				if not child:IsA("GuiObject") then
+					continue
+				end
+				local ends = if child.Name == "Track" then { child.Position.Y.Scale } else { 0, 1 }
+				for _, y in ends do
+					local moved = {
+						Size = child.Size,
+						Position = { X = child.Position.X, Y = { Scale = y } },
+						AnchorPoint = child.AnchorPoint,
+					}
+					local box = rectIn(moved, scoreBox)
+					local boxes = { box }
+					for _, inner in child:GetChildren() do
+						if inner:IsA("GuiObject") then
+							table.insert(boxes, rectIn(inner, box))
+						end
+					end
+					for _, each in boxes do
+						table.insert(scoreBoxes, each)
+						reach.top = math.min(reach.top, each.y)
+						reach.bottom = math.max(reach.bottom, each.y + each.h)
+					end
+				end
+			end
+			for _, box in scoreBoxes do
+				if overlaps(timerBox, box) then
+					problem(
+						`the Timer (y {timerBox.y} to {timerBox.y + timerBox.h}) meets the score bar, which reaches up to y {reach.top}`
+					)
+					break
+				end
+			end
+			local barBox = rectIn(bar, WHOLE)
+			local column: { { name: string, item: any, boxes: { Rect } } } = {
+				{ name = "Timer", item = timer, boxes = { timerBox } },
+				{ name = "Score", item = score, boxes = scoreBoxes },
+				{ name = "Points", item = points, boxes = { rectIn(points, WHOLE) } },
+				{ name = "Done", item = done, boxes = { rectIn(done, WHOLE) } },
+				{ name = "PickUp", item = pickUp, boxes = { rectIn(pickUp, barBox) } },
+			}
+			local SCREENS = { { 667, 375 }, { 852, 393 }, { 1024, 768 } }
+			-- Roblox's top bar (36 px in the StarterGui reference, about 58 px today: Yard Toy Contract, chunk 2 note) and,
+			-- in the worst case, a notch on both sides and a home inset at the bottom.
+			local INSETS = {
+				{ top = 36, bottom = 0, side = 0 },
+				{ top = 58, bottom = 21, side = 59 },
+			}
+			local margin = HudLayout.SAFE_MARGIN_PX
+			for _, screen in SCREENS do
+				local width, height = screen[1], screen[2]
+				local innerLeft = HudLayout.innerEdges(width)
+				local timerRight = -1 + 2 * (margin + (timerBox.x + timerBox.w) * (width - 2 * margin)) / width
+				if timerRight > innerLeft + 1e-6 then
+					problem(
+						`at {width}x{height} the Timer's right edge (NDC {timerRight}) is past HudLayout's {innerLeft}`
+					)
+				end
+				for _, inset in INSETS do
+					local safeW = width - 2 * inset.side - 2 * margin
+					local safeH = height - inset.top - inset.bottom - 2 * margin
+					local where = `at {width}x{height} under a {inset.top} px top bar`
+					local pixels: { { Rect } } = {}
+					for index, entry in column do
+						-- A button's UISizeConstraint grows it past its Scale box, away from its AnchorPoint.
+						local constraint = if entry.item:IsA("TextButton")
+							then entry.item:FindFirstChildOfClass("UISizeConstraint")
+							else nil
+						local list: { Rect } = {}
+						for _, box in entry.boxes do
+							local w, h = box.w * safeW, box.h * safeH
+							local px: Rect = { x = box.x * safeW, y = box.y * safeH, w = w, h = h }
+							if constraint ~= nil then
+								local anchor = entry.item.AnchorPoint
+								px.w = math.max(w, constraint.MinSize.X)
+								px.h = math.max(h, constraint.MinSize.Y)
+								px.x -= anchor.X * (px.w - w)
+								px.y -= anchor.Y * (px.h - h)
+								if px.w < 44 or px.h < 44 then
+									problem(`{where} {entry.name} is {px.w} x {px.h} px, under 44 x 44`)
+								end
+							end
+							if px.y < -EPS then
+								problem(
+									`{where} {entry.name} starts {-px.y} px above the safe area (under the top inset)`
+								)
+							end
+							table.insert(list, px)
+						end
+						for before = 1, index - 1 do
+							local met = false
+							for _, a in pixels[before] do
+								for _, b in list do
+									met = met or overlaps(a, b)
+								end
+							end
+							if met then
+								problem(`{where} {column[before].name} and {entry.name} overlap`)
+							end
+						end
+						pixels[index] = list
+					end
+				end
+			end
 		end
 
 		local hud = ctx.playerGui and ctx.playerGui:FindFirstChild("Hud")
@@ -352,6 +497,7 @@ return {
 				problem(`Tick_{medal}'s letter shares a lane with the Pace caption`)
 			end
 		end
+		leftColumn(named)
 		local go: any = nil
 		for _, item in hud:GetDescendants() do
 			if item.Name == "Go" then

@@ -126,7 +126,9 @@ return function(t: TestKit.TestKit)
 					for index, tick in ticks do
 						local threshold = THRESHOLDS[index]
 						t.expect(tick.medal).toBe(threshold.medal)
-						t.expect(tick.at).toBeCloseTo(count.at + count.duration * threshold.points / points, 1e-12)
+						-- Quad Out: the count shows `threshold` at a share 1 - sqrt(1 - threshold / points) of its time.
+						local share = math.clamp(threshold.points / points, 0, 1)
+						t.expect(tick.at).toBeCloseTo(count.at + count.duration * (1 - math.sqrt(1 - share)), 1e-12)
 						t.expect(tick.at).toBeAtLeast(count.at)
 						t.expect(tick.at).toBeAtMost(count.at + count.duration + 1e-12)
 						if index > 1 then
@@ -142,7 +144,48 @@ return function(t: TestKit.TestKit)
 			local ticks = stepsOf(steps, "tick")
 			t.expect(#ticks).toBe(4)
 			t.expect(ticks[4].at).toBeCloseTo(0.45 + 1.4, 1e-12)
-			t.expect(ticks[1].at).toBeCloseTo(0.45 + 1.4 * Balance.round.bronzeMin / 1000, 1e-12)
+		end)
+
+		t.it("lights each tick as the Quad Out count shows its threshold (reference values for 1000 points)", function()
+			-- 1000 points count for 1.4 s from 0.45 s. Bronze 200 of 1000 lights at 0.45 + 1.4 * (1 - sqrt(0.8)), Silver
+			-- 500 at 0.45 + 1.4 * (1 - sqrt(0.5)), Gold 850 at 0.45 + 1.4 * (1 - sqrt(0.15)), Sun 1000 at the end.
+			local ticks = stepsOf(Ceremony.timeline(1000, "sun", false), "tick")
+			t.expect(#ticks).toBe(4)
+			t.expect(ticks[1].medal).toBe("bronze")
+			t.expect(ticks[1].at).toBeCloseTo(0.45 + 1.4 * (1 - math.sqrt(0.8)), 1e-12)
+			t.expect(ticks[1].at).toBeCloseTo(0.5978, 1e-4)
+			t.expect(ticks[2].medal).toBe("silver")
+			t.expect(ticks[2].at).toBeCloseTo(0.45 + 1.4 * (1 - math.sqrt(0.5)), 1e-12)
+			t.expect(ticks[2].at).toBeCloseTo(0.8600, 1e-4)
+			t.expect(ticks[3].medal).toBe("gold")
+			t.expect(ticks[3].at).toBeCloseTo(0.45 + 1.4 * (1 - math.sqrt(0.15)), 1e-12)
+			t.expect(ticks[3].at).toBeCloseTo(1.3078, 1e-4)
+			t.expect(ticks[4].medal).toBe("sun")
+			t.expect(ticks[4].at).toBeCloseTo(1.85, 1e-12)
+			-- Not the linear count's time: Bronze at a fifth of the points lights well before a fifth of the count.
+			t.expect(ticks[1].at).toBeLessThan(0.45 + 1.4 * 0.2 - 0.1)
+		end)
+
+		t.it("lights a tick when the eased count shows its threshold, as Kit.countTo eases", function()
+			-- Kit.countTo shows from + (to - from) * (1 - (1 - a)^2) at a share a of its time. At each tick's time the
+			-- count shows exactly the threshold, for every total and with reduced motion too.
+			for _, reduced in { false, true } do
+				for _, points in { 200, 640, 999, 1000, 1100, 5000 } do
+					local steps = Ceremony.timeline(points, "none", reduced)
+					local count = stepsOf(steps, "count")[1]
+					for index, tick in stepsOf(steps, "tick") do
+						local alpha = (tick.at - count.at) / count.duration
+						local shown = points * (1 - (1 - alpha) * (1 - alpha))
+						t.expect(shown).toBeCloseTo(THRESHOLDS[index].points, 1e-9)
+					end
+				end
+			end
+		end)
+
+		t.it("keeps a reduced count's ticks on the same curve: Bronze 200 of 400, u = 1 - sqrt(0.5)", function()
+			local ticks = stepsOf(Ceremony.timeline(400, "bronze", true), "tick")
+			t.expect(#ticks).toBe(1)
+			t.expect(ticks[1].at).toBeCloseTo(0.1 + 0.4 * (1 - math.sqrt(0.5)), 1e-12)
 		end)
 
 		t.it("has no ticks for 0 points or under Bronze's minimum", function()
