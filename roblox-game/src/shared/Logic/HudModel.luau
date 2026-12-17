@@ -209,4 +209,33 @@ function HudModel.pointsPopText(before: number, after: number): string?
 	return (if delta > 0 then "+" else "-") .. tostring(math.abs(delta))
 end
 
+-- Polish pass 1 (build/polish/spec.md 3.3 and 4.2) ------------------------------------------------------------
+
+-- How far a tray card's affordability fill has risen: `glow` as a share of the next one's price, 0..1. A kind with no
+-- price (an unknown kind) is full. `glow` is the Glow the server has paid, as for the greying.
+function HudModel.trayProgress(tray: Tray, glow: number): number
+	local price = tray.price
+	if price == nil then
+		return 1
+	end
+	if not (price > 0) then
+		return 1
+	end
+	local share = glow / price
+	if share ~= share then
+		return 0
+	end
+	return math.clamp(share, 0, 1)
+end
+
+-- The homecoming pop after a round: the whole Glow the yard earned meanwhile, "+" .. HudModel.number of it, so 12.4
+-- reads "+12" (spec 7.1) and 1500 reads "+1.5K". nil under 1 Glow, so a rounding or a moment's income does not pop.
+function HudModel.homecomingText(before: number, after: number): string?
+	local gained = after - before
+	if gained ~= gained or gained < 1 then
+		return nil
+	end
+	return "+" .. HudModel.number(math.floor(gained))
+end
+
 return HudModel
