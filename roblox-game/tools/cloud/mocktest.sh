@@ -174,6 +174,12 @@ check "it says the SCENE line is missing" grep -q "^error: no SCENE why=initial 
 start_mock scene-empty
 expect 1 "session logs when a SCENE line says scenery=0" tools/cloud/session.sh logs 7
 check "it says a SCENE line has scenery=0 and shows it" sh -c "grep -q '^error: 1 SCENE line(s) with scenery=0' '$OUT/stderr' && grep -q '   \[Glowyard\] SCENE tier=low why=governor fps=27.4 scenery=0 ' '$OUT/stderr'"
+start_mock scene-r1-empty
+expect 1 "session logs --chunk R1 when a SCENE line says scenery=0 (fails on any chunk)" tools/cloud/session.sh logs --chunk R1 7
+check "it fails on the scenery=0 line alone, not on the missing initial line an R1 client owes nobody" sh -c "grep -q '^error: 1 SCENE line(s) with scenery=0' '$OUT/stderr' && ! grep -q 'no SCENE why=initial line' '$OUT/stderr'"
+start_mock scene-two-devices
+expect 1 "session logs when one of two P chunk devices printed no SCENE why=initial line" tools/cloud/session.sh logs 7
+check "it names the session without the line" grep -q "^error: no SCENE why=initial line in 1 of the 2 play session(s) whose client booted a P chunk (session ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee)" "$OUT/stderr"
 start_mock bad-key
 expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
 expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose

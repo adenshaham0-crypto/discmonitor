@@ -17,7 +17,9 @@
 -- handler-warn and answers-visible (session.sh: a caught handler failure; the client's ANSWERS line says visible=true),
 -- and the client's SCENE lines (session.sh, polish spec 12.2 R7): scene-missing (none), scene-empty (the governor line
 -- says scenery=0), scene-r1 (both boot lines say chunk R1, before polish pass 1, and there are no SCENE lines),
--- scene-lighting (lighting=Soft/false) and scene-old-form (no lighting field, as before the 12.2 hardening).
+-- scene-r1-empty (chunk R1, and only a governor line, which says scenery=0), scene-two-devices (two play sessions; the
+-- second device's client booted but printed no SCENE line), scene-lighting (lighting=Soft/false) and scene-old-form
+-- (no lighting field, as before the 12.2 hardening).
 
 local fs = require("@lune/fs")
 local net = require("@lune/net")
@@ -51,7 +53,7 @@ local function json(status: number, value: any, headers: { [string]: string }?):
 end
 
 -- What the boot lines say: the stage, the chunk and the client's part counts, from golden.json if it is there.
--- scene-r1 boots chunk R1 instead, a build from before polish pass 1.
+-- scene-r1 and scene-r1-empty boot chunk R1 instead, a build from before polish pass 1.
 local function bootFacts(): (string, number, number, string)
 	local chunk, pieces, beam, stage = "R0", 5, 2, "round"
 	if fs.isFile("build/cloud/golden.json") then
@@ -60,10 +62,20 @@ local function bootFacts(): (string, number, number, string)
 			chunk, pieces, beam, stage = tostring(boot.chunk), boot.pieces, boot.beam, tostring(boot.stage)
 		end
 	end
-	if scenario == "scene-r1" then
+	if scenario == "scene-r1" or scenario == "scene-r1-empty" then
 		chunk = "R1"
 	end
 	return chunk, pieces, beam, stage
+end
+
+-- The play sessions of the version: one, or two in scene-two-devices (the second one's client prints no SCENE line).
+local FIRST_SESSION = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+local SECOND_SESSION = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"
+local function playSessions(): { string }
+	if scenario == "scene-two-devices" then
+		return { FIRST_SESSION, SECOND_SESSION }
+	end
+	return { FIRST_SESSION }
 end
 
 local uploadedPublished = true
@@ -291,18 +303,17 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 		if not decodedOk or type(query.placeIds) ~= "table" then
 			return json(400, { message = "mock: expected a query with placeIds" })
 		end
-		return json(200, {
-			playSessions = { { playSessionId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", jobId = "job-1" } },
-			totalCount = 1,
-		})
+		local sessions: { any } = {}
+		for _, id in playSessions() do
+			table.insert(sessions, { playSessionId = id, jobId = "job-1" })
+		end
+		return json(200, { playSessions = sessions, totalCount = #sessions })
 	end
-	if
-		method == "GET"
-		and string.match(
-			path,
-			"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/aaaaaaaa%-bbbb%-cccc%-dddd%-eeeeeeeeeeee/logs$"
-		)
-	then
+	local clientSession = string.match(
+		path,
+		"^/server%-management/v1/universes/%d+/places/%d+/game%-servers/job%-1/client%-sessions/([%x%-]+)/logs$"
+	)
+	if method == "GET" and clientSession ~= nil and table.find(playSessions(), clientSession) ~= nil then
 		local chunk, pieces, beam, stage = bootFacts()
 		local logs = { { message = "mock: client starting", severity = 0, stackTrace = "" } }
 		if scenario == "handler-warn" then
@@ -349,17 +360,19 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 			end
 			-- Polish pass 1: SceneController's first scenery build (why=initial) and one governor step down. The
 			-- lighting field (12.2 hardening) is LightingStyle.Name/PrioritizeLightingQuality.
-			if scenario ~= "scene-missing" and scenario ~= "scene-r1" then
+			if scenario ~= "scene-missing" and scenario ~= "scene-r1" and clientSession ~= SECOND_SESSION then
 				local lighting = if scenario == "scene-old-form"
 					then ""
 					elseif scenario == "scene-lighting" then " lighting=Soft/false"
 					else " lighting=Realistic/true"
-				for _, scene in
-					{
-						{ "medium", "initial", "0", "64" },
-						{ "low", "governor", "27.4", if scenario == "scene-empty" then "0" else "36" },
-					}
-				do
+				local scenes = {
+					{ "medium", "initial", "0", "64" },
+					{ "low", "governor", "27.4", if scenario == "scene-empty" then "0" else "36" },
+				}
+				if scenario == "scene-r1-empty" then
+					scenes = { { "low", "governor", "27.4", "0" } }
+				end
+				for _, scene in scenes do
 					table.insert(logs, {
 						message = `[Glowyard] SCENE tier={scene[1]} why={scene[2]} fps={scene[3]} scenery={scene[4]}{lighting}`,
 						severity = 2,
