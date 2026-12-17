@@ -39,6 +39,26 @@
 --   Sound IsPlaying = false). An instance a tool makes with Lune's own roblox.Instance.new does not: a check that
 --   builds a test model calls Standin.readable(instance) on it (dryrun_polish's ctx.roblox.Instance.new does this
 --   itself), or makes it with a vm's env.Instance.new. The warn whitelist gains "[Glowyard] SCENE ".
+--   Polish pass 1 tuning adds two more places where Lune 0.10.4 is not Roblox:
+--   * ColorSequence.new(c0, c1): Lune puts c0 at both keypoints; Roblox's keypoints are (0, c0) and (1, c1). Every vm
+--     env gets Standin.ColorSequence instead (patched as CFrame.lookAt is; dryrun_polish's ctx.roblox uses it too):
+--     two colours give those two keypoints, one colour or a keypoint list goes to Lune's own, which gets them right.
+--   * BasePart.Position: Lune stores Position and CFrame as two separate properties, so Position has no default (a
+--     read before a write throws, like LocalTransparencyModifier) and writing either one leaves the other as it was.
+--     Neither implementProperty (the library knows Position) nor the Instance metatable (locked) can tie them, so
+--     the stand-in mirrors them, and records the Position and CFrame it leaves on each part. Every BasePart of the
+--     place, and every one a vm's Instance.new or Standin.readable gets, is mirrored at once; and at each frame
+--     boundary (when a world is made, before and after the handlers of world.fireHeartbeat, after the bound
+--     functions of world.fireRenderStep, and on Standin.syncPositions(), which dryrun_polish's settle calls) every
+--     BasePart in the DataModel is mirrored again. A part with no record (new, of the place file, a Clone, one made
+--     with Lune's own Instance.new) takes its CFrame: Position = CFrame.Position, written with no read first. A
+--     recorded part whose Position alone changed since its last mirror has its CFrame moved there with its rotation
+--     kept, as Roblox's Position setter does; if its CFrame changed too, the CFrame wins, as it did before this
+--     tuning (the stand-in cannot tell which was written last, and a CFrame written back unchanged looks unwritten).
+--     So Position reads as CFrame.Position from the boundary after a CFrame write on, not on the very next line
+--     (Standin.syncPositions(part) mirrors one part, or a model, at once). Game code still reads CFrame.Position, as
+--     ToyWorld does, which is right at once. The mirror of a new part runs inside whatever makes it, so a TAPMS
+--     frame's redraw includes it (as a new part's cost is in Roblox's); the boundary passes are outside that frame.
 --   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
 --   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
@@ -429,14 +449,70 @@ local function install()
 	end)
 end
 
+-- ColorSequence as Roblox has it (see the header): ColorSequence.new(c0, c1) gives the keypoints (0, c0) and (1, c1).
+-- One colour or a keypoint list goes to Lune's own ColorSequence.new, which gets them right.
+Standin.ColorSequence = setmetatable({
+	new = function(...: any): any
+		local first, second = ...
+		if typeof(first) == "Color3" and typeof(second) == "Color3" then
+			return roblox.ColorSequence.new({
+				roblox.ColorSequenceKeypoint.new(0, first),
+				roblox.ColorSequenceKeypoint.new(1, second),
+			})
+		end
+		return roblox.ColorSequence.new(...)
+	end,
+}, { __index = roblox.ColorSequence })
+
+-- The BasePart.Position mirror (see the header): the Position and the CFrame the stand-in last left on each BasePart,
+-- by its GetDebugId (Lune hands out a new userdata for the same instance on each read). Cleared when a world is made.
+type Mirror = { position: any, cframe: any }
+local mirrored: { [string]: Mirror } = {}
+
+-- Ties one BasePart's Position to its CFrame. A part with no record takes its CFrame, written at once with no read of
+-- Position first (Lune's failing read is the costly part of a new part). A recorded part whose Position alone changed
+-- since the last mirror has its CFrame moved there, rotation kept (Roblox's Position setter); if its CFrame changed
+-- too, the CFrame wins, as with no record: Position becomes CFrame.Position.
+local function mirrorPosition(part: any)
+	pcall(function()
+		local cframe = part.CFrame
+		local id: string = part:GetDebugId()
+		local last = mirrored[id]
+		if last == nil then
+			local position = cframe.Position
+			part.Position = position
+			mirrored[id] = { position = position, cframe = cframe }
+			return
+		end
+		local ok, stored = pcall(function(): any
+			return part.Position
+		end)
+		if ok and stored ~= last.position and cframe == last.cframe then
+			part.CFrame = cframe.Rotation + stored
+			-- As stored, so the next mirror compares like with like (Lune's round trip moves a rotation by ~1e-5).
+			cframe = part.CFrame
+		end
+		local position = cframe.Position
+		if not ok or stored ~= position then
+			part.Position = position
+		end
+		last.position = position
+		last.cframe = cframe
+	end)
+end
+
 -- What makes LocalTransparencyModifier readable here (see the header): a BasePart or Decal gets it written as 0, a
--- Sound gets IsPlaying false, so the first read finds a value instead of Lune's "missing default value".
+-- Sound gets IsPlaying false, so the first read finds a value instead of Lune's "missing default value". A BasePart
+-- also gets Position = CFrame.Position (the mirror above).
 -- Exported as Standin.readable for instances a tool makes itself with Lune's roblox.Instance.new.
 local function readableDefaults(instance: any)
 	if instance:IsA("BasePart") or instance:IsA("Decal") then
 		pcall(function()
 			instance.LocalTransparencyModifier = 0
 		end)
+		if instance:IsA("BasePart") then
+			mirrorPosition(instance)
+		end
 	elseif instance:IsA("Sound") then
 		pcall(function()
 			instance.IsPlaying = false
@@ -453,10 +529,32 @@ function Standin.readable(instance: any): any
 	return instance
 end
 
+-- A frame boundary for BasePart.Position (see the header): mirrors every BasePart in `root` (itself and its
+-- descendants), by default the active world's DataModel. Does nothing with no root and no world.
+function Standin.syncPositions(root: any?)
+	local at = root
+	if at == nil then
+		local current = active
+		if current == nil then
+			return
+		end
+		at = current.dataModel
+	end
+	if at:IsA("BasePart") then
+		mirrorPosition(at)
+	end
+	for _, item in at:GetDescendants() do
+		if item:IsA("BasePart") then
+			mirrorPosition(item)
+		end
+	end
+end
+
 -- A fresh DataModel from the place file. Replaces any earlier world.
 function Standin.world(placeFile: string): World
 	install()
 	local dataModel = roblox.deserializePlace(fs.readFile(placeFile))
+	table.clear(mirrored)
 	local new: World
 	new = {
 		dataModel = dataModel,
@@ -504,8 +602,12 @@ function Standin.world(placeFile: string): World
 			new.playerRemoving:Fire(player)
 			player.Parent = nil
 		end,
+		-- A frame boundary for Position on both sides: the handlers read it mirrored, and so does the caller after
+		-- them (each handler has run up to its first yield by then).
 		fireHeartbeat = function()
+			Standin.syncPositions(dataModel)
 			new.heartbeat:Fire(1 / 60)
+			Standin.syncPositions(dataModel)
 		end,
 		skip = function(seconds: number)
 			assert(seconds == math.floor(seconds) and seconds >= 0, "world.skip takes whole seconds")
@@ -541,6 +643,9 @@ function Standin.world(placeFile: string): World
 			for _, entry in bound do
 				entry.fn(1 / 60)
 			end
+			-- After the bound functions, so the time a step measures (the TAPMS frame) does not include this pass. It
+			-- does include the mirror of each part the redraw makes (the vm's Instance.new; see the header).
+			Standin.syncPositions(dataModel)
 		end,
 	}
 	local camera = dataModel:GetService("Workspace").CurrentCamera
@@ -702,7 +807,10 @@ function Standin.vm(w: World, side: string): Vm
 			return roblox.CFrame.fromMatrix(at, right, right:Cross(look), -look)
 		end,
 	}, { __index = roblox.CFrame })
-	-- Instance.new as Roblox has it (an optional parent), with LocalTransparencyModifier readable (see the header).
+	-- Lune 0.10's ColorSequence.new(c0, c1) puts c0 at both keypoints (see the header and Standin.ColorSequence).
+	base.ColorSequence = Standin.ColorSequence
+	-- Instance.new as Roblox has it (an optional parent), with LocalTransparencyModifier and Position readable (see the
+	-- header).
 	base.Instance = setmetatable({
 		new = function(className: string, parent: any?): any
 			local instance = roblox.Instance.new(className)
