@@ -22,11 +22,12 @@
 --   [Glowyard] SCENE tier=<tier> why=<initial|governor|...> fps=<0, or the governor's average> scenery=<parts>
 --     lighting=<style>/<hq>
 -- (one line). style is Lighting.LightingStyle.Name and hq is tostring(Lighting.PrioritizeLightingQuality), each read
--- in a pcall and '?' when the read fails, so the logs show the lighting mode the engine really runs (the place file
--- sets Realistic and true, next to Technology Future). Technology itself is never read: it is RobloxScriptSecurity,
--- and a script's read throws. The first scenery build prints why=initial once; every setTier prints one line. Nothing
--- else here prints. The Heartbeat work is Quality.sample plus a constant-time running sum that gives the average a
--- step was judged on.
+-- in a pcall and '?' when the read fails, so the logs show the lighting properties this client loaded from the place
+-- file (it sets Realistic and true, next to Technology Future). They are a preference, not the shading path: the
+-- renderer may still scale shadows and shaders down at low quality levels or on devices that cannot draw them, and
+-- the field reads the same. Technology itself is never read: it is RobloxScriptSecurity, and a script's read throws.
+-- The first scenery build prints why=initial once; every setTier prints one line. Nothing else here prints. The
+-- Heartbeat work is Quality.sample plus a constant-time running sum that gives the average a step was judged on.
 --
 -- Only the local plot gets scenery: other players' plots show their Base, as the Toy has always drawn them. The old
 -- Scenery is destroyed and the new one parented with no yield in between, so the two are never both on screen and
