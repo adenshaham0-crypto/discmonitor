@@ -17,9 +17,15 @@
 -- `--child <name>` for every check and reads the child's verdict line.
 --
 -- ctx.roblox is Lune's roblox library, except that its Instance.new (which, as in Roblox, takes an optional parent)
--- gives every new BasePart and Decal a readable LocalTransparencyModifier of 0 and every Sound a readable IsPlaying,
--- as the stand-in's vms do (engine_standin's header): Lune itself cannot read either before a write. An instance made
--- any other way gets them from ctx.Standin.readable(instance).
+-- gives every new BasePart and Decal a readable LocalTransparencyModifier of 0, every new BasePart a readable Position
+-- (CFrame.Position) and every Sound a readable IsPlaying, as the stand-in's vms do (engine_standin's header): Lune
+-- itself cannot read any of them before a write. An instance made any other way gets them from
+-- ctx.Standin.readable(instance). Its ColorSequence is Standin.ColorSequence, so ColorSequence.new(c0, c1) gives the
+-- keypoints (0, c0) and (1, c1) as in Roblox (Lune's own puts c0 at both).
+-- BasePart.Position follows CFrame at the stand-in's frame boundaries (engine_standin's header); ctx.settle (and so
+-- ctx.beat and ctx.tap) ends on one, Standin.syncPositions(), so a check reads Position = CFrame.Position after it.
+-- Before every check the runner asserts both fixes (standinProblems below): in ctx.roblox, in the client vm, and on
+-- every BasePart of the booted world. A failure there is a problem of that check.
 --
 -- Prints `polish[<name>]: OK` or `polish[<name>]: FAIL` followed by each problem, then `dryrun-polish: OK (<n> checks)`
 -- or `dryrun-polish: FAIL ...`, and exits 0 or 1. Zero check files count as OK; an --only name that matches no check
@@ -74,8 +80,10 @@ export type Ctx = {
 
 export type Check = { name: string, world: boolean?, run: (ctx: Ctx) -> () }
 
--- ctx.roblox: Lune's roblox library with an Instance.new whose instances read like Roblox's (see the header).
+-- ctx.roblox: Lune's roblox library with an Instance.new whose instances read like Roblox's and a ColorSequence.new
+-- that takes two colours as Roblox does (see the header).
 local ctxRoblox = setmetatable({
+	ColorSequence = Standin.ColorSequence,
 	Instance = setmetatable({
 		new = function(className: string, parent: any?): any
 			local instance = Standin.readable(roblox.Instance.new(className))
@@ -151,6 +159,118 @@ local function settle()
 	for _ = 1, 5 do
 		task.wait(0.02)
 	end
+	-- A frame boundary: every BasePart's Position follows its CFrame (engine_standin's header). No world: nothing.
+	Standin.syncPositions()
+end
+
+-- The stand-in's Roblox fixes of the pass 1 tuning (engine_standin's header), asserted before every check: in
+-- ctx.roblox and, given one, the client vm, ColorSequence.new(c0, c1) has the keypoints (0, c0) and (1, c1) while one
+-- colour and a keypoint list keep Lune's own; a fresh Part reads Position (0, 0, 0); after a CFrame write and
+-- Standin.syncPositions, Position is CFrame.Position; after a Position write, the CFrame moves there and keeps its
+-- rotation. With a world, every BasePart of the DataModel reads Position = CFrame.Position after the boot's settle.
+local function standinProblems(client: any?, dataModel: any?): { string }
+	local found: { string } = {}
+	local Color3, Vector3, CFrame = roblox.Color3, roblox.Vector3, roblox.CFrame
+	local red, blue = Color3.new(1, 0, 0), Color3.new(0, 0, 1)
+	local function shape(sequence: any): string
+		local parts: { string } = {}
+		for _, key in sequence.Keypoints do
+			table.insert(parts, `{key.Time}={tostring(key.Value)}`)
+		end
+		return table.concat(parts, " ")
+	end
+	local function expectKeys(label: string, sequence: any, times: { number }, colors: { any })
+		local keys = sequence.Keypoints
+		local same = #keys == #times
+		for index = 1, #times do
+			same = same
+				and keys[index] ~= nil
+				and keys[index].Time == times[index]
+				and keys[index].Value == colors[index]
+		end
+		if not same then
+			table.insert(found, `stand-in: {label} has the keypoints {shape(sequence)}`)
+		end
+	end
+	local libraries: { { label: string, lib: any } } = { { label = "ctx.roblox", lib = ctxRoblox } }
+	if client ~= nil then
+		table.insert(libraries, { label = "the client vm", lib = client.env })
+	end
+	for _, entry in libraries do
+		local label, lib = entry.label, entry.lib
+		local ok, err = pcall(function()
+			local sequence = lib.ColorSequence
+			expectKeys(`{label} ColorSequence.new(red, blue)`, sequence.new(red, blue), { 0, 1 }, { red, blue })
+			expectKeys(`{label} ColorSequence.new(red)`, sequence.new(red), { 0, 1 }, { red, red })
+			local listed = sequence.new({
+				lib.ColorSequenceKeypoint.new(0, blue),
+				lib.ColorSequenceKeypoint.new(0.5, red),
+				lib.ColorSequenceKeypoint.new(1, blue),
+			})
+			expectKeys(`{label} ColorSequence.new(keypoints)`, listed, { 0, 0.5, 1 }, { blue, red, blue })
+
+			local part = lib.Instance.new("Part")
+			local readable, fresh = pcall(function(): any
+				return part.Position
+			end)
+			if not readable or fresh ~= Vector3.zero then
+				-- An error's first line only, not its traceback.
+				local shown = string.match(tostring(fresh), "^[^\r\n]*")
+				table.insert(found, `stand-in: a Part from {label} Instance.new reads Position {shown}`)
+			end
+			local turned = CFrame.new(3, 4, 5) * CFrame.Angles(0, 0.5, 0)
+			part.CFrame = turned
+			Standin.syncPositions(part)
+			if part.Position ~= turned.Position then
+				table.insert(found, `stand-in: after a CFrame write ({label}) Position reads {tostring(part.Position)}`)
+			end
+			-- The rotation as stored (Lune's round trip through the instance moves it by about 1e-5).
+			local held = part.CFrame
+			part.Position = Vector3.new(-1, 2, -3)
+			Standin.syncPositions(part)
+			if part.CFrame ~= held.Rotation + Vector3.new(-1, 2, -3) or part.Position ~= Vector3.new(-1, 2, -3) then
+				table.insert(
+					found,
+					`stand-in: after a Position write ({label}) the CFrame is {tostring(part.CFrame)}, Position {tostring(
+						part.Position
+					)}`
+				)
+			end
+			part:Destroy()
+		end)
+		if not ok then
+			table.insert(found, `stand-in: the {label} assertions threw: {tostring(err)}`)
+		end
+	end
+	if dataModel ~= nil then
+		local parts, apart = 0, 0
+		for _, item in dataModel:GetDescendants() do
+			if item:IsA("BasePart") then
+				parts += 1
+				local same, position = pcall(function(): any
+					return item.Position
+				end)
+				if not same or position ~= item.CFrame.Position then
+					apart += 1
+					if apart <= 3 then
+						local shown = string.match(tostring(position), "^[^\r\n]*")
+						table.insert(
+							found,
+							`stand-in: {item:GetFullName()} reads Position {shown}, CFrame.Position {tostring(
+								item.CFrame.Position
+							)}`
+						)
+					end
+				end
+			end
+		end
+		if parts == 0 then
+			table.insert(found, "stand-in: the booted world has no BasePart to check Position on")
+		elseif apart > 3 then
+			table.insert(found, `stand-in: {apart} of {parts} BaseParts read a Position that is not CFrame.Position`)
+		end
+	end
+	return found
 end
 
 local function runChild(name: string)
@@ -369,6 +489,9 @@ local function runChild(name: string)
 		ctx.release = absent("release")
 	end
 
+	for _, text in standinProblems(ctx.client, ctx.dataModel) do
+		problem(text)
+	end
 	local ok, err = pcall(check.run, ctx :: Ctx)
 	if not ok then
 		problem(`run threw: {tostring(err)}`)
