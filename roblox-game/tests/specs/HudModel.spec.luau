@@ -235,5 +235,14 @@ return function(t: TestKit.TestKit)
 			t.expect(HudModel.homecomingText(11.5, 218.5)).toBe("+207")
 			t.expect(HudModel.homecomingText(0, 1500)).toBe("+1.5K")
 		end)
+
+		t.it("homecomingText floors the gain, never rounds it up (lead decision: +12 for 12.4)", function()
+			-- The pop names the whole Glow earned: 12.4 and 12.99 both read "+12", never "+12.4" or "+13".
+			t.expect(HudModel.homecomingText(0, 12.4)).toBe("+12")
+			t.expect(HudModel.homecomingText(100, 112.4)).toBe("+12")
+			t.expect(HudModel.homecomingText(0, 12.5)).toBe("+12")
+			t.expect(HudModel.homecomingText(0, 12.99)).toBe("+12")
+			t.expect(HudModel.homecomingText(0, 13)).toBe("+13")
+		end)
 	end)
 end

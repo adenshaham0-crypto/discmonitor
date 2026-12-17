@@ -9,13 +9,19 @@
 --   other descendant has a name of spec 4.9 (or its class name); Glow reads HudModel.glowText of its Glow; every
 --   TickLetter sits in a lane of the score bar that the "Pace" caption never enters; the results backdrop reaches past
 --   the safe area, and Skip draws no Edge;
+--   the Timer chip sits at the top of the left column (inside HudLayout's left edge), above the score track and clear
+--   of all the score bar draws; at 667x375, 852x393 and 1024x768 the timer, the bar with its letters and caption,
+--   Points, Done and Pick up never overlap, nothing starts under the top inset, and the buttons are 44 x 44 px or more;
+--   the "Pace" caption and the tick letters are tall enough for their roles' maxima to bind (spec 2.7), and under the
+--   reference top bar so are the Timer and Points, and Done's own share reaches Kit's 44 px;
 --   a tap on Tray_crystal while it cannot be paid logs `refuse`, shows its Cross, and the Face's Rotation rests at 0;
 --   the crystal card's Fill rises to full and plays uiSelect once the Glow pays it; at its cap (the client's cap
 --   lowered for a beat) it shows no Fill and plays nothing; Play's Pulse is on before the first round;
 --   a round started as dryrun_round1 starts one (a tap on (3,3), 40 s idle, Play): Timer "2:00", Countdown visible with
 --   Count 3 (countBeep), Go there; live: the countdown hides, Go shows (go); the answer placed by taps: ScoreFill on
---   its target after 0.5 s of beats; a skip into the last 15 s: the timer is ember, no tick letter meets the "Pace"
---   caption at the final pace, and under 10 s the timer beats (tick);
+--   its target after 0.5 s of beats; RatePop shows "+N" and rests (before its rise) in the left column, under all the
+--   score bar draws and above Points, in pixels on all three screens; a skip into the last 15 s: the timer is ember,
+--   no tick letter meets the "Pace" caption at the final pace, and under 10 s the timer beats (tick);
 --   Done: after settle and one beat Medal is visible with the result's medal and ResultPoints carries its points;
 --   the text counts up (shows a value between 0 and the points) and is final by 2.7 s, MedalName reads in its plate's
 --   colour, the backdrop and the plate are at rest, the tick row is lit up to the medal, and uiOpen, the medal's sound
@@ -115,12 +121,42 @@ local function rectIn(item: any, parent: Rect): Rect
 		h = h,
 	}
 end
-local function sharesX(a: Rect, b: Rect): boolean
-	return a.x < b.x + b.w - EPS and b.x < a.x + a.w - EPS
+local function sharesX(a: Rect, b: Rect, eps: number?): boolean
+	local e = eps or EPS
+	return a.x < b.x + b.w - e and b.x < a.x + a.w - e
 end
-local function overlaps(a: Rect, b: Rect): boolean
-	return sharesX(a, b) and a.y < b.y + b.h - EPS and b.y < a.y + a.h - EPS
+local function overlaps(a: Rect, b: Rect, eps: number?): boolean
+	local e = eps or EPS
+	return sharesX(a, b, e) and a.y < b.y + b.h - e and b.y < a.y + a.h - e
 end
+-- A box in pixels is a Scale box times a few hundred pixels, and so is its float32 noise: two boxes that only touch
+-- (RatePop's foot is Points' top) can seem to share a hair. In pixels they overlap only by more than this.
+local PX_EPS = 1e-3
+-- Whether any of `list` overlaps any of `others`, all in pixels.
+local function anyOverlap(list: { Rect }, others: { Rect }): boolean
+	for _, a in list do
+		for _, b in others do
+			if overlaps(a, b, PX_EPS) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- One thing of the round's left column: its boxes in the safe area's units (the score bar has many).
+type ColumnEntry = { name: string, item: any, boxes: { Rect } }
+-- The screens the left column is laid out for, and the insets it is checked under: Roblox's top bar (36 px in the
+-- StarterGui reference, about 58 px today: Yard Toy Contract, chunk 2 note) and, in the worst case, a notch on both
+-- sides and a home inset at the bottom.
+local SCREENS = { { 667, 375 }, { 852, 393 }, { 1024, 768 } }
+type Inset = { top: number, bottom: number, side: number, reference: boolean }
+local INSETS: { Inset } = {
+	{ top = 36, bottom = 0, side = 0, reference = true },
+	{ top = 58, bottom = 21, side = 59, reference = false },
+}
+-- RatePop rises this share of the safe area's height while it fades (spec 3.3).
+local RATE_POP_RISE = 0.04
 
 return {
 	name = "p3_hud",
@@ -137,6 +173,8 @@ return {
 		local buildController = ctx.clientModule("Controllers.BuildController")
 		local sessionController = ctx.clientModule("Controllers.SessionController")
 		local HudModel = ctx.sharedModule("Logic.HudModel")
+		local HudLayout = ctx.sharedModule("Config.HudLayout")
+		local TextRoles = ctx.sharedModule("Logic.TextRoles")
 		local Balance = ctx.sharedModule("Config.Balance")
 		local Sounds = ctx.sharedModule("Config.Sounds")
 		local workspace = ctx.dataModel:GetService("Workspace")
@@ -171,6 +209,201 @@ return {
 			return typeof(a) == "Color3"
 				and typeof(b) == "Color3"
 				and math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B) < 0.01
+		end
+
+		-- The safe area's size in pixels on a `width` x `height` screen under `inset`, inside Theme.safeMargin.
+		local function safeSize(width: number, height: number, inset: Inset): (number, number)
+			local margin = HudLayout.SAFE_MARGIN_PX
+			return width - 2 * inset.side - 2 * margin, height - inset.top - inset.bottom - 2 * margin
+		end
+		-- An entry's boxes in pixels on a safe area `safeW` x `safeH`: a button's UISizeConstraint grows it past its
+		-- Scale box, away from its AnchorPoint.
+		local function pixelBoxes(entry: ColumnEntry, safeW: number, safeH: number): { Rect }
+			local constraint = if entry.item:IsA("TextButton")
+				then entry.item:FindFirstChildOfClass("UISizeConstraint")
+				else nil
+			local list: { Rect } = {}
+			for _, box in entry.boxes do
+				local w, h = box.w * safeW, box.h * safeH
+				local px: Rect = { x = box.x * safeW, y = box.y * safeH, w = w, h = h }
+				if constraint ~= nil then
+					local anchor = entry.item.AnchorPoint
+					px.w = math.max(w, constraint.MinSize.X)
+					px.h = math.max(h, constraint.MinSize.Y)
+					px.x -= anchor.X * (px.w - w)
+					px.y -= anchor.Y * (px.h - h)
+				end
+				table.insert(list, px)
+			end
+			return list
+		end
+
+		-- The round's left column (Round Toy Contract 3.9; the lead's decision after pass 1 over spec 3.3's top centre,
+		-- where the chip covered part of the board's far row): the Timer chip sits at the top of the left column, inside
+		-- its inner edge (HudLayout), above the score track and clear of everything the score bar can draw, wherever its
+		-- lines sit; Points, Done and Pick up follow without overlap. Then in pixels, on each SCREEN under each INSETS
+		-- case, with Kit's minimum growing a button past its Scale box from its anchor: no two of these overlap, nothing
+		-- starts above the safe area (under the top inset), the buttons are 44 x 44 px or more, and the timer's right
+		-- edge is inside HudLayout.innerEdges. The "Pace" caption and each tick letter are tall enough for their roles'
+		-- maxima to bind (spec 2.7) everywhere, and the Timer and Points for the title role's under the reference top
+		-- bar; there Done's own share is Kit's minimum or more, so the minimum does not stretch it past its box.
+		-- Returns the column, for RatePop's round place (checked in the round).
+		local function leftColumn(found: { [string]: any }): { ColumnEntry }?
+			local timer, score, points, done, bar, pickUp =
+				found.Timer, found.Score, found.Points, found.Done, found.Bar, found.PickUp
+			if timer == nil or score == nil or points == nil or done == nil or bar == nil or pickUp == nil then
+				problem("the left column lacks one of Timer, Score, Points, Done, Bar and PickUp")
+				return nil
+			end
+			local timerBox = rectIn(timer, WHOLE)
+			local scoreBox = rectIn(score, WHOLE)
+			if timerBox.x < -EPS or timerBox.x + timerBox.w > HudLayout.LEFT_WIDTH + EPS then
+				problem(
+					`the Timer spans x {timerBox.x} to {timerBox.x + timerBox.w} of the safe area, not inside the left column (0 to {HudLayout.LEFT_WIDTH})`
+				)
+			end
+			if timerBox.y < -EPS then
+				problem(`the Timer starts at y {timerBox.y}, above the safe area (under the top inset)`)
+			end
+			local track = score:FindFirstChild("Track")
+			local trackBox = track and rectIn(track, scoreBox)
+			if trackBox == nil or timerBox.y + timerBox.h > trackBox.y + EPS then
+				problem(
+					`the Timer (y {timerBox.y} to {timerBox.y + timerBox.h}) is not above the score track (from {trackBox and trackBox.y})`
+				)
+			end
+			-- Every box the score bar can draw: the bar, the track with its fill, and each line (Tick_*, ScoreBest, Ghost,
+			-- the PaceLabel) with what it carries, with the line at the bar's top and at its bottom (the HUD moves only a
+			-- line's Position.Y).
+			local scoreBoxes: { Rect } = { scoreBox }
+			local reach = { top = scoreBox.y, bottom = scoreBox.y + scoreBox.h }
+			for _, child in score:GetChildren() do
+				if not child:IsA("GuiObject") then
+					continue
+				end
+				local ends = if child.Name == "Track" then { child.Position.Y.Scale } else { 0, 1 }
+				for _, y in ends do
+					local moved = {
+						Size = child.Size,
+						Position = { X = child.Position.X, Y = { Scale = y } },
+						AnchorPoint = child.AnchorPoint,
+					}
+					local box = rectIn(moved, scoreBox)
+					local boxes = { box }
+					for _, inner in child:GetChildren() do
+						if inner:IsA("GuiObject") then
+							table.insert(boxes, rectIn(inner, box))
+						end
+					end
+					for _, each in boxes do
+						table.insert(scoreBoxes, each)
+						reach.top = math.min(reach.top, each.y)
+						reach.bottom = math.max(reach.bottom, each.y + each.h)
+					end
+				end
+			end
+			for _, box in scoreBoxes do
+				if overlaps(timerBox, box) then
+					problem(
+						`the Timer (y {timerBox.y} to {timerBox.y + timerBox.h}) meets the score bar, which reaches up to y {reach.top}`
+					)
+					break
+				end
+			end
+			local barBox = rectIn(bar, WHOLE)
+			local doneBox = rectIn(done, WHOLE)
+			local column: { ColumnEntry } = {
+				{ name = "Timer", item = timer, boxes = { timerBox } },
+				{ name = "Score", item = score, boxes = scoreBoxes },
+				{ name = "Points", item = points, boxes = { rectIn(points, WHOLE) } },
+				{ name = "Done", item = done, boxes = { doneBox } },
+				{ name = "PickUp", item = pickUp, boxes = { rectIn(pickUp, barBox) } },
+			}
+			-- The text boxes whose height must let their role's maximum bind (spec 2.7), as shares of the safe area's
+			-- height: the "Pace" caption and each tick letter (given against its thin line) on every inset case, the
+			-- Timer and Points under the reference top bar.
+			local roleBoxes: { { name: string, role: string, h: number, everywhere: boolean } } = {
+				{ name = "Timer", role = "title", h = timerBox.h, everywhere = false },
+				{ name = "Points", role = "title", h = rectIn(points, WHOLE).h, everywhere = false },
+			}
+			local paceLabel = score:FindFirstChild("PaceLabel")
+			if paceLabel ~= nil then
+				table.insert(
+					roleBoxes,
+					{ name = "PaceLabel", role = "caption", h = rectIn(paceLabel, scoreBox).h, everywhere = true }
+				)
+			end
+			for _, medal in MEDALS do
+				local tick = score:FindFirstChild(`Tick_{medal}`)
+				local letter = tick and tick:FindFirstChild("TickLetter")
+				if letter ~= nil then
+					local h = rectIn(letter, rectIn(tick, scoreBox)).h
+					table.insert(
+						roleBoxes,
+						{ name = `Tick_{medal}'s letter`, role = "micro", h = h, everywhere = true }
+					)
+				end
+			end
+			if #roleBoxes ~= 3 + #MEDALS then
+				problem("the score bar lacks its PaceLabel or a TickLetter")
+			end
+			local doneConstraint = done:FindFirstChildOfClass("UISizeConstraint")
+			local doneMin = if doneConstraint then doneConstraint.MinSize.Y else 44
+			local margin = HudLayout.SAFE_MARGIN_PX
+			for _, screen in SCREENS do
+				local width, height = screen[1], screen[2]
+				local innerLeft = HudLayout.innerEdges(width)
+				local timerRight = -1 + 2 * (margin + (timerBox.x + timerBox.w) * (width - 2 * margin)) / width
+				if timerRight > innerLeft + 1e-6 then
+					problem(
+						`at {width}x{height} the Timer's right edge (NDC {timerRight}) is past HudLayout's {innerLeft}`
+					)
+				end
+				for _, inset in INSETS do
+					local safeW, safeH = safeSize(width, height, inset)
+					local where = `at {width}x{height} under a {inset.top} px top bar`
+					if inset.bottom > 0 then
+						where ..= ` and a {inset.bottom} px home inset`
+					end
+					local pixels: { { Rect } } = {}
+					for index, entry in column do
+						local list = pixelBoxes(entry, safeW, safeH)
+						for _, px in list do
+							if entry.item:IsA("TextButton") and (px.w < 44 or px.h < 44) then
+								problem(`{where} {entry.name} is {px.w} x {px.h} px, under 44 x 44`)
+							end
+							if px.y < -EPS then
+								problem(
+									`{where} {entry.name} starts {-px.y} px above the safe area (under the top inset)`
+								)
+							end
+						end
+						for before = 1, index - 1 do
+							if anyOverlap(pixels[before], list) then
+								problem(`{where} {column[before].name} and {entry.name} overlap`)
+							end
+						end
+						pixels[index] = list
+					end
+					for _, entry in roleBoxes do
+						if not (entry.everywhere or inset.reference) then
+							continue
+						end
+						local px, want = entry.h * safeH, TextRoles.size(entry.role, height)
+						if px < want - 1e-6 then
+							problem(
+								`{where} {entry.name}'s box is {px} px tall, under the {entry.role} role's {want} px: the maximum does not bind`
+							)
+						end
+					end
+					if inset.reference and doneBox.h * safeH < doneMin - 1e-6 then
+						problem(
+							`{where} Done's own share is {doneBox.h * safeH} px tall: Kit's {doneMin} px minimum stretches it past its box`
+						)
+					end
+				end
+			end
+			return column
 		end
 
 		local hud = ctx.playerGui and ctx.playerGui:FindFirstChild("Hud")
@@ -352,6 +585,7 @@ return {
 				problem(`Tick_{medal}'s letter shares a lane with the Pace caption`)
 			end
 		end
+		local leftEntries = leftColumn(named)
 		local go: any = nil
 		for _, item in hud:GetDescendants() do
 			if item.Name == "Go" then
@@ -572,6 +806,34 @@ return {
 		local ratePop = named.RatePop
 		if ratePop == nil or string.sub(ratePop.Text, 1, 1) ~= "+" then
 			problem(`RatePop shows "{ratePop and ratePop.Text}" after the points rose`)
+		elseif leftEntries ~= nil then
+			-- RatePop's round place, at rest (it rises RATE_POP_RISE from there while it fades): inside the left column,
+			-- clear of the Timer, of everything the score bar can draw and of Points, Done and Pick up, in pixels on every
+			-- screen and inset case. Under the stand-in it rests there until Kit.tween's guard assigns its goal, risen
+			-- and see-through, so a see-through RatePop is put back down by the rise.
+			local rest = rectIn(ratePop, WHOLE)
+			if ratePop.TextTransparency > 1 - EPS then
+				rest.y += RATE_POP_RISE
+			end
+			if rest.x < -EPS or rest.x + rest.w > HudLayout.LEFT_WIDTH + EPS or rest.y < -EPS then
+				problem(`in a round RatePop rests at x {rest.x}, y {rest.y}, not inside the left column`)
+			end
+			local pop: ColumnEntry = { name = "RatePop", item = ratePop, boxes = { rest } }
+			local met: { [string]: boolean } = {}
+			for _, screen in SCREENS do
+				for _, inset in INSETS do
+					local safeW, safeH = safeSize(screen[1], screen[2], inset)
+					local mine = pixelBoxes(pop, safeW, safeH)
+					for _, entry in leftEntries do
+						if not met[entry.name] and anyOverlap(mine, pixelBoxes(entry, safeW, safeH)) then
+							met[entry.name] = true
+							problem(
+								`in a round RatePop rests at y {rest.y} to {rest.y + rest.h}, over {entry.name} (first at {screen[1]}x{screen[2]})`
+							)
+						end
+					end
+				end
+			end
 		end
 
 		local view = roundController.view()
