@@ -310,6 +310,44 @@ return function(t: TestKit.TestKit)
 			t.expect(#YardDress.beamPath(nil)).toBe(0)
 		end)
 
+		t.it("meets the sleeves at a turn so the corner is covered once", function()
+			-- The first mirror: bar 1 runs east from the Sunseed to the mirror, bar 2 turns south to the crystal.
+			local session = open("m1@3,3;c1@3,5")
+			local path = YardDress.beamPath(session.result)
+			t.expect(#path).toBe(2)
+			local ends = YardDress.sleeveEnds(path, { [1] = 1.8, [2] = 2.4 })
+			local one, two = path[1], path[2]
+			local ex, ez = math.sign(one.b[1] - one.a[1]), math.sign(one.b[3] - one.a[3])
+			local sx, sz = math.sign(two.b[1] - two.a[1]), math.sign(two.b[3] - two.a[3])
+			t.expect(ex * sx + ez * sz).toBe(0)
+			-- The Sunseed's start and the beam's last end stay; bar 1 runs on by half bar 2's band, bar 2 starts half
+			-- bar 1's band later.
+			t.expect(ends[1].a).toEqual(one.a)
+			t.expect(ends[2].b).toEqual(two.b)
+			t.expect(ends[1].b).toEqual({ one.b[1] + ex * 1.2, one.b[2], one.b[3] + ez * 1.2 })
+			t.expect(ends[2].a).toEqual({ two.a[1] + sx * 0.9, two.a[2], two.a[3] + sz * 0.9 })
+			-- A sleeve with no width (not built) moves nothing at its joint.
+			local bare = YardDress.sleeveEnds(path, { [1] = 1.8 })
+			t.expect(bare[1].b).toEqual(one.b)
+			t.expect(bare[2].a).toEqual({ two.a[1] + sx * 0.9, two.a[2], two.a[3] + sz * 0.9 })
+			-- The bar ends of beamPath are left as they were.
+			t.expect(YardDress.beamPath(session.result)[1].b).toEqual(one.b)
+
+			-- A straight continuation keeps its ends; a branch off it starts half the incoming band later.
+			local h = YardBlueprint.BEAM_HEIGHT
+			local tee: YardDress.Path = {
+				{ a = { 0, h, 0 }, b = { 6, h, 0 }, power = 1, index = 1 },
+				{ a = { 6, h, 0 }, b = { 18, h, 0 }, power = 1, index = 2 },
+				{ a = { 6, h, 0 }, b = { 6, h, 12 }, power = 1, index = 3 },
+			}
+			local split = YardDress.sleeveEnds(tee, { [1] = 2, [2] = 2, [3] = 2 })
+			t.expect(split[1].b).toEqual({ 6, h, 0 })
+			t.expect(split[2].a).toEqual({ 6, h, 0 })
+			t.expect(split[3].a).toEqual({ 6, h, 1 })
+			t.expect(split[3].b).toEqual({ 6, h, 12 })
+			t.expect((next(YardDress.sleeveEnds({}, {})))).toBe(nil)
+		end)
+
 		t.it("builds a 13-part brass Sunseed, none of it gold", function()
 			local session = open("c1@3,5")
 			local bp = YardDress.sunseed(session.data.yardSize, session.terrain)

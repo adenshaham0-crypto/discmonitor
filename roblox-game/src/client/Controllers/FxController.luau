@@ -4,7 +4,8 @@
 -- On every YardRenderer.drawn it takes FxModel.snapshot of the mirror session (and RoundController's mode), diffs it
 -- with the snapshot of the drawing before, stores it, and plays the events. start() takes the first snapshot at once,
 -- with no effects, so only edits celebrate; a swap (a new seed, size or mode) plays nothing, since the Fade cover
--- hides it.
+-- hides it. On modeChanged the stored snapshot takes the new mode (the mode and the data arrive in either order), so
+-- the first edit after a round still celebrates.
 --   * The causality beat: the beam appears to regrow from the first changed segment. New Beam_n bars (with their
 --     BeamEnd_n caps) and their sleeves are held dark (LocalTransparencyModifier 1, Enabled false) until the head
 --     reaches their start; a task.delay(maxDelay + 0.1) guard always reveals everything. A client may set only
@@ -16,8 +17,8 @@
 --     round), where the first arrival pops it and plays `coins` (at most every 0.5 s). Reduced motion: no dots and no
 --     pop, the `coins` still sounds.
 --   * placed: `place` (`buy` for a crystal) and a small trim burst; flipped: `flip` (the dress rebuild restarts the
---     mirror's glint); removed: `pickup` and a small burst; upgraded: `buy` and the ignition burst without the chime;
---     unlit and swap: nothing.
+--     mirror's glint, whose first sweep starts at once); removed: `pickup` and a small burst; upgraded: `buy` and the
+--     ignition burst without the chime; unlit and swap: nothing.
 -- No Lua runs per frame here: timing is task.delay, motion is Kit.animate (one shared lazy Heartbeat) and Kit.tween.
 -- Every handler is guarded: a failure is swallowed, never thrown into a Signal. Requiring this module touches no
 -- player, camera or PlayerGui.
@@ -550,6 +551,20 @@ local function onDrawn(plot: Model)
 	play(plot, old, snapshot, events)
 end
 
+-- The `mode` key and the new yard's `data` reach this client in either order: leaving a round draws the home yard
+-- while the mode still reads "round", and modeChanged(home) comes after. The stored snapshot would keep that stale
+-- mode, and the first edit at home would diff as a lone swap and play nothing. So the stored snapshot (the newest
+-- drawing) takes the new mode; nothing plays. The drawing of the other yard is still a swap by its seed (a round
+-- plays on its board's seed, a home yard on its own).
+local function onMode(mode: string)
+	local snapshot = previous
+	if snapshot ~= nil and snapshot.mode ~= mode then
+		local restamped = table.clone(snapshot)
+		restamped.mode = mode
+		previous = restamped
+	end
+end
+
 -- Nothing to wire before start; present so Main drives every controller through the same init/start sequence.
 function FxController.init() end
 
@@ -568,6 +583,9 @@ function FxController.start()
 	overlay()
 	YardRenderer.drawn:connect(function(plot: Model)
 		guarded(onDrawn, plot)
+	end)
+	RoundController.modeChanged:connect(function(mode: string)
+		guarded(onMode, mode)
 	end)
 end
 

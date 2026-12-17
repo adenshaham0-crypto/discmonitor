@@ -11,6 +11,8 @@
 --   sunseed   the brass cage the client draws over the server's gold one (whose 4 SunseedCage parts the client hides
 --             with LocalTransparencyModifier), and the corona around the seed. 13 parts, none gold.
 --   beamPath  the bars' end points at BEAM_HEIGHT, in segment order: the sleeves and the bead follow it.
+--   sleeveEnds  where each sleeve's two Attachments go: the bar's ends, moved at a 90-degree joint so that the two
+--             flat-ended bands cover the corner once (no notch outside the turn, no doubled square inside it).
 -- Every part is collide = false and shadow = false. Exact counts (YardDress.spec): the starter (c1@3,5, unlit) is 19
 -- on medium and high and 13 on low; after m1@3,3 (lit) it is 23 and 22.
 
@@ -331,6 +333,66 @@ function YardDress.beamPath(result: BeamSim.Result?): Path
 		end
 	end
 	return path
+end
+
+-- The unit step of a path entry along its one axis, as (dx, dz).
+local function heading(a: Blueprint.Vec3, b: Blueprint.Vec3): (number, number)
+	return math.sign(b[1] - a[1]), math.sign(b[3] - a[3])
+end
+
+local function pointKey(v: Blueprint.Vec3): string
+	return `{v[1]},{v[3]}`
+end
+
+-- Where the two Attachments of each sleeve go, by the entry's `index`, for the sleeves of `path` whose widths
+-- `widths` gives (by index; a missing width is 0). A camera-facing band has flat ends, so two bands that meet centre
+-- to centre at a turn leave a notch on the outside of the corner and a doubled square on the inside. At a joint
+-- where an entry starts at another's end and turns 90 degrees, the incoming band therefore runs on by half the
+-- widest band that turns off there, and the turning band starts half the incoming band's width later: the corner
+-- square is then covered exactly once. A band that a straight continuation follows (or that continues one) keeps
+-- its end, and the Sunseed's start and the beam's last end never move. The bar ends of beamPath are unchanged.
+function YardDress.sleeveEnds(
+	path: Path,
+	widths: { [number]: number }
+): { [number]: { a: Blueprint.Vec3, b: Blueprint.Vec3 } }
+	local starting: { [string]: { number } } = {}
+	local ending: { [string]: { number } } = {}
+	for position, entry in path do
+		local from, to = pointKey(entry.a), pointKey(entry.b)
+		starting[from] = starting[from] or {}
+		table.insert(starting[from], position)
+		ending[to] = ending[to] or {}
+		table.insert(ending[to], position)
+	end
+	-- Half the widest band among `others` that turns 90 degrees from heading (hx, hz), or 0 if one runs straight on.
+	local function turning(others: { number }?, own: number, hx: number, hz: number): number
+		local half = 0
+		for _, position in others or {} do
+			if position ~= own then
+				local other = path[position]
+				local ox, oz = heading(other.a, other.b)
+				local dot = hx * ox + hz * oz
+				if dot == 1 then
+					return 0
+				elseif dot == 0 then
+					half = math.max(half, (widths[other.index] or 0) / 2)
+				end
+			end
+		end
+		return half
+	end
+	local ends: { [number]: { a: Blueprint.Vec3, b: Blueprint.Vec3 } } = {}
+	for position, entry in path do
+		local hx, hz = heading(entry.a, entry.b)
+		local length = math.abs(entry.b[1] - entry.a[1]) + math.abs(entry.b[3] - entry.a[3])
+		local reach = turning(starting[pointKey(entry.b)], position, hx, hz)
+		local skip = math.min(turning(ending[pointKey(entry.a)], position, hx, hz), length / 2)
+		ends[entry.index] = {
+			a = { entry.a[1] + hx * skip, entry.a[2], entry.a[3] + hz * skip },
+			b = { entry.b[1] + hx * reach, entry.b[2], entry.b[3] + hz * reach },
+		}
+	end
+	return ends
 end
 
 return YardDress

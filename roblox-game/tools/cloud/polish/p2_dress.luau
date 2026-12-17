@@ -5,13 +5,16 @@
 --   4 Base SunseedCage parts have LocalTransparencyModifier 1 and the Trim is `trim`.
 --   A tap on (3, 3) places the first mirror: at the release the new second bar is held dark for the regrow, with its
 --   sleeve; after 1.3 s of beats the Dress has 23 parts, Sleeve_1 is a Beam 4 x the bar's thickness wide, lastEvents
---   holds placed and lit, world.emitted grew by at least 16, Kit.soundLog holds place, lit and coins, every Beam_n is
---   revealed (LocalTransparencyModifier 0), no IgniteRing or sun-dot is left, a bead ran, the lit Core has its Motes
---   and breathes again at rest 1, and Client.Pieces and Client.Beam still hold Lune's YardBlueprint counts.
+--   holds placed and lit (whole kinds: unlit is not lit), world.emitted grew by at least 16, Kit.soundLog holds place,
+--   lit and coins, every Beam_n is revealed (LocalTransparencyModifier 0) and every Sleeve_n shows again (Enabled),
+--   the two sleeves meet at the mirror where YardDress.sleeveEnds puts them, no IgniteRing or sun-dot is left, a bead
+--   ran, the lit Core has its Motes and breathes again at rest 1, and Client.Pieces and Client.Beam still hold Lune's
+--   YardBlueprint counts.
 --   GlowyardTier "low" and refresh(): 22 dress parts and no sleeves.
 --   A round started as dryrun_round1 starts one (skip 40 s, beat, Play): the Trim is `arena` and the gold cage stays
 --   hidden on the rebuilt Base, and the only event is a swap; after Done and Home the Trim is `trim` again, the cage
---   hidden, and the only event a swap.
+--   hidden, and the only event a swap. Then the first edit at home (a tap that flips the mirror) gives `flipped`, no
+--   swap, and the `flip` sound.
 -- The runner adds every line of world.errors as a problem (no warn, no handler error).
 
 local task = require("@lune/task")
@@ -19,6 +22,7 @@ local task = require("@lune/task")
 local Game = require("../../../src/shared/Logic/Game")
 local TableUtil = require("../../../src/shared/Util/TableUtil")
 local YardBlueprint = require("../../../src/shared/World/YardBlueprint")
+local YardDress = require("../../../src/shared/World/YardDress")
 
 local WAIT_SECONDS = 1.3
 
@@ -102,6 +106,24 @@ return {
 			end
 			return table.concat(list, ",")
 		end
+		-- Whole kinds only: "unlit" is not "lit".
+		local function hasKind(kind: string): boolean
+			for _, event in FxController.lastEvents() do
+				if event.kind == kind then
+					return true
+				end
+			end
+			return false
+		end
+		local function soundsSince(from: number): { [string]: boolean }
+			local keys: { [string]: boolean } = {}
+			for _, entry in Kit.soundLog() do
+				if entry.at >= from then
+					keys[entry.key] = true
+				end
+			end
+			return keys
+		end
 		local function sleeves(): number
 			local total = 0
 			for _, item in ctx.descendants(folder("Fx")) do
@@ -139,7 +161,27 @@ return {
 				problem(
 					`{label}: Sleeve_{index} does not face the camera, has {sleeve.Segments} segments, or lacks an end`
 				)
+			elseif sleeve.Enabled ~= true then
+				problem(`{label}: Sleeve_{index} is not Enabled`)
 			end
+		end
+		-- Every Sleeve_n in Client.Fx shows (none is left dark by the regrow).
+		local function checkSleevesShow(label: string)
+			for _, item in ctx.descendants(folder("Fx")) do
+				if item:IsA("Beam") and string.match(item.Name, "^Sleeve_%d+$") and item.Enabled ~= true then
+					problem(`{label}: {item.Name} is not Enabled`)
+				end
+			end
+		end
+		-- Vector3 holds 32-bit floats, so a position matches to 1e-4.
+		local function near(position: any, want: { number }): boolean
+			return position ~= nil
+				and math.abs(position.X - want[1]) < 1e-4
+				and math.abs(position.Y - want[2]) < 1e-4
+				and math.abs(position.Z - want[3]) < 1e-4
+		end
+		local function show(position: any): string
+			return if position == nil then "nil" else `({position.X}, {position.Y}, {position.Z})`
 		end
 
 		-- 1. Start both controllers after boot. -----------------------------------------------------------------------
@@ -216,19 +258,15 @@ return {
 		end
 		checkSleeve("mirror", 1)
 		checkSleeve("mirror", 2)
+		checkSleevesShow("after the regrow")
 		local list = kinds()
-		if not string.find(list, "placed", 1, true) or not string.find(list, "lit", 1, true) then
+		if not hasKind("placed") or not hasKind("lit") then
 			problem(`FxController.lastEvents() is {list}, expected placed and lit`)
 		end
 		if world.emitted - emittedBefore < 16 then
 			problem(`the mirror emitted {world.emitted - emittedBefore} particles, expected at least 16`)
 		end
-		local keys: { [string]: boolean } = {}
-		for _, entry in Kit.soundLog() do
-			if entry.at >= soundsFrom then
-				keys[entry.key] = true
-			end
-		end
+		local keys = soundsSince(soundsFrom)
 		for _, key in { "place", "lit", "coins" } do
 			if not keys[key] then
 				problem(`Kit.soundLog() has no {key} after the mirror`)
@@ -300,6 +338,28 @@ return {
 					`Client.Pieces and Client.Beam hold {seenPieces} and {seenBeam} parts, Lune's YardBlueprint {wantPieces} and {wantBeam}`
 				)
 			end
+			-- The two sleeves meet at the mirror as Lune's YardDress.sleeveEnds places them (the corner covered once).
+			local widths: { [number]: number } = {}
+			for _, spec in YardBlueprint.beam(lune.result).parts do
+				local index = tonumber(string.match(spec.name or "", "^Beam_(%d+)$"))
+				if index ~= nil then
+					widths[index] = 4 * math.min(spec.size[1], spec.size[2], spec.size[3])
+				end
+			end
+			local ends = YardDress.sleeveEnds(YardDress.beamPath(lune.result), widths)
+			local first, second = DressController.sleeve(1), DressController.sleeve(2)
+			local elbowOut = first and first.Attachment1 and first.Attachment1.Position
+			local elbowIn = second and second.Attachment0 and second.Attachment0.Position
+			if ends[1] == nil or ends[2] == nil then
+				problem("Lune's YardDress.sleeveEnds has no ends for bars 1 and 2")
+			elseif not near(elbowOut, ends[1].b) or not near(elbowIn, ends[2].a) then
+				problem(
+					`at the mirror Sleeve_1 ends at {show(elbowOut)} and Sleeve_2 starts at {show(elbowIn)}, YardDress.sleeveEnds puts them at ({table.concat(
+						ends[1].b,
+						", "
+					)}) and ({table.concat(ends[2].a, ", ")})`
+				)
+			end
 			note(
 				`mirror: dress 23, events {list}, emitted {world.emitted - emittedBefore}, beads {beadsSeen}, rings {ringsSeen}, pieces {seenPieces} beam {seenBeam}`
 			)
@@ -359,6 +419,17 @@ return {
 			if kinds() ~= "swap" then
 				problem(`coming home gave events {kinds()}, expected swap alone`)
 			end
+			-- The first edit after the round celebrates as any edit does (the home drawing came before
+			-- modeChanged(home), so its snapshot was stamped "round" until the mode arrived): a tap flips the mirror.
+			local flipFrom = os.clock()
+			ctx.tap(3, 3)
+			if not hasKind("flipped") or hasKind("swap") then
+				problem(`the first edit at home after the round gave events {kinds()}, expected flipped and no swap`)
+			end
+			if not soundsSince(flipFrom).flip then
+				problem("Kit.soundLog() has no flip after the first edit at home after the round")
+			end
+			note(`first edit at home after the round: events {kinds()}`)
 		end
 	end,
 }

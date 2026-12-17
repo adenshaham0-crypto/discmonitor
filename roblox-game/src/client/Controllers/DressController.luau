@@ -6,10 +6,11 @@
 -- same session and the tier (LocalPlayer attribute GlowyardTier, default "medium", read into Quality.PARAMS):
 --   * sleeves: a Roblox Beam `Sleeve_n` over every beam bar n <= params.sleeves, between two Attachments under
 --     `DressRoot` (an invisible anchored part at the plot origin, in `Client/Fx`, so the Dress part counts are exact):
---     4 x the bar's thickness wide, facing the camera, a solid band (no texture: D44);
+--     4 x the bar's thickness wide, facing the camera, a solid band (no texture: D44); at a turn the two bands meet
+--     so that the corner is covered once (YardDress.sleeveEnds);
 --   * motes: a `Motes` ParticleEmitter on the Core of the first params.motes lit crystals (tier, then key);
 --   * breathing, through Kit.loop (TweenService, no Lua per frame): each lit crystal's Core light and outer halo,
---     the corona; and each mirror's glint sweeps along its glass (one way, then a pause);
+--     the corona; and each mirror's glint sweeps along its glass (one way, then a pause; the first sweep at once);
 --   * the bead: a `Bead` ball in `Client/Fx` that runs the beam from the Sunseed every 2 s (medium and high).
 -- The server's Base is skinned locally: its 4 gold SunseedCage parts get LocalTransparencyModifier 1 (the brass cage
 -- of the dress stands in for them) and its 4 Trim parts take `arena` in round mode and `trim` at home. These are the
@@ -74,6 +75,8 @@ local BEAD_DIAMETER = 0.9
 local BEAD_SPEED = 40
 local BEAD_EVERY = 2.0
 local BEAD_MAX = 2
+-- How early (seconds) a Heartbeat may come and still take the next step: frame-time jitter, not a rate.
+local STEP_SLACK = 0.002
 -- The Base skin poll.
 local POLL_SECONDS = 1
 
@@ -243,19 +246,28 @@ local function buildSleeves(plot: Model, root: BasePart, session: Game.Session, 
 		return
 	end
 	local thickness = barThickness(session)
+	local widths: { [number]: number } = {}
+	for _, entry in path do
+		if entry.index <= params.sleeves then
+			widths[entry.index] = SLEEVE_WIDTH * (thickness[entry.index] or 0.45)
+		end
+	end
+	-- At a turn the two bands meet so that the corner is covered once (YardDress.sleeveEnds).
+	local ends = YardDress.sleeveEnds(path, widths)
 	for _, entry in path do
 		local index = entry.index
-		if index > params.sleeves then
+		local width = widths[index]
+		if width == nil then
 			continue
 		end
 		local color = Theme.rgb(if entry.power > 1 then Palette.beamFocused else Palette.beam)
-		local width = SLEEVE_WIDTH * (thickness[index] or 0.45)
+		local span = ends[index] or { a = entry.a, b = entry.b }
 		local ok, sleeve = pcall(function(): Beam
 			local a0 = Instance.new("Attachment")
-			a0.Position = Vector3.new(entry.a[1], entry.a[2], entry.a[3])
+			a0.Position = Vector3.new(span.a[1], span.a[2], span.a[3])
 			a0.Parent = root
 			local a1 = Instance.new("Attachment")
-			a1.Position = Vector3.new(entry.b[1], entry.b[2], entry.b[3])
+			a1.Position = Vector3.new(span.b[1], span.b[2], span.b[3])
 			a1.Parent = root
 			local beam = Instance.new("Beam")
 			beam.Name = `Sleeve_{index}`
@@ -310,30 +322,45 @@ local function buildMotes(model: Model, session: Game.Session, lit: { number })
 	end
 end
 
--- A one-way loop: `part` sweeps from `from` to `to` over `seconds`, waits `pause`, and starts again. stop() cancels
--- it and puts the part back at `rest`.
+-- A one-way loop: `part` sweeps from `from` to `to` in GLINT_SWEEP, waits GLINT_PAUSE, and starts again. The first
+-- sweep starts at once (a dress rebuild, so a flip too, restarts the glint at once: spec 2.5); TweenInfo's DelayTime
+-- also delays a tween's first play, so the repeating tween takes over only after that first sweep, by a task.delay
+-- that a stop() in between cancels. stop() cancels whichever tween runs and puts the part back at `rest`.
 local function sweep(part: BasePart, from: CFrame, to: CFrame, rest: CFrame): Kit.LoopHandle
-	part.CFrame = from
-	local info = TweenInfo.new(GLINT_SWEEP, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, GLINT_PAUSE)
 	local tween: Tween? = nil
-	pcall(function()
-		local created = TweenService:Create(part, info, { CFrame = to })
-		created:Play()
-		tween = created
-	end)
 	local stopped = false
+	local function play(info: TweenInfo)
+		pcall(function()
+			part.CFrame = from
+			local created = TweenService:Create(part, info, { CFrame = to })
+			created:Play()
+			tween = created
+		end)
+	end
+	local function cancel()
+		local running = tween
+		tween = nil
+		if running ~= nil then
+			pcall(function()
+				running:Cancel()
+			end)
+		end
+	end
+	play(TweenInfo.new(GLINT_SWEEP, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
+	task.delay(GLINT_SWEEP + Theme.motion.restGuard, function()
+		if stopped then
+			return
+		end
+		cancel()
+		play(TweenInfo.new(GLINT_SWEEP, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, false, GLINT_PAUSE))
+	end)
 	local handle = {}
 	function handle.stop(_self: Kit.LoopHandle)
 		if stopped then
 			return
 		end
 		stopped = true
-		local running = tween
-		if running ~= nil then
-			pcall(function()
-				running:Cancel()
-			end)
-		end
+		cancel()
 		setProperty(part, "CFrame", rest)
 	end
 	return handle :: Kit.LoopHandle
@@ -533,10 +560,15 @@ local function onHeartbeat()
 		lastPoll = now
 		guarded(poll)
 	end
-	if now - lastStep < 1 / math.max(params.animHz, 1) then
+	-- At params.animHz on average: the step keeps its phase (lastStep moves on by one period, not to `now`), and a
+	-- frame a hair early still counts, so a period of whole frames is not missed for frame-time jitter. After a stall
+	-- of two periods or more it starts again from now instead of catching up.
+	local period = 1 / math.max(params.animHz, 1)
+	local gap = now - lastStep
+	if gap < period - STEP_SLACK then
 		return
 	end
-	lastStep = now
+	lastStep = if gap < 2 * period then lastStep + period else now
 	guarded(stepBeads, now)
 end
 

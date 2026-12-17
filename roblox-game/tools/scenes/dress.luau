@@ -43,15 +43,25 @@ return function(): Blueprint.Blueprint
 			thickness[index] = math.min(spec.size[1], spec.size[2], spec.size[3])
 		end
 	end
-	for rank, entry in YardDress.beamPath(result) do
-		if entry.index > params.sleeves then
+	local path = YardDress.beamPath(result)
+	local widths: { [number]: number } = {}
+	for _, entry in path do
+		if entry.index <= params.sleeves then
+			widths[entry.index] = SLEEVE_WIDTH * (thickness[entry.index] or 0.45)
+		end
+	end
+	-- Where DressController puts each sleeve's Attachments: at a turn the bands meet so the corner is covered once.
+	local ends = YardDress.sleeveEnds(path, widths)
+	for rank, entry in path do
+		local width = widths[entry.index]
+		if width == nil then
 			continue
 		end
-		local width = SLEEVE_WIDTH * (thickness[entry.index] or 0.45)
-		local dx, dz = entry.b[1] - entry.a[1], entry.b[3] - entry.a[3]
+		local span = ends[entry.index]
+		local dx, dz = span.b[1] - span.a[1], span.b[3] - span.a[3]
 		local length = math.abs(dx) + math.abs(dz)
 		local size3 = if math.abs(dx) > math.abs(dz) then { length, width, width } else { width, width, length }
-		local mid = { (entry.a[1] + entry.b[1]) / 2, (entry.a[2] + entry.b[2]) / 2, (entry.a[3] + entry.b[3]) / 2 }
+		local mid = { (span.a[1] + span.b[1]) / 2, (span.a[2] + span.b[2]) / 2, (span.a[3] + span.b[3]) / 2 }
 		scene:block(size3, mid, if entry.power > 1 then Palette.beamFocused else Palette.beam, {
 			material = "Neon",
 			transparency = SLEEVE_TRANSPARENCY,
