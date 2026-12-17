@@ -117,6 +117,8 @@ check "the stage and chunk come from golden.json" grep -q "looking for the stage
 check "the ANSWERS line is shown" grep -q "the client's ANSWERS line: visible=false" "$OUT/stderr"
 check "the ACT lines are counted and shown" sh -c "grep -q '== 3 ACT lines in the server log' '$OUT/stderr' && grep -q 'ACT plot=1 type=flip x=3 y=3 ok=true' '$OUT/stderr'"
 check "the TAPMS lines are shown with their median" sh -c "grep -q '== 3 TAPMS lines in the client logs' '$OUT/stderr' && grep -q 'tap to redraw: median ms=120.5 release=1.2 frame=9.1 down=119.3 over 3 taps' '$OUT/stderr'"
+check "the SCENE lines are counted and shown" sh -c "grep -q '== 2 SCENE lines in the client logs (1 why=initial;' '$OUT/stderr' && grep -q '   \[Glowyard\] SCENE tier=low why=governor fps=27.4 scenery=36 lighting=Realistic/true$' '$OUT/stderr'"
+check "lighting=Realistic/true gets no note" sh -c "! grep -q '^note: ' '$OUT/stderr'"
 check "each round is summed up with its seconds to Bronze" grep -q "round on board 1001: 1000 points, sun, ended by done, seconds to Bronze 12.5$" "$OUT/stderr"
 check "each return home is checked against rate x away" grep -q "home: away 130 s, paid 149.500 at rate 1.1500, Glow 160.000$" "$OUT/stderr"
 expect 1 "session logs --chunk 1 when the boot lines say another chunk" tools/cloud/session.sh logs --chunk 1
@@ -133,6 +135,17 @@ echo "== every first request is rate limited (429 with retry-after: 1)"
 start_mock rate-limited
 expect 0 "publish waits and retries" tools/cloud/publish.sh --no-verify
 expect 0 "task waits and retries" tools/cloud/task.sh tools/cloud/tasks/smoke1.luau 7
+
+echo "== SCENE lines that pass (polish spec 12.2 R7)"
+start_mock scene-r1
+expect 0 "session logs --chunk R1 of a build before polish pass 1, with no SCENE line" tools/cloud/session.sh logs --chunk R1 7
+check "it shows no SCENE line and asks for none" sh -c "grep -q '== 0 SCENE lines in the client logs (0 why=initial;' '$OUT/stderr' && ! grep -q 'no SCENE why=initial line' '$OUT/stderr'"
+start_mock scene-lighting
+expect 0 "session logs when the SCENE lines say lighting=Soft/false (a note, not a failure)" tools/cloud/session.sh logs 7
+check "the note names the lighting" grep -q "^note: the client's SCENE lines say lighting=Soft/false, not lighting=Realistic/true" "$OUT/stderr"
+start_mock scene-old-form
+expect 0 "session logs when the SCENE lines have no lighting field (before the 12.2 hardening)" tools/cloud/session.sh logs 7
+check "no lighting field gets no note" sh -c "grep -q 'SCENE tier=medium why=initial fps=0 scenery=64$' '$OUT/stderr' && ! grep -q '^note: ' '$OUT/stderr'"
 
 echo "== failures"
 start_mock publish-rejected
@@ -155,6 +168,12 @@ check "it says the round lines disagree" grep -q "a round's END points or a HOME
 start_mock answers-visible
 expect 1 "session logs when the client's ANSWERS line says visible=true" tools/cloud/session.sh logs 7
 check "it says the answers may be visible" grep -q "the board answers may be visible on the device" "$OUT/stderr"
+start_mock scene-missing
+expect 1 "session logs when a P chunk client printed no SCENE why=initial line" tools/cloud/session.sh logs 7
+check "it says the SCENE line is missing" grep -q "^error: no SCENE why=initial line" "$OUT/stderr"
+start_mock scene-empty
+expect 1 "session logs when a SCENE line says scenery=0" tools/cloud/session.sh logs 7
+check "it says a SCENE line has scenery=0 and shows it" sh -c "grep -q '^error: 1 SCENE line(s) with scenery=0' '$OUT/stderr' && grep -q '   \[Glowyard\] SCENE tier=low why=governor fps=27.4 scenery=0 ' '$OUT/stderr'"
 start_mock bad-key
 expect 4 "a key Roblox does not accept (403)" tools/cloud/check_access.sh
 expect 4 "check_access --diagnose when nothing is accepted" tools/cloud/check_access.sh --diagnose

@@ -13,7 +13,11 @@
 -- publish-rejected, task-failed, task-stuck (never leaves PROCESSING), forbidden (403 on the upload),
 -- bad-key (403 "Invalid authentication data provided" on everything, as seen from Roblox on 2026-12-15),
 -- boot-error (session.sh: the client never printed its BOOT-OK line and the server log holds an error),
--- round-mismatch (session.sh: a round's END points are not the highest best of its act lines).
+-- round-mismatch (session.sh: a round's END points are not the highest best of its act lines),
+-- handler-warn and answers-visible (session.sh: a caught handler failure; the client's ANSWERS line says visible=true),
+-- and the client's SCENE lines (session.sh, polish spec 12.2 R7): scene-missing (none), scene-empty (the governor line
+-- says scenery=0), scene-r1 (both boot lines say chunk R1, before polish pass 1, and there are no SCENE lines),
+-- scene-lighting (lighting=Soft/false) and scene-old-form (no lighting field, as before the 12.2 hardening).
 
 local fs = require("@lune/fs")
 local net = require("@lune/net")
@@ -47,6 +51,7 @@ local function json(status: number, value: any, headers: { [string]: string }?):
 end
 
 -- What the boot lines say: the stage, the chunk and the client's part counts, from golden.json if it is there.
+-- scene-r1 boots chunk R1 instead, a build from before polish pass 1.
 local function bootFacts(): (string, number, number, string)
 	local chunk, pieces, beam, stage = "R0", 5, 2, "round"
 	if fs.isFile("build/cloud/golden.json") then
@@ -54,6 +59,9 @@ local function bootFacts(): (string, number, number, string)
 		if type(boot) == "table" then
 			chunk, pieces, beam, stage = tostring(boot.chunk), boot.pieces, boot.beam, tostring(boot.stage)
 		end
+	end
+	if scenario == "scene-r1" then
+		chunk = "R1"
 	end
 	return chunk, pieces, beam, stage
 end
@@ -338,6 +346,26 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 					severity = 2,
 					stackTrace = "",
 				})
+			end
+			-- Polish pass 1: SceneController's first scenery build (why=initial) and one governor step down. The
+			-- lighting field (12.2 hardening) is LightingStyle.Name/PrioritizeLightingQuality.
+			if scenario ~= "scene-missing" and scenario ~= "scene-r1" then
+				local lighting = if scenario == "scene-old-form"
+					then ""
+					elseif scenario == "scene-lighting" then " lighting=Soft/false"
+					else " lighting=Realistic/true"
+				for _, scene in
+					{
+						{ "medium", "initial", "0", "64" },
+						{ "low", "governor", "27.4", if scenario == "scene-empty" then "0" else "36" },
+					}
+				do
+					table.insert(logs, {
+						message = `[Glowyard] SCENE tier={scene[1]} why={scene[2]} fps={scene[3]} scenery={scene[4]}{lighting}`,
+						severity = 2,
+						stackTrace = "",
+					})
+				end
 			end
 		end
 		return json(200, { clientLogs = logs })
