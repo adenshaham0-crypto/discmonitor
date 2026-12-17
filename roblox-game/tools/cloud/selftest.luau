@@ -27,10 +27,13 @@
 --   7. runs tools/cloud/dryrun_round1.luau: Play shows after 40 s idle (world.skip, no real wait), a round on the
 --      board through the HUD and taps, Done, the results panel, Home in the middle of a second, and the Glow label
 --      watched for three seconds of real time after it.
+--   8. runs tools/cloud/dryrun_polish.luau with the same golden values: every polish check of pass 1
+--      (tools/cloud/polish/*.luau, build/polish/spec.md 4.8), each on a fresh world in a process of its own, and
+--      requires its line "dryrun-polish: OK".
 -- SMOKE-3 is only bundled and compiled: there is no DataStore here.
 --
--- Without --full (this is what tools/verify.sh runs, in about half a minute, mostly the real-time waits of the
--- three dry runs) the spec run is only bundled
+-- Without --full (this is what tools/verify.sh runs, in a minute or two, mostly the real-time waits of the
+-- four dry runs) the spec run is only bundled
 -- and compiled. With --full the specs are also run under Lune for their pass counts and the spec-run
 -- script is run against build/specs.rbxl, which takes about five seconds. specs.sh does that before it
 -- uploads anything. Everything is written under build/cloud/selftest/; golden.json is left alone.
@@ -547,12 +550,25 @@ if dryR1Ok then
 	end
 end
 
+-- 8. Polish pass 1: every polish check, each on a fresh world ------------------------------------------------------
+
+local polishOk, polishOutput = run("lune", { "run", "tools/cloud/dryrun_polish.luau", "--golden", GOLDEN })
+local polishLine = string.find(polishOutput, "dryrun-polish: OK", 1, true) ~= nil
+check(polishOk and polishLine, `dryrun_polish.luau failed:\n{polishOutput}`)
+if polishOk and polishLine then
+	for line in string.gmatch(polishOutput, "[^\r\n]+") do
+		if string.find(line, "polish[", 1, true) == 1 or string.find(line, "dryrun-polish: OK", 1, true) then
+			print(`selftest: {line}`)
+		end
+	end
+end
+
 if failures > 0 then
 	print(`selftest: {failures} checks failed`)
 	process.exit(1)
 end
 print(
-	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 2 boot and tap, chunk 3 HUD and R1 round dry runs passed (boot files say chunk {golden.boot.chunk}){if FULL
+	`selftest: cloud tools OK on the build machine: {#TASKS} task scripts bundle and compile, {#cases} ran against stand-ins, the chunk 2 boot and tap, chunk 3 HUD, R1 round and polish dry runs passed (boot files say chunk {golden.boot.chunk}){if FULL
 		then ""
 		else " (the spec run was not exercised, use --full)"}`
 )

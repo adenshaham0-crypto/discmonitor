@@ -26,6 +26,19 @@
 --   Round Toy R1 adds world.skip(seconds): moves server time (GetServerTimeNow) and os.time() in every vm forward
 --   together by whole seconds, so a dry run can sit idle for 40 s without waiting 40 real seconds. world.osTime()
 --   is os.time() as the game code sees it.
+--   Polish pass 1 (build/polish/spec.md 4.7) adds: ParticleEmitter:Emit (counted in world.emitted), Sound:Play,
+--   Stop, Pause and Resume with IsPlaying (Play logs { id, speed } in world.soundsPlayed), Camera:WorldToViewportPoint
+--   and WorldToScreenPoint (the inverse of the pinhole ScreenPointToRay above: no inset), GuiService:GetGuiInset
+--   (zeros), StarterGui:SetCoreGuiEnabled, GetCoreGuiEnabled and SetCore (recorded in world.coreGui and world.core),
+--   ContentProvider:PreloadAsync (does nothing), ReplicatedFirst:RemoveDefaultLoadingScreen (sets
+--   world.loadingRemoved), a global UserSettings() whose UserGameSettings has SavedQualityLevel.Value 0, TouchEnabled
+--   true on the UserInputService stub, and a readable LocalTransparencyModifier (default 0) on every BasePart and
+--   Decal. Lune's roblox library knows that property but has no default for it, so reading it before any write
+--   throws, and implementProperty cannot replace a property the library knows: so every BasePart and Decal of the
+--   place, and every one Instance.new makes in a vm, gets LocalTransparencyModifier = 0 written at once (and every
+--   Sound IsPlaying = false). An instance a tool makes with Lune's own roblox.Instance.new does not: a check that
+--   builds a test model calls Standin.readable(instance) on it (dryrun_polish's ctx.roblox.Instance.new does this
+--   itself), or makes it with a vm's env.Instance.new. The warn whitelist gains "[Glowyard] SCENE ".
 --   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
 --   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
@@ -101,6 +114,13 @@ export type World = {
 	activate: (button: any) -> (),
 	skip: (seconds: number) -> (),
 	osTime: () -> number,
+	-- Polish pass 1: particles ParticleEmitter:Emit was asked for, every Sound:Play, the StarterGui core settings,
+	-- and whether ReplicatedFirst:RemoveDefaultLoadingScreen was called.
+	emitted: number,
+	soundsPlayed: { { id: string, speed: number } },
+	coreGui: { [string]: boolean },
+	core: { [string]: any },
+	loadingRemoved: boolean,
 }
 
 local active: World? = nil
@@ -291,7 +311,7 @@ local function install()
 			end
 			current.invokesWaiting -= 1
 		end
-		local invoke = remoteOf(self).invoke
+		local invoke: ((...any) -> ...any)? = remoteOf(self).invoke
 		if invoke == nil then
 			error(`engine_standin: {self:GetFullName()} has no OnServerInvoke`, 0)
 		end
@@ -323,6 +343,114 @@ local function install()
 		local direction = cframe:VectorToWorldSpace(Vector3.new(nx, ny, -1)).Unit
 		return roblox.Ray.new(cframe.Position + direction * (depth or 0), direction)
 	end)
+
+	-- Polish pass 1 ------------------------------------------------------------------------------------------------
+
+	-- The inverse of ScreenPointToRay: pixel (x, y) of a world point on the VIEWPORT-sized screen, and its depth along
+	-- the view (the same maths as dryrun_round1's screenPoint). onScreen: in front of the camera and inside the screen.
+	local function project(self: any, point: any): (any, boolean)
+		local width, height = Standin.VIEWPORT[1], Standin.VIEWPORT[2]
+		local tanHalf = math.tan(math.rad(self.FieldOfView) / 2)
+		local p = self.CFrame:PointToObjectSpace(point)
+		local depth = -p.Z
+		if depth == 0 then
+			return Vector3.new(0, 0, 0), false
+		end
+		local nx = (p.X / depth) / (tanHalf * width / height)
+		local ny = (p.Y / depth) / tanHalf
+		local px, py = (nx + 1) / 2 * width, (1 - ny) / 2 * height
+		return Vector3.new(px, py, depth), depth > 0 and px >= 0 and px <= width and py >= 0 and py <= height
+	end
+	roblox.implementMethod("Camera", "WorldToViewportPoint", project)
+	roblox.implementMethod("Camera", "WorldToScreenPoint", project)
+
+	roblox.implementMethod("ParticleEmitter", "Emit", function(_self: any, count: number?)
+		-- Roblox's default particleCount is 16.
+		world().emitted += if type(count) == "number" then count else 16
+	end)
+
+	local function soundId(sound: any): string
+		local ok, id = pcall(function(): any
+			return sound.SoundId
+		end)
+		return if ok and type(id) == "string" then id else ""
+	end
+	local function setPlaying(sound: any, playing: boolean)
+		pcall(function()
+			sound.IsPlaying = playing
+		end)
+		pcall(function()
+			sound.Playing = playing
+		end)
+	end
+	roblox.implementMethod("Sound", "Play", function(self: any)
+		local ok, speed = pcall(function(): any
+			return self.PlaybackSpeed
+		end)
+		table.insert(
+			world().soundsPlayed,
+			{ id = soundId(self), speed = if ok and type(speed) == "number" then speed else 1 }
+		)
+		setPlaying(self, true)
+	end)
+	roblox.implementMethod("Sound", "Stop", function(self: any)
+		setPlaying(self, false)
+	end)
+	roblox.implementMethod("Sound", "Pause", function(self: any)
+		setPlaying(self, false)
+	end)
+	roblox.implementMethod("Sound", "Resume", function(self: any)
+		setPlaying(self, true)
+	end)
+
+	roblox.implementMethod("GuiService", "GetGuiInset", function(_self: any): (any, any)
+		return roblox.Vector2.new(0, 0), roblox.Vector2.new(0, 0)
+	end)
+
+	local function coreName(kind: any): string
+		local ok, name = pcall(function(): any
+			return kind.Name
+		end)
+		return if ok and type(name) == "string" then name else tostring(kind)
+	end
+	roblox.implementMethod("StarterGui", "SetCoreGuiEnabled", function(_self: any, kind: any, enabled: boolean)
+		world().coreGui[coreName(kind)] = enabled == true
+	end)
+	roblox.implementMethod("StarterGui", "GetCoreGuiEnabled", function(_self: any, kind: any): boolean
+		return world().coreGui[coreName(kind)] ~= false
+	end)
+	roblox.implementMethod("StarterGui", "SetCore", function(_self: any, name: string, value: any)
+		world().core[name] = value
+	end)
+
+	roblox.implementMethod("ContentProvider", "PreloadAsync", function(_self: any, _list: any, _callback: any) end)
+	roblox.implementMethod("ReplicatedFirst", "RemoveDefaultLoadingScreen", function(_self: any)
+		world().loadingRemoved = true
+	end)
+end
+
+-- What makes LocalTransparencyModifier readable here (see the header): a BasePart or Decal gets it written as 0, a
+-- Sound gets IsPlaying false, so the first read finds a value instead of Lune's "missing default value".
+-- Exported as Standin.readable for instances a tool makes itself with Lune's roblox.Instance.new.
+local function readableDefaults(instance: any)
+	if instance:IsA("BasePart") or instance:IsA("Decal") then
+		pcall(function()
+			instance.LocalTransparencyModifier = 0
+		end)
+	elseif instance:IsA("Sound") then
+		pcall(function()
+			instance.IsPlaying = false
+		end)
+	end
+end
+
+-- Gives `instance` (and every descendant) the readable defaults above. Returns `instance`.
+function Standin.readable(instance: any): any
+	readableDefaults(instance)
+	for _, item in instance:GetDescendants() do
+		readableDefaults(item)
+	end
+	return instance
 end
 
 -- A fresh DataModel from the place file. Replaces any earlier world.
@@ -348,6 +476,11 @@ function Standin.world(placeFile: string): World
 		buttons = {},
 		holdInvokes = false,
 		invokesWaiting = 0,
+		emitted = 0,
+		soundsPlayed = {},
+		coreGui = {},
+		core = {},
+		loadingRemoved = false,
 		addPlayer = function(userId: number, name: string): any
 			local player = roblox.Instance.new("Player")
 			player.UserId = userId
@@ -396,9 +529,15 @@ function Standin.world(placeFile: string): World
 			for _, entry in new.renderSteps do
 				table.insert(bound, entry)
 			end
-			table.sort(bound, function(a, b)
-				return a.priority < b.priority
-			end)
+			table.sort(
+				bound,
+				function(
+					a: { priority: number, fn: (number) -> () },
+					b: { priority: number, fn: (number) -> () }
+				): boolean
+					return a.priority < b.priority
+				end
+			)
 			for _, entry in bound do
 				entry.fn(1 / 60)
 			end
@@ -407,6 +546,9 @@ function Standin.world(placeFile: string): World
 	local camera = dataModel:GetService("Workspace").CurrentCamera
 	if camera ~= nil then
 		camera.ViewportSize = roblox.Vector2.new(Standin.VIEWPORT[1], Standin.VIEWPORT[2])
+	end
+	for _, instance in dataModel:GetDescendants() do
+		readableDefaults(instance)
 	end
 	active = new
 	return new
@@ -450,7 +592,7 @@ function Standin.vm(w: World, side: string): Vm
 			w.renderSteps[name] = nil
 		end,
 	}
-	local userInput = { InputBegan = w.inputBegan, InputEnded = w.inputEnded }
+	local userInput = { InputBegan = w.inputBegan, InputEnded = w.inputEnded, TouchEnabled = true }
 	local tweens = {
 		Create = function(_self: any, instance: any, info: any, goal: any): any
 			assert(typeof(instance) == "Instance" and type(info) == "table" and type(goal) == "table")
@@ -510,8 +652,8 @@ function Standin.vm(w: World, side: string): Vm
 			end
 			local line = prefix .. table.concat(parts, " ")
 			table.insert(w.printed, `{side}: {line}`)
-			-- The boot, PIVOT, ACT, TAPMS and ANSWERS lines use warn on purpose (Roblox logs keep only Warning and
-			-- Error), so they are not failures. ANSWERS says visible=true here, since server and client share one
+			-- The boot, PIVOT, ACT, TAPMS, ANSWERS, ROUND and SCENE lines use warn on purpose (Roblox logs keep only
+			-- Warning and Error), so they are not failures. ANSWERS says visible=true here, since server and client share one
 			-- DataModel in this stand-in; only a real client can say false.
 			if
 				prefix ~= ""
@@ -521,6 +663,7 @@ function Standin.vm(w: World, side: string): Vm
 				and not string.find(line, "[Glowyard] TAPMS", 1, true)
 				and not string.find(line, "[Glowyard] ANSWERS", 1, true)
 				and not string.find(line, "[Glowyard] ROUND ", 1, true)
+				and not string.find(line, "[Glowyard] SCENE ", 1, true)
 			then
 				table.insert(w.errors, `{side}: {line}`)
 			end
@@ -559,6 +702,25 @@ function Standin.vm(w: World, side: string): Vm
 			return roblox.CFrame.fromMatrix(at, right, right:Cross(look), -look)
 		end,
 	}, { __index = roblox.CFrame })
+	-- Instance.new as Roblox has it (an optional parent), with LocalTransparencyModifier readable (see the header).
+	base.Instance = setmetatable({
+		new = function(className: string, parent: any?): any
+			local instance = roblox.Instance.new(className)
+			readableDefaults(instance)
+			if parent ~= nil then
+				instance.Parent = parent
+			end
+			return instance
+		end,
+	}, { __index = roblox.Instance })
+	-- UserSettings():GetService("UserGameSettings").SavedQualityLevel.Value is 0 (automatic) here.
+	base.UserSettings = function(): any
+		return {
+			GetService = function(_self: any, _name: string): any
+				return { SavedQualityLevel = { Value = 0 } }
+			end,
+		}
+	end
 	if base.TweenInfo == nil then
 		base.TweenInfo = {
 			new = function(...: any): any

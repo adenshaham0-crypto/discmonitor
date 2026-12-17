@@ -37,6 +37,40 @@ Palette.text = { 240, 244, 255 }
 Palette.panel = { 16, 15, 36 }
 Palette.tunnel = { { 255, 120, 200 }, { 120, 255, 170 }, { 150, 160, 255 }, { 255, 170, 110 } }
 
+-- Polish pass 1 (D57, build/polish/spec.md section 2.1). Yellow discipline: `beam` is the world's light only,
+-- `sunseed` the Glow currency, `gold` the gold medal or the top tier only, `ember` the timer when hot. Palette.spec
+-- checks the contrast pairs and hue distances of section 2.1.
+-- The world around the local plot (client-only scenery).
+Palette.seaDeep = { 6, 8, 26 }
+Palette.seaSheen = { 44, 58, 150 }
+Palette.glint = { 200, 220, 255 }
+Palette.underglow = { 60, 200, 240 }
+Palette.islet = { 52, 48, 76 }
+Palette.isletDark = { 36, 33, 54 }
+Palette.lantern = { 255, 214, 140 }
+-- The client's Sunseed cage; gold stays reserved for medals and the top tier.
+Palette.brass = { 190, 140, 90 }
+-- Round mode: trim, timer chip, score fill.
+Palette.arena = { 168, 120, 255 }
+-- The timer in the last Balance.round.goldTimer seconds.
+Palette.ember = { 255, 132, 92 }
+-- UI: secondary text, text on bright buttons, the glass-chip panel and its stroke, the primary button's bottom.
+Palette.textSoft = { 170, 176, 210 }
+Palette.ink = { 10, 10, 24 }
+Palette.panelTop = { 34, 32, 74 }
+Palette.panelBottom = { 18, 17, 42 }
+Palette.panelEdge = { 88, 96, 170 }
+Palette.primaryDeep = { 28, 150, 205 }
+-- The onboarding ghost mirror and its ring.
+Palette.ghost = { 150, 210, 255 }
+-- Post and lighting, set by the client: Atmosphere, colour grade, OutdoorAmbient, ColorShift_Top.
+Palette.haze = { 40, 36, 92 }
+Palette.hazeDecay = { 18, 16, 48 }
+Palette.gradeTint = { 236, 232, 255 }
+Palette.gradeTintRound = { 240, 226, 255 }
+Palette.nightFill = { 70, 64, 128 }
+Palette.moonShift = { 40, 40, 90 }
+
 -- hue in degrees, saturation and value 0..1
 function Palette.hsv(hue: number, saturation: number, value: number): Color
 	local h = (hue % 360) / 60
