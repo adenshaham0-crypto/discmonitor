@@ -18,7 +18,8 @@
 -- and the client's SCENE lines (session.sh, polish spec 12.2 R7): scene-missing (none), scene-empty (the governor line
 -- says scenery=0), scene-r1 (both boot lines say chunk R1, before polish pass 1, and there are no SCENE lines),
 -- scene-r1-empty (chunk R1, and only a governor line, which says scenery=0), scene-two-devices (two play sessions; the
--- second device's client booted but printed no SCENE line), scene-lighting (lighting=Soft/false) and scene-old-form
+-- second device's client booted and printed only a governor line, scenery=36: its first build failed silently and a
+-- later step down built the scenery, so no why=initial line ever came), scene-lighting (lighting=Soft/false) and scene-old-form
 -- (no lighting field, as before the 12.2 hardening).
 
 local fs = require("@lune/fs")
@@ -68,7 +69,8 @@ local function bootFacts(): (string, number, number, string)
 	return chunk, pieces, beam, stage
 end
 
--- The play sessions of the version: one, or two in scene-two-devices (the second one's client prints no SCENE line).
+-- The play sessions of the version: one, or two in scene-two-devices (the second one's client prints a governor
+-- SCENE line and no why=initial line).
 local FIRST_SESSION = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 local SECOND_SESSION = "ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee"
 local function playSessions(): { string }
@@ -359,8 +361,10 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				})
 			end
 			-- Polish pass 1: SceneController's first scenery build (why=initial) and one governor step down. The
-			-- lighting field (12.2 hardening) is LightingStyle.Name/PrioritizeLightingQuality.
-			if scenario ~= "scene-missing" and scenario ~= "scene-r1" and clientSession ~= SECOND_SESSION then
+			-- lighting field (12.2 hardening) is LightingStyle.Name/PrioritizeLightingQuality. The second device of
+			-- scene-two-devices prints the governor line alone, so a check that counted any SCENE line as the initial
+			-- one would pass it.
+			if scenario ~= "scene-missing" and scenario ~= "scene-r1" then
 				local lighting = if scenario == "scene-old-form"
 					then ""
 					elseif scenario == "scene-lighting" then " lighting=Soft/false"
@@ -371,6 +375,8 @@ local function handle(request: net.ServeRequest): net.ServeResponse
 				}
 				if scenario == "scene-r1-empty" then
 					scenes = { { "low", "governor", "27.4", "0" } }
+				elseif clientSession == SECOND_SESSION then
+					scenes = { { "low", "governor", "27.4", "36" } }
 				end
 				for _, scene in scenes do
 					table.insert(logs, {
