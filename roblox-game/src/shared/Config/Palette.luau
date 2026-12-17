@@ -63,12 +63,11 @@ Palette.panelEdge = { 88, 96, 170 }
 Palette.primaryDeep = { 28, 150, 205 }
 -- The onboarding ghost mirror and its ring.
 Palette.ghost = { 150, 210, 255 }
--- Post and lighting, set by the client: Atmosphere, colour grade, OutdoorAmbient, ColorShift_Top.
+-- Post and lighting, set by the client: Atmosphere, colour grade, ColorShift_Top.
 Palette.haze = { 40, 36, 92 }
 Palette.hazeDecay = { 18, 16, 48 }
 Palette.gradeTint = { 236, 232, 255 }
 Palette.gradeTintRound = { 240, 226, 255 }
-Palette.nightFill = { 70, 64, 128 }
 Palette.moonShift = { 40, 40, 90 }
 
 -- hue in degrees, saturation and value 0..1

@@ -12,7 +12,9 @@
 				"ClockTime": 0,
 				"GlobalShadows": false,
 				"Ambient": [0.6, 0.6, 0.75],
-				"Technology": "Future"
+				"Technology": "Future",
+				"LightingStyle": "Realistic",
+				"PrioritizeLightingQuality": true
 			}
 		},
 		"ReplicatedFirst": {

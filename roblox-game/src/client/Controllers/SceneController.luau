@@ -2,12 +2,14 @@
 -- SceneController: the light, the post stack, the scenery around the local plot and the quality tier, all on this
 -- device only (build/polish/spec.md 2.2, 2.3, 3.1, 6 and D57).
 --
---   init()   the Lighting values of section 2.2 (Brightness, OutdoorAmbient, the environment scales, exposure,
---            ColorShift_Top) and three children of Lighting: GlowyardBloom, GlowyardGrade and, on medium and high,
---            GlowyardAtmosphere. No Sky and no depth of field. ClockTime, Ambient, GlobalShadows, Technology and
---            FogEnd are never written: the place file owns them, and compareLighting reads the first three. It picks
---            the starting tier, Quality.initial(UserInputService.TouchEnabled, the player's SavedQualityLevel), and
---            writes it to the LocalPlayer attribute GlowyardTier, which DressController reads.
+--   init()   the Lighting values of section 2.2 (Brightness, the environment scales, exposure, ColorShift_Top) and
+--            three children of Lighting: GlowyardBloom, GlowyardGrade and, on medium and high, GlowyardAtmosphere. No
+--            Sky and no depth of field. ClockTime, Ambient, GlobalShadows, Technology, LightingStyle,
+--            PrioritizeLightingQuality and FogEnd are never written: the place file owns them, and compareLighting
+--            reads the first three. Nor is OutdoorAmbient: with GlobalShadows false the engine ignores it and lights
+--            everything with Ambient (spec 12.2, R5). It picks the starting tier,
+--            Quality.initial(UserInputService.TouchEnabled, the player's SavedQualityLevel), and writes it to the
+--            LocalPlayer attribute GlowyardTier, which DressController reads.
 --   start()  builds the plot's Scenery model (Scenery.build through BlueprintBuilder, into plot.Client) as soon as
 --            the plot and the session exist, and again when the plot, the yard size or the tier changes; hangs the
 --            drift ParticleEmitter on its Drift part; tweens the grade's tint to arena violet in a round and back at
@@ -18,8 +20,13 @@
 --
 -- The log line, a warn because Roblox keeps only Warning and Error lines in the logs session.sh reads:
 --   [Glowyard] SCENE tier=<tier> why=<initial|governor|...> fps=<0, or the governor's average> scenery=<parts>
--- The first scenery build prints why=initial once; every setTier prints one line. Nothing else here prints. The
--- Heartbeat work is Quality.sample plus a constant-time running sum that gives the average a step was judged on.
+--     lighting=<style>/<hq>
+-- (one line). style is Lighting.LightingStyle.Name and hq is tostring(Lighting.PrioritizeLightingQuality), each read
+-- in a pcall and '?' when the read fails, so the logs show the lighting mode the engine really runs (the place file
+-- sets Realistic and true, next to Technology Future). Technology itself is never read: it is RobloxScriptSecurity,
+-- and a script's read throws. The first scenery build prints why=initial once; every setTier prints one line. Nothing
+-- else here prints. The Heartbeat work is Quality.sample plus a constant-time running sum that gives the average a
+-- step was judged on.
 --
 -- Only the local plot gets scenery: other players' plots show their Base, as the Toy has always drawn them. The old
 -- Scenery is destroyed and the new one parented with no yield in between, so the two are never both on screen and
@@ -114,10 +121,10 @@ local function gradeTint(mode: string): Color3
 	return Theme.rgb(if mode == "round" then Palette.gradeTintRound else Palette.gradeTint)
 end
 
--- Section 2.2's Lighting values. Never ClockTime, Ambient, GlobalShadows, Technology or FogEnd.
+-- Section 2.2's Lighting values. Never ClockTime, Ambient, GlobalShadows, Technology, LightingStyle,
+-- PrioritizeLightingQuality or FogEnd, and no OutdoorAmbient (ignored with GlobalShadows false; spec 12.2, R5).
 local function applyLighting()
 	set(Lighting, "Brightness", 1.5)
-	set(Lighting, "OutdoorAmbient", Theme.rgb(Palette.nightFill))
 	set(Lighting, "EnvironmentDiffuseScale", 0.3)
 	set(Lighting, "EnvironmentSpecularScale", 0.8)
 	set(Lighting, "ExposureCompensation", 0.1)
@@ -302,11 +309,23 @@ local function build(force: boolean): number?
 	return #blueprint.parts
 end
 
+-- The SCENE line's lighting field: LightingStyle's name and PrioritizeLightingQuality, '?' for either read that fails.
+-- Never Technology (RobloxScriptSecurity: a script's read throws).
+local function lightingField(): string
+	local okStyle, style = pcall(function(): string
+		return Lighting.LightingStyle.Name
+	end)
+	local okHq, hq = pcall(function(): string
+		return tostring(Lighting.PrioritizeLightingQuality)
+	end)
+	return `{if okStyle then style else "?"}/{if okHq then hq else "?"}`
+end
+
 -- fps is the governor's window average to one decimal (a step at 29.96 must not read "fps=30" next to a floor of
 -- 30), and a plain 0 for every other line.
 local function line(why: string, fps: number, parts: number)
 	local shown = if fps > 0 then string.format("%.1f", fps) else "0"
-	warn(`[Glowyard] SCENE tier={currentTier} why={why} fps={shown} scenery={parts}`)
+	warn(`[Glowyard] SCENE tier={currentTier} why={why} fps={shown} scenery={parts} lighting={lightingField()}`)
 end
 
 -- Rebuilds when the plot, the yard size or the tier no longer match. The first build is logged as why=initial.

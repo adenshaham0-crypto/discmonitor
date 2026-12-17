@@ -12,7 +12,9 @@
 --   Scale only; playSound with no player only logs, and with a registered player it calls it with the pitch; a button
 --   tap logs its sound; a server-side
 --   Kit.screen(name, nil, folder) with buttons works (the ROUND-1 step 11 situation: a task vm, no local player); the
---   HUD built with this Kit still has a Face on every button.
+--   HUD built with this Kit still has a Face on every button; and (12.2 R6) a hero label's UITextSizeConstraint follows
+--   the viewport from 750 px high to 400 and back (120 / 72, 64 / 38, 120 / 72) with MaxTextSize >= MinTextSize after
+--   every single write, watched through a proxy constraint and a Camera ViewportSize signal this step adds and removes.
 
 local task = require("@lune/task")
 
@@ -875,5 +877,124 @@ return {
 			end
 		end
 		ctx.note(`Kit and Theme frozen names present; {hudButtons} HUD and results buttons have a Face`)
+
+		-- 15. A role's text limits follow the viewport, and MaxTextSize >= MinTextSize holds after every write. ----------
+		-- The stand-in has no GetPropertyChangedSignal, and Lune cannot watch a property write, so for this step only
+		-- the Camera gets a GetPropertyChangedSignal("ViewportSize") that the check fires itself, and the client vm's
+		-- Instance.new hands out every UITextSizeConstraint inside a proxy that passes each write on and then checks
+		-- the engine's rule (UITextSizeConstraint: MaxTextSize >= MinTextSize). A hero label is built at 1334 x 750
+		-- (limits 120 / 72), shrunk to 711 x 400 (64 / 38) and grown back. Everything is undone after the step: the
+		-- Camera's method throws again, as the stand-in's did, and Instance.new and the viewport are restored.
+		local camera = ctx.camera
+		local env = ctx.client and ctx.client.env
+		if camera == nil or env == nil or type(env.Instance) ~= "table" then
+			problem("no camera or client vm env for the roleLimit step")
+		else
+			local viewportBefore = camera.ViewportSize
+			local listening = true
+			local handlers: { () -> () } = {}
+			roblox.implementMethod("Camera", "GetPropertyChangedSignal", function(self: any, property: string): any
+				if not listening or property ~= "ViewportSize" then
+					error(`GetPropertyChangedSignal is not a valid member of {self.ClassName}`, 2)
+				end
+				return {
+					Connect = function(_signal: any, handler: () -> ()): any
+						table.insert(handlers, handler)
+						return {
+							Disconnect = function()
+								local at = table.find(handlers, handler)
+								if at ~= nil then
+									table.remove(handlers, at)
+								end
+							end,
+						}
+					end,
+				}
+			end)
+			-- Every write to a spied constraint's limits, and the ones that broke the rule.
+			local writes: { string } = {}
+			local broken: { string } = {}
+			local constraints: { any } = {}
+			local function spied(real: any): any
+				table.insert(constraints, real)
+				return setmetatable({}, {
+					__index = function(_proxy: any, key: string): any
+						local value: any = real[key]
+						if type(value) ~= "function" then
+							return value
+						end
+						-- A method: called on the proxy, it runs on the real instance.
+						local method: any = value
+						return function(_self: any, ...: any): ...any
+							return method(real, ...)
+						end
+					end,
+					__newindex = function(_proxy: any, key: string, value: any)
+						real[key] = value
+						if key == "MaxTextSize" or key == "MinTextSize" then
+							local entry = `{key}={tostring(value)} -> {real.MaxTextSize} / {real.MinTextSize}`
+							table.insert(writes, entry)
+							if real.MinTextSize > real.MaxTextSize then
+								table.insert(broken, entry)
+							end
+						end
+					end,
+				})
+			end
+			local instanceNew = env.Instance.new
+			env.Instance.new = function(className: string, parent: any?): any
+				local made = instanceNew(className, parent)
+				return if className == "UITextSizeConstraint" then spied(made) else made
+			end
+
+			local okRole, roleErr = pcall(function()
+				local function resize(width: number, height: number)
+					camera.ViewportSize = roblox.Vector2.new(width, height)
+					for _, handler in table.clone(handlers) do
+						handler()
+					end
+				end
+				local function expectLimits(height: number, step: string)
+					local real = constraints[1]
+					local wantMax, wantMin = TextRoles.size("hero", height), TextRoles.minSize("hero", height)
+					if real == nil then
+						problem(`roleLimit {step}: no UITextSizeConstraint`)
+					elseif real.MaxTextSize ~= wantMax or real.MinTextSize ~= wantMin then
+						local got = `{real.MaxTextSize} / {real.MinTextSize}`
+						problem(`roleLimit {step}: the hero limits are {got}, expected {wantMax} / {wantMin}`)
+					end
+				end
+				camera.ViewportSize = roblox.Vector2.new(1334, 750)
+				local hero = Kit.label({ name = "PolishRoleLimit", text = "3", role = "hero" })
+				env.Instance.new = instanceNew
+				if #constraints ~= 1 then
+					problem(`a hero label made {#constraints} UITextSizeConstraints, expected 1`)
+				end
+				if #handlers == 0 then
+					problem("roleLimit does not listen to the camera's ViewportSize")
+				end
+				expectLimits(750, "at 1334 x 750")
+				resize(711, 400)
+				expectLimits(400, "after a shrink to 711 x 400")
+				resize(1334, 750)
+				expectLimits(750, "after growing back to 1334 x 750")
+				hero:Destroy()
+			end)
+			env.Instance.new = instanceNew
+			listening = false
+			camera.ViewportSize = viewportBefore
+			if not okRole then
+				problem(`the roleLimit step threw: {tostring(roleErr)}`)
+			end
+			local allWrites = table.concat(writes, "; ")
+			if #broken > 0 then
+				local when = table.concat(broken, "; ")
+				problem(`roleLimit left MinTextSize above MaxTextSize after {when} (all writes: {allWrites})`)
+			end
+			if Kit.viewportHeight() ~= 375 or Kit.propertyChanged(camera, "ViewportSize", function() end) ~= nil then
+				problem("the roleLimit step did not restore the 667 x 375 camera without GetPropertyChangedSignal")
+			end
+			ctx.note(`roleLimit writes: {allWrites}`)
+		end
 	end,
 }

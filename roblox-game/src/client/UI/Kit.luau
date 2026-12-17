@@ -335,13 +335,21 @@ local function textLimit(parent: Instance, maxSize: number?)
 	Kit.new("UITextSizeConstraint", { MinTextSize = Theme.textMin, MaxTextSize = max, Parent = parent })
 end
 
--- The role's limits on `constraint` now, and again whenever the camera's viewport changes size.
+-- The role's limits on `constraint` now, and again whenever the camera's viewport changes size. The engine asks for
+-- MaxTextSize >= MinTextSize, so the minimum drops to 1 before the new maximum is written, and only then rises to its
+-- own value: on a big shrink (hero from 120 / 72 to 64 / 38) the old minimum would otherwise sit above the new maximum
+-- for a moment. Each write has its own pcall, so one failing write does not skip the others.
 local function roleLimit(label: TextLabel, role: TextRoles.Role)
 	local constraint = Kit.new("UITextSizeConstraint", { Parent = label }) :: UITextSizeConstraint
 	local function apply()
 		local height = Kit.viewportHeight()
 		pcall(function()
+			constraint.MinTextSize = 1
+		end)
+		pcall(function()
 			constraint.MaxTextSize = TextRoles.size(role, height)
+		end)
+		pcall(function()
 			constraint.MinTextSize = TextRoles.minSize(role, height)
 		end)
 	end

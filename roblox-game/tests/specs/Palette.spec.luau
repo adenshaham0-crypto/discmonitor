@@ -1,6 +1,7 @@
 --!strict
--- Polish pass 1 palette (build/polish/spec.md 2.1): the 23 new keys, the contrast pairs and hue distances, and the
--- old keys the world and the checks rely on, pinned.
+-- Polish pass 1 palette (build/polish/spec.md 2.1): the 22 new keys (the spec's 23 less nightFill, which 12.2 R5
+-- removed with the OutdoorAmbient write), the contrast pairs and hue distances, and the old keys the world and the
+-- checks rely on, pinned.
 local Palette = require("../../src/shared/Config/Palette")
 local TestKit = require("../lib/TestKit")
 
@@ -26,7 +27,6 @@ local NEW_KEYS: { [string]: { number } } = {
 	hazeDecay = { 18, 16, 48 },
 	gradeTint = { 236, 232, 255 },
 	gradeTintRound = { 240, 226, 255 },
-	nightFill = { 70, 64, 128 },
 	moonShift = { 40, 40, 90 },
 }
 
@@ -84,7 +84,7 @@ end
 
 return function(t: TestKit.TestKit)
 	t.describe("Palette pass 1 keys", function()
-		t.it("has the 23 new keys as three integers in 0..255, with the spec's values", function()
+		t.it("has the 22 new keys as three integers in 0..255, with the spec's values", function()
 			local count = 0
 			for name, want in NEW_KEYS do
 				count += 1
@@ -100,8 +100,15 @@ return function(t: TestKit.TestKit)
 				end
 				t.expect(color).toEqual(want)
 			end
-			t.expect(count).toBe(23)
+			t.expect(count).toBe(22)
 		end)
+
+		t.it(
+			"has no nightFill: the OutdoorAmbient it tinted does nothing with GlobalShadows false (12.2 R5)",
+			function()
+				t.expect(colorOf("nightFill")).toBeNil()
+			end
+		)
 
 		t.it("keeps the old keys the world and the checks rely on", function()
 			for name, want in PINNED do
