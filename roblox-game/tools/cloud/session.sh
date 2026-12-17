@@ -9,7 +9,7 @@
 #                                            "[Glowyard]" line and every error from the server and client logs
 #                                            of that version (default: the version in tools/cloud/live.json)
 #   add --dry-run to either: print the exact requests, send nothing
-#   add --chunk C to `logs`: look for the BOOT-OK lines of chunk C (3, R0, ...) instead of the chunk the boot files name
+#   add --chunk C to `logs`: look for the BOOT-OK lines of chunk C (3, R0, P1, ...) instead of the chunk the boot files name
 #
 # Roblox keeps only Warning and Error entries in these logs, so every line the game writes for this reader is a
 # warn (Yard Toy Contract 4.6). `logs` exits 0 only if it finds one server line
@@ -23,6 +23,13 @@
 # It also prints what the client's "[Glowyard] PIVOT ... match=" line says, if any (Yard Toy Contract 2.6), and
 # every "[Glowyard] ACT" line of the server log (one per action from chunk 2, contract 4.6), with their count, and
 # every "[Glowyard] TAPMS" line of the client logs (chunk 3: tap to redraw in milliseconds) with their median.
+# SCENE (polish pass 1, build/polish/spec.md 8 step 7 and 12.2 R7): it prints every client
+# "[Glowyard] SCENE tier=<t> why=<w> fps=<f> scenery=<n> lighting=<style>/<hq>" line (lighting= is missing before the
+# 12.2 hardening). Every play session whose client BOOT-OK line names a P chunk (P1 or later; R0, R1, 3 and the rest are
+# earlier) needs its own "[Glowyard] SCENE tier=<letters> why=initial" line, one per client BOOT-OK line in it (one
+# device's line does not cover another's): SceneController swallows a scenery build failure, so a missing initial line
+# is the only trace of it on a device. Any SCENE line with scenery=0 fails too, on any chunk. A lighting field other than
+# Realistic/true gets a "note:" line, not a failure.
 # Round Toy R1 on: one summary per round from the server's "[Glowyard] ROUND" lines (Round Toy Contract 3.11): its board,
 # points, medal, how it ended, and its seconds to Bronze (the `t` of the first act line whose best reaches the board's
 # Bronze line, which golden.json lists under round1.bronze). It fails if a round's END points differ from the highest
@@ -187,6 +194,14 @@ SESSIONS=()
 mapfile -t SESSIONS < <(jq -r '.playSessions[]? | "\(.jobId // "") \(.playSessionId // "")"' "$CLOUD_BODY")
 log "   ${#SESSIONS[@]} session(s)"
 printf '[]' >"$CLIENT_LOGS"
+# Scene (polish pass 1, spec 12.2 R7), judged per play session: each client run prints one BOOT-OK line and at most one
+# SCENE why=initial line, so one device's initial line must not cover another device's failed scenery build. A session
+# is due when its client BOOT-OK line names a P chunk (P1 or later; R0, R1, 3 and the rest are earlier).
+P_BOOT_RE='\[Glowyard\] BOOT-OK side=client .*chunk=P[A-Za-z0-9]*( |$)'
+SCENE_INITIAL_RE='\[Glowyard\] SCENE tier=[A-Za-z]+ why=initial( |$)'
+SCENE_DUE_SESSIONS=0
+SCENE_MISSING_SESSIONS=0
+SCENE_MISSING_IDS=""
 for pair in "${SESSIONS[@]}"; do
 	job="${pair%% *}"
 	session="${pair#* }"
@@ -196,6 +211,17 @@ for pair in "${SESSIONS[@]}"; do
 	fi
 	case "$job$session" in *[!A-Za-z0-9-]*) die "$CLOUD_EXIT_HTTP" "a play session id does not look like one: $pair" ;; esac
 	get_pages "$SM/game-servers/$job/client-sessions/$session/logs?MaxPageSize=100" clientLogs "$CLOUD_TMP/one.json"
+	scene_counts="$(jq -r --arg boot "$P_BOOT_RE" --arg initial "$SCENE_INITIAL_RE" '[.[] | (.message // "")] as $m
+		| "\([$m[] | select(test($boot))] | length) \([$m[] | select(test($initial))] | length)"' "$CLOUD_TMP/one.json")"
+	scene_boots="${scene_counts%% *}"
+	scene_initial="${scene_counts#* }"
+	if [ "$scene_boots" -gt 0 ]; then
+		SCENE_DUE_SESSIONS=$((SCENE_DUE_SESSIONS + 1))
+		if [ "$scene_initial" -lt "$scene_boots" ]; then
+			SCENE_MISSING_SESSIONS=$((SCENE_MISSING_SESSIONS + 1))
+			SCENE_MISSING_IDS="$SCENE_MISSING_IDS $session"
+		fi
+	fi
 	jq -s '.[0] + .[1]' "$CLIENT_LOGS" "$CLOUD_TMP/one.json" >"$CLOUD_TMP/all.json"
 	mv "$CLOUD_TMP/all.json" "$CLIENT_LOGS"
 done
@@ -246,6 +272,16 @@ if [ -s "$TAPMS_LINES" ]; then
 		| "median ms=\($ms | median) release=\($release | median) frame=\($frame | median) down=\($down | median) over \($ms | length) taps"' "$TAPMS_LINES")"
 	log "== tap to redraw: $TAPMS_MEDIAN"
 fi
+# Scene (polish pass 1): one client line for the first scenery build (why=initial) and one per tier change (why=governor,
+# or why=check from a check). Whether each play session printed its initial line was counted when its logs were read.
+SCENE_LINES="$CLOUD_TMP/scene-lines.txt"
+jq -r '.[] | (.message // "") | select(contains("[Glowyard] SCENE "))' "$CLIENT_LOGS" >"$SCENE_LINES"
+SCENE_INITIAL="$(jq --arg initial "$SCENE_INITIAL_RE" '[.[] | select((.message // "") | test($initial))] | length' "$CLIENT_LOGS")"
+SCENE_EMPTY="$(jq '[.[] | (.message // "") | select(contains("[Glowyard] SCENE ")) | capture(" scenery=(?<n>[0-9]+)( |$)")? | select((.n | tonumber) == 0)] | length' "$CLIENT_LOGS")"
+SCENE_LIGHTING="$(jq -r '[.[] | (.message // "") | select(contains("[Glowyard] SCENE ")) | capture(" lighting=(?<l>[^ ]*)")? | .l
+	| select(. != "Realistic/true")] | unique | map("lighting=" + .) | join(", ")' "$CLIENT_LOGS")"
+log "== $(wc -l <"$SCENE_LINES" | tr -d ' ') SCENE lines in the client logs ($SCENE_INITIAL why=initial; the tier, the governor's fps, the scenery parts, the lighting):"
+sed 's/^/   /' "$SCENE_LINES" >&2
 # Round Toy R1: one summary per round from the ROUND lines, per plot, in log order.
 ROUND_BAD=0
 if jq -e '.round1.bronze' build/cloud/golden.json >/dev/null 2>&1; then
@@ -313,6 +349,17 @@ case "$ANSWERS" in
 		;;
 	*) log "== the client's ANSWERS line: $ANSWERS" ;;
 esac
+if [ "$SCENE_MISSING_SESSIONS" -gt 0 ]; then
+	log "error: no SCENE why=initial line in $SCENE_MISSING_SESSIONS of the $SCENE_DUE_SESSIONS play session(s) whose client booted a P chunk (session$SCENE_MISSING_IDS): the client never printed \"[Glowyard] SCENE tier=<tier> why=initial ...\", so the scenery was probably never built on that device (polish spec 12.2 R7)"
+	STATUS="$CLOUD_EXIT_FAILED"
+fi
+if [ "$SCENE_EMPTY" -gt 0 ]; then
+	log "error: $SCENE_EMPTY SCENE line(s) with scenery=0 (listed above): a scenery build failed on the device (polish spec 12.2 R7)"
+	STATUS="$CLOUD_EXIT_FAILED"
+fi
+if [ -n "$SCENE_LIGHTING" ]; then
+	log "note: the client's SCENE lines say $SCENE_LIGHTING, not lighting=Realistic/true (LightingStyle and PrioritizeLightingQuality, which default.project.json sets). Not a failure: judge the look on the device."
+fi
 if [ -n "$PIVOT" ]; then
 	case "$PIVOT" in
 	*match=true) log "== the client sees the plot pivot the server set ($PIVOT)" ;;
@@ -320,7 +367,7 @@ if [ -n "$PIVOT" ]; then
 	esac
 fi
 if [ "$STATUS" = 0 ]; then
-	log "== a real boot of version $VERSION: server BOOT-OK stage=$STAGE chunk=$CHUNK, client BOOT-OK chunk=$CHUNK with pieces=$PIECES beam=$BEAM, no failures"
+	log "== a real boot of version $VERSION: server BOOT-OK stage=$STAGE chunk=$CHUNK, client BOOT-OK chunk=$CHUNK with pieces=$PIECES beam=$BEAM$([ "$SCENE_DUE_SESSIONS" = 0 ] || printf ', a SCENE why=initial line in each of the %s P chunk play session(s)' "$SCENE_DUE_SESSIONS"), no failures"
 else
 	log "== the boot of version $VERSION is NOT confirmed by the logs"
 fi
