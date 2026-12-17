@@ -12,10 +12,13 @@
 --     LocalTransparencyModifier on a Beam bar, and nothing is ever parented into Client.Pieces or Client.Beam.
 --   * Ignition, per newly lit crystal, when the head arrives: a burst from the shared `Burst` emitter (on the hidden
 --     `FxEmitter` part in Client/Fx) at the crystal's top; an `IgniteRing` disc that widens and fades (at most 8 at
---     once); the Core light pulses 0 -> 3.2 -> 1.2, then breathes again; the chime, rising in pitch along a chain; and
---     sun-dots (3 per crystal, at most 12 per edit) that fly on an arc from the crystal to the Hud's Glow (Points in a
---     round), where the first arrival pops it and plays `coins` (at most every 0.5 s). Reduced motion: no dots and no
---     pop, the `coins` still sounds.
+--     once); the Core light pulses 0 -> 3.2 -> 1.2, then breathes again (DressController.relight: the Dress owns the
+--     loop, so any rebuild stops it, a tier change too); the chime, rising in pitch along a chain; and sun-dots (3 per
+--     crystal, at most 12 per edit) that fly on an arc from the crystal to the Hud's Glow (Points in a round), where
+--     the first arrival pops it and plays `coins` (at most every 0.5 s). Both ends of the flight are measured in the
+--     GUI space against the Fx overlay's AbsolutePosition and AbsoluteSize (the start from
+--     Camera:WorldToScreenPoint), not scaled by Camera.ViewportSize, which is the device safe area and not the
+--     full-screen overlay. Reduced motion: no dots and no pop, the `coins` still sounds.
 --   * placed: `place` (`buy` for a crystal) and a small trim burst; flipped: `flip` (the dress rebuild restarts the
 --     mirror's glint, whose first sweep starts at once); removed: `pickup` and a small burst; upgraded: `buy` and the
 --     ignition burst without the chime; unlit and swap: nothing.
@@ -77,12 +80,10 @@ local RING_SECONDS = 0.45
 local RING_THICKNESS = 0.06
 local RING_Y = 0.3
 local RING_MAX = 8
--- The Core light's pulse, then the breathing DressController gives it (the pulse's tween takes the property over).
+-- The Core light's pulse, then the breathing DressController gives it again (the pulse's tween takes the property
+-- over).
 local PULSE_PEAK, PULSE_IN = 3.2, 0.12
 local PULSE_SETTLE, PULSE_OUT = 1.2, 0.5
-local CRYSTAL_BREATH = 2.4
-local CORE_REST, CORE_PEAK = 1.0, 1.5
-local BREATH_STEP = 0.17
 -- Sun-dots.
 local DOTS_PER_CRYSTAL = 3
 local DOTS_MAX = 12
@@ -105,7 +106,6 @@ local started = false
 local previous: FxModel.Snapshot? = nil
 local lastList: { FxModel.Event } = {}
 local rings: { Ring } = {}
-local relit: { Kit.LoopHandle } = {}
 local lastCoins = -math.huge
 
 -- Runs `fn` and swallows any failure: a Signal handler must never throw (spec 1.2).
@@ -289,7 +289,9 @@ end
 
 -- The Core light ------------------------------------------------------------------------------------------------------
 
--- 0 -> PULSE_PEAK -> PULSE_SETTLE, then the breathing again (a tween of a property cancels any loop on it).
+-- 0 -> PULSE_PEAK -> PULSE_SETTLE, then the breathing again (a tween of a property cancels any loop on it). The
+-- renewed loop is DressController's, so the Dress's next build stops it: a drawing, or a tier change, which rebuilds
+-- the Dress with no drawing. DressController.relight does nothing once this light's Dress is gone.
 local function pulse(x: number, y: number, key: number)
 	local dress = DressController.dress()
 	local core = if dress ~= nil then dress:FindFirstChild(`Core_{x}_{y}`) else nil
@@ -302,21 +304,7 @@ local function pulse(x: number, y: number, key: number)
 	Kit.tween(glow, PULSE_IN, { Brightness = PULSE_PEAK })
 	task.delay(PULSE_IN, function()
 		Kit.tween(glow, PULSE_OUT, { Brightness = PULSE_SETTLE })
-		task.delay(PULSE_OUT + Theme.motion.restGuard * 2, function()
-			local current = DressController.dress()
-			if current ~= nil and core.Parent == current then
-				table.insert(
-					relit,
-					Kit.loop(
-						glow,
-						CRYSTAL_BREATH,
-						{ Brightness = CORE_PEAK },
-						{ Brightness = CORE_REST },
-						(key % 7) * BREATH_STEP
-					)
-				)
-			end
-		end)
+		task.delay(PULSE_OUT + Theme.motion.restGuard * 2, DressController.relight, glow, key)
 	end)
 end
 
@@ -407,8 +395,23 @@ local function sunDots(top: Vector3, count: number)
 	if screen == nil then
 		return
 	end
+	-- The crystal's point in the overlay's Scale, as hudTarget measures the label: Camera:WorldToScreenPoint gives it
+	-- in the GUI space (it counts the GUI inset), the space of the overlay's AbsolutePosition and AbsoluteSize. When
+	-- those cannot be read (or the size is 0), a share of Camera.ViewportSize instead, which is right only where the
+	-- device safe area is the whole screen.
 	local okPoint, start = pcall(function(): { number }?
 		local camera = Workspace.CurrentCamera
+		local okOverlay, inOverlay = pcall(function(): { number }?
+			local point = (camera :: any):WorldToScreenPoint(top)
+			local corner, extent = (screen :: any).AbsolutePosition, (screen :: any).AbsoluteSize
+			if point.Z <= 0 or extent.X <= 0 or extent.Y <= 0 then
+				return nil
+			end
+			return { (point.X - corner.X) / extent.X, (point.Y - corner.Y) / extent.Y }
+		end)
+		if okOverlay and inOverlay ~= nil then
+			return inOverlay
+		end
 		local point = (camera :: any):WorldToViewportPoint(top)
 		local viewport = (camera :: Camera).ViewportSize
 		if point.Z <= 0 or viewport.X <= 0 or viewport.Y <= 0 then
@@ -540,13 +543,7 @@ local function onDrawn(plot: Model)
 	local events = FxModel.diff(old, snapshot)
 	previous = snapshot
 	lastList = events
-	-- The dress was rebuilt with this drawing: breathing restarted on its old lights is moot.
-	for _, handle in relit do
-		pcall(function()
-			handle:stop()
-		end)
-	end
-	table.clear(relit)
+	-- The breathing the pulses renewed on the old Dress's lights is the Dress's own: its rebuild has stopped it.
 	if old == nil or (events[1] ~= nil and events[1].kind == "swap") then
 		return
 	end
