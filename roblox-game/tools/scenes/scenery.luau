@@ -69,7 +69,8 @@ local function scene(): Blueprint.Blueprint
 end
 
 -- The sea and its sheen cut down to the band around the island that the glints, the islets and the underglow use.
--- The glints and islets end 0.7·side south of the centre; the underglow disc (2·side across) reaches further, so the
+-- The glints end 0.55·side and the islets about 0.46·side south of the centre (0.7·side keeps a 0.15·side margin
+-- past the glints); the underglow disc (2·side across) reaches further, so the
 -- south edge is taken from the built disc, with a small margin, so the disc never hangs past the sea.
 local function near(full: Blueprint.Blueprint): Blueprint.Blueprint
 	local cx, cz, side = YardBlueprint.slab(SIZE)

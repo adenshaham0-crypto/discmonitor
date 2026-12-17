@@ -176,10 +176,13 @@ local function islet(
 		)
 	end
 
+	-- The lamp sits on the island side of the top, clear of both shards: (px - 0.3R, pz - 0.2R) on a right-hand islet
+	-- and the mirror, (px + 0.3R, pz + 0.2R), on a left-hand one, so it never hides under a HUD column or in a shard.
 	if lamp then
+		local inward = if row.fx < 0 then -1 else 1
 		bp:ball(
 			0.7 * u,
-			{ px - 0.3 * radius, py + 1.1 * u, pz + 0.2 * radius },
+			{ px - inward * 0.3 * radius, py + 1.1 * u, pz - inward * 0.2 * radius },
 			Palette.lantern,
 			quiet("IsletLamp", "Neon")
 		)

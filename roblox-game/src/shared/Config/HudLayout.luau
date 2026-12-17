@@ -20,7 +20,9 @@ HudLayout.CLEAR_PAD = 0.02
 -- The inner edges of the two columns in NDC, for a viewport `viewportWidthPx` pixels wide:
 --   left = -1 + 2 * (8 + 0.15 * (W - 16)) / W ;  right = 1 - 2 * (8 + 0.14 * (W - 16)) / W
 -- 667 -> (-0.68321, 0.70273) ; 852 -> (-0.68685, 0.70648) ; 1024 -> (-0.68906, 0.70875).
--- Side insets (the notch) are ignored on purpose: on phones every pose clears anyway, and on tablets they are 0.
+-- Side insets (the notch) are ignored on purpose: on phones the yard's pose clears the columns with room to spare
+-- (568 x 320 at size 5 is the one case short, by 0.28 px, and YardView.poseClear pans that much), and on tablets
+-- they are 0.
 -- The formula is used as is for every W, with no fallback for a small one: a caller whose camera is not sized yet
 -- must pass a real width or wait for one.
 function HudLayout.innerEdges(viewportWidthPx: number): (number, number)

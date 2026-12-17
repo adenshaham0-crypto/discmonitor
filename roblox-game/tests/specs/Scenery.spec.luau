@@ -38,12 +38,14 @@ local function expectNear(t: TestKit.TestKit, actual: { number }?, want: { numbe
 	end
 end
 
--- Where islet i's lamp sits by section 2.3: (px - 0.3R, py + 1.1u, pz + 0.2R).
+-- Where islet i's lamp sits by section 2.3 (lead tuning): on the island side of the top, (px - 0.3R, py + 1.1u,
+-- pz - 0.2R) on a right-hand islet (fx > 0) and (px + 0.3R, py + 1.1u, pz + 0.2R) on a left-hand one.
 local function lampAt(i: number, size: number): { number }
 	local cx, cz, side, u = unit(size)
 	local row = Scenery.ISLETS[i]
 	local r = row.r * u
-	return { cx + row.fx * side - 0.3 * r, row.y * u + 1.1 * u, cz + row.fz * side + 0.2 * r }
+	local inward = if row.fx < 0 then -1 else 1
+	return { cx + row.fx * side - inward * 0.3 * r, row.y * u + 1.1 * u, cz + row.fz * side - inward * 0.2 * r }
 end
 
 -- The islets the lamps of `bp` (a size `size` build) sit on, in build order; 0 for a lamp on no islet.
@@ -412,7 +414,8 @@ return function(t: TestKit.TestKit)
 						local ball = lamps[lamp]
 						t.expect(ball.shape).toBe("Ball")
 						expectNear(t, ball.size, { 0.7 * u, 0.7 * u, 0.7 * u })
-						expectNear(t, ball.pos, { px - 0.3 * r, py + 1.1 * u, pz + 0.2 * r })
+						local inward = if row.fx < 0 then -1 else 1
+						expectNear(t, ball.pos, { px - inward * 0.3 * r, py + 1.1 * u, pz - inward * 0.2 * r })
 					end
 				end
 				t.expect(lamp).toBe(2)

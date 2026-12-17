@@ -124,7 +124,8 @@ return {
 		end
 
 		-- The lead's tuning, in the world: the Underglow's diameter, the glints out of the island's column, and which
-		-- islets the lamps stand on (by their section 2.3 spot, (px - 0.3R, py + 1.1u, pz + 0.2R)). Plot1 sits unturned
+		-- islets the lamps stand on (by their section 2.3 spot on the island side of the top: (px - 0.3R, py + 1.1u,
+		-- pz - 0.2R) on a right-hand islet, the mirror on a left-hand one). Plot1 sits unturned
 		-- at PlotGrid.origin(1), so a plot-local spot plus that origin is its world position.
 		local function checkTuning(model: any, tier: string, step: string)
 			local session = SessionController.session()
@@ -153,10 +154,11 @@ return {
 					local which = 0
 					for index, row in Scenery.ISLETS do
 						local r = row.r * u
+						local inward = if row.fx < 0 then -1 else 1
 						if
-							near(at.X, ox + cx + row.fx * side - 0.3 * r)
+							near(at.X, ox + cx + row.fx * side - inward * 0.3 * r)
 							and near(at.Y, oy + row.y * u + 1.1 * u)
-							and near(at.Z, oz + cz + row.fz * side + 0.2 * r)
+							and near(at.Z, oz + cz + row.fz * side - inward * 0.2 * r)
 						then
 							which = index
 						end
