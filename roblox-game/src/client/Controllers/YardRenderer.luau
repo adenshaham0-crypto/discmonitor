@@ -21,7 +21,9 @@
 --
 -- Polish pass 1 (D57, build/polish/spec.md 3.4) adds setCue and cue: the first-minute hint (U6, no words) drawn as
 -- the Model `Ghost` in the plot's Client folder, beside Pieces and Beam and never inside them. A ghost mirror is a
--- ForceField pedestal and glass where the mirror would stand, over a Neon ring that breathes (Kit.loop). Every
+-- ForceField pedestal and glass where the mirror would stand, over a Neon ring that breathes (Kit.loop). A cue on a
+-- tile with no `kind` (Onboarding's flipPiece and holdPiece, on a mirror the player placed) is the breathing ring
+-- alone, around that mirror; HoldRing's hold hint for holdPiece is OnboardingController's, on the screen. Every
 -- ghost part is collide = false, so CanQuery is false too. OnboardingController decides the cue; this module only
 -- draws it, and draws it again on a new plot.
 
@@ -168,7 +170,7 @@ end
 
 -- The ghost of `cue` as a Blueprint in plot space: for a mirror, a pedestal and a pane where the mirror would stand
 -- ("\" for o = 1, "/" otherwise, as YardBlueprint draws a mirror), over a ring on the tile. Any other cue on a tile
--- gets the ring alone.
+-- (flipPiece, holdPiece: no kind) gets the ring alone.
 local function ghostBlueprint(cue: Onboarding.Cue, x: number, y: number): Blueprint.Blueprint
 	local bp = Blueprint.new()
 	local wx, wz = YardBlueprint.tileCenter(x, y)
