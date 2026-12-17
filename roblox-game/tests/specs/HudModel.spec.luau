@@ -193,4 +193,47 @@ return function(t: TestKit.TestKit)
 			t.expect(HudModel.pointsPopText(300, 300)).toBe(nil)
 		end)
 	end)
+
+	t.describe("HudModel polish pass 1", function()
+		t.it("trayProgress: Glow as a share of the price, clamped to 0..1", function()
+			local tray = HudModel.tray(starter(), "crystal", 0)
+			local price = tray.price :: number
+			t.expect(price).toBe(12)
+			t.expect(HudModel.trayProgress(tray, 0)).toBe(0)
+			t.expect(HudModel.trayProgress(tray, price / 2)).toBe(0.5)
+			t.expect(HudModel.trayProgress(tray, price)).toBe(1)
+			t.expect(HudModel.trayProgress(tray, price * 10)).toBe(1)
+			t.expect(HudModel.trayProgress(tray, -5)).toBe(0)
+			t.expect(HudModel.trayProgress(tray, 0 / 0)).toBe(0)
+		end)
+
+		t.it("trayProgress: a kind with no price is full", function()
+			local unknown: HudModel.Tray = {
+				kind = "nonsense",
+				price = nil,
+				owned = 0,
+				cap = 0,
+				inBag = 0,
+				atCap = true,
+				affordable = false,
+				usable = false,
+			}
+			t.expect(HudModel.trayProgress(unknown, 0)).toBe(1)
+			t.expect(HudModel.trayProgress(unknown, 1e9)).toBe(1)
+		end)
+
+		t.it("homecomingText: nothing under 1 Glow, else + HudModel.number of the whole gain", function()
+			t.expect(HudModel.homecomingText(10, 10)).toBeNil()
+			t.expect(HudModel.homecomingText(10, 10.99)).toBeNil()
+			t.expect(HudModel.homecomingText(10, 5)).toBeNil()
+			t.expect(HudModel.homecomingText(0, 0 / 0)).toBeNil()
+			t.expect(HudModel.homecomingText(10, 11)).toBe("+1")
+			t.expect(HudModel.homecomingText(0.4, 12.4)).toBe("+12")
+			t.expect(HudModel.homecomingText(0, 12.4)).toBe("+12")
+			t.expect(HudModel.homecomingText(0, 136.18)).toBe("+136")
+			t.expect(HudModel.homecomingText(0, 1.99)).toBe("+1")
+			t.expect(HudModel.homecomingText(11.5, 218.5)).toBe("+207")
+			t.expect(HudModel.homecomingText(0, 1500)).toBe("+1.5K")
+		end)
+	end)
 end
