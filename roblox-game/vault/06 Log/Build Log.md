@@ -374,3 +374,35 @@ The chunk 3 phone check (Build Log, chunk 3 entry) can be done in the same visit
 2. Play **three rounds**: one ended early with **Done**, one left to run out (two minutes), one played as well as you can. After each, the results show a medal and points; press **Home**.
 3. Answer: (1) Did Play appear on the yard, and when? (2) Was the whole board, its rocks and the Sunseed in view during the 3-2-1? (3) Could you read the timer, the score bar with its ticks, and the tray counts? Did the pace line move, and did it feel like you were losing to it? (4) Did Done end the round at once? (5) Did the medal and points appear? (6) Back home, had the Glow grown? (7) One screenshot during play, one of the results.
 4. Leave and tell the lead. Then `tools/cloud/session.sh logs 17` must show `BOOT-OK ... stage=round chunk=R1` on both sides, `ANSWERS visible=false`, three rounds with their points, medal and seconds to Bronze, a HOME line per return with no MISMATCH, and no failure entry.
+
+## 2026-12-17 - Polish pass 1: look, feel, sound and the first minute (chunk P1), Route A passes (PC session)
+
+**Why.** The owner played R1 on an iPhone: "way too barren ... nowhere near publish ready" (D57). Pass 1 is a client-only layer over the R1 game; no rule, price, round logic, save field or server Base part changed.
+
+**What pass 1 built** (build/polish/spec.md; six packages P0 to P5, then tuning, an integrated review and fixes, each step reviewed by independent agents).
+- Scene: Future lighting with bloom, grade and atmosphere; client-only scenery around the local plot (a glass sea, an underglow pool, islets with lamps and shards, glints); quality tiers (low / medium / high: 36 / 64 / 84 scenery parts) with a frame-rate governor that only steps down; the `[Glowyard] SCENE` log line.
+- Dress and effects: dressed crystals (core light, halo, cap), mirrors (glint sweep), the brass-caged Sunseed with a breathing corona, a sleeved beam with a bead; on each newly lit crystal a burst, a ring, a light pulse, a chime rising along a chain, and sun-dots that fly to the Glow counter.
+- HUD skin: Theme and Kit (Fredoka One and Builder Sans, glass-chip panels, buttons with a face and a lip, press and pop motion), five text roles, the round Timer at the top of the left column, the score track with B/S/G/SUN ticks and the pace ghost, a results ceremony (medal punch, count-up, tick row, tap to skip), the homecoming "+N".
+- Input and onboarding: the hold ring under the finger; Yard View framing that clears the HUD columns on phones and 4:3 tablets; the ghost-mirror cue on (3,3), and (D58) recovery cues so any first tap still leads to a lit crystal, with a looping hold hint when the way out is to pick a mirror up.
+- Shell: a loading screen in ReplicatedFirst, fades over mode changes, a sound system with 21 Creator Store sounds and two music loops (an engine probe on DEV v17 loaded every id), CoreGui trims.
+- Tools: seven polish checks run by `dryrun_polish.luau` against the engine stand-in (now with `ColorSequence` and a `BasePart.Position` mirror); `session.sh` checks the SCENE lines per play session; 38 specs and 785 cases under Lune.
+
+**Where this differs from the spec.** All lead decisions are in spec sections 12 to 12.3 and D58. The visible ones: lamps on islets 5 and 6; underglow 2.0 x the yard side; the Timer in the left column; the HUD re-lay (score bar 0.28 of the safe height); the hold ring and sun dots placed in the overlay's GUI space; `OutdoorAmbient` and `Palette.nightFill` dropped; `LightingStyle` Realistic and `PrioritizeLightingQuality` true set in the place.
+
+**Checked**
+- `tools/verify.sh` passes at c896b2f (785 specs; selftest runs the chunk 2 and 3, R1 and seven polish dry runs). `tools/cloud/mocktest.sh` passes (87 ok, 0 FAIL). The golden changed only in spec case counts (710 to 734 runnable in Roblox).
+- In Roblox, version 20: SMOKE-1 (39 of 39 modules), CHUNK-1, CHUNK-2, CHUNK-3, ROUND-0 and ROUND-1 all equal to Lune. In-engine spec run on saved version 21: 38 specs, 734 cases, as Lune (game saved back as 22). Servers restarted. Details in [[Verified in Engine]].
+- Studio playtest of the same build as a local file (Route B, driven through screen control): `BOOT-OK side=client ... chunk=P1`, `SCENE tier=high why=initial fps=0 scenery=84 lighting=Realistic/true`, no Error line from the game; the first tap took 2.7 ms to its action; place, ignite, sun dots, Glow 1.15/s, the Round button at 40 Glow, a round with the countdown, Done, results and Home (the yard paid 19.55 Glow for 17 s away). Screenshots: ![[2026-12-17 P1 Studio playtest, first frame (v20 build).jpg]] ![[2026-12-17 P1 Studio playtest, after the first tap (v20 build).jpg]] ![[2026-12-17 P1 Studio playtest, round (v20 build).jpg]]
+
+**What the Studio look showed (the lead's own eyes, not yet the owner's).** The HUD, the beam and the ignition read well. Still weak, and the next pass's first job: the board itself is near-black navy tiles, so the middle of the screen is still the barren part; in a round the rocks and geodes are barely visible against it; a geode is a plain dark ball with nothing saying what it is; the dull crystal reads as a pile of brown crates; the ghost mirror reads as a white glowing ball rather than a mirror; before the first crystal lights the sea and islets are almost invisible.
+
+**The owner's phone check for pass 1** (about ten minutes, iPhone 16 sideways; then, if you have them, a small phone, an iPad and a 2-3 GB Android)
+1. Open DEV - Glowyard with the sound off. During loading you should see the GLOWYARD wordmark, not Roblox's default screen. Then the yard on a dark sea, with islets at the sides.
+2. Tap the pulsing ghost on the middle tile. The crystal should ignite (burst, ring, chime), and a few gold dots should fly to the Glow counter.
+3. Hold a placed mirror: a ring should fill under your finger, and turn white when the hold counts. It must be centred on your finger, not beside it.
+4. Wait for **Round** (about 35 s), play one round, press Done, then Home.
+5. Turn the sound on and play one more round. Note any sound you would change.
+6. Answer: (1) Does it look like a finished game? If not, what looks cheapest? (2) Was the ring under your finger? (3) Did the dots leave the crystal itself, even on the outer columns? (4) Could you read every number and button in a round? (5) Which sounds would you keep? (6) One screenshot of the yard and one of a round.
+7. Leave the game and tell the lead. Then `tools/cloud/session.sh logs 20` must show `BOOT-OK ... chunk=P1` on both sides, a `SCENE ... why=initial ... lighting=...` line for the phone, and no failure entry.
+
+**Still between this build and a public release:** saving (the DataService exists but is not wired), content ratings and the store page (owner), the owner's approval of sounds and look, and the next pass: the board surface, teaching the hold and later moves, round rewards and a Next button, a music and sound toggle.
