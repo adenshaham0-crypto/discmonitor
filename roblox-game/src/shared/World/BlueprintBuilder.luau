@@ -1,6 +1,8 @@
 --!strict
 -- Turns a pure Blueprint (Shared.Logic.Blueprint) into anchored Parts. This is the only place
--- in the game that creates scenery instances, so every visual rule lives here once.
+-- in the game that creates parts, so every visual rule lives here once. Client controllers may attach
+-- effects (PointLight, ParticleEmitter, Beam, Attachment) to parts it built, and may set local-only
+-- LocalTransparencyModifier and Color on server Base parts; they never create, delete or move a server part.
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
