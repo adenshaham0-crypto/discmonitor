@@ -5,9 +5,11 @@
 -- (both idempotent, so the same steps pass once Main starts it).
 --   * after init and start: the Lighting values of section 2.2, the three named effects with the medium values (Bloom
 --     24 and an Atmosphere), no Sky, DepthOfField or SunRays, and ClockTime, Ambient and GlobalShadows unchanged;
+--     OutdoorAmbient, LightingStyle and PrioritizeLightingQuality are as build/game.rbxl has them (12.2 R5: the client
+--     writes no OutdoorAmbient), and the place has LightingStyle Realistic and PrioritizeLightingQuality true;
 --   * Plot1.Client.Scenery has 64 parts, none of them CanQuery, CanCollide or CastShadow, the sea's top 40 studs under
 --     the plot, and a Drift ParticleEmitter with section 2.3's values at rate 3; the attribute GlowyardTier is
---     "medium"; exactly one `[Glowyard] SCENE tier=medium why=initial fps=0 scenery=64` line;
+--     "medium"; exactly one `[Glowyard] SCENE tier=medium why=initial fps=0 scenery=64 lighting=Realistic/true` line;
 --   * at every tier, the lead's scenery tuning after pass 1 holds in the built world: the Underglow is 2·side across,
 --     no Glint lies in the island's column (|x - cx| < 0.85·side), and the two IsletLamps stand on islets 5 and 6
 --     (medium and high) or, on low's 4 islets, on islets 1 and 2;
@@ -20,8 +22,9 @@
 --     it: the stand-in's tweens do nothing), and the same back to gradeTint after Home; the Base rebuilds of round
 --     entry and exit leave exactly one Scenery;
 --   * setTier("high", "check"): 84 parts, Bloom 32, an Atmosphere and a Drift emitter at rate 6;
---   * Scenery is never duplicated (one in Plot1.Client, none anywhere else), every SCENE line has the section 4.7 form,
---     and nothing else is printed as an error (the runner checks world.errors).
+--   * Scenery is never duplicated (one in Plot1.Client, none anywhere else), every SCENE line has the form of 4.7 as
+--     12.2 amends it (`... scenery=<n> lighting=<style>/<hq>`) and, on this place, ends `lighting=Realistic/true`, and
+--     nothing else is printed as an error (the runner checks world.errors).
 -- Last, it renders tools/scenes/scenery.luau through tools/preview.luau to build/polish/scenery.png (not committed),
 -- the view of the spec's command (yaw 0, pitch 75), for a visual look.
 
@@ -35,7 +38,11 @@ local COLOR_EPS = 1e-3
 -- still the old tint at TINT_EARLY, the new one at TINT_LATE. A tween of 0.45 s or less, or over 0.65 s, fails.
 local TINT_EARLY = 0.5
 local TINT_LATE = 0.7
-local SCENE_LINE = "^client: WARN %[Glowyard%] SCENE tier=(%a+) why=(%S+) fps=(%d+%.?%d*) scenery=(%d+)$"
+-- The SCENE line of 4.7 as 12.2 amends it; the lighting field is a style name or '?', then true, false or '?'.
+local SCENE_LINE =
+	"^client: WARN %[Glowyard%] SCENE tier=(%a+) why=(%S+) fps=(%d+%.?%d*) scenery=(%d+) lighting=([%a%?]+)/([%a%?]+)$"
+-- The lighting field on this place: default.project.json sets LightingStyle Realistic and PrioritizeLightingQuality.
+local LIGHTING_FIELD = "lighting=Realistic/true"
 local PREVIEW_OUT = "build/polish/scenery.png"
 -- The lead's tuning after pass 1: the underglow's diameter and the glints' column, as shares of the side, and the
 -- islets that carry the two lamps on each tier.
@@ -361,8 +368,11 @@ return {
 
 		local function checkLines(step: string)
 			for _, line in sceneLines() do
-				if string.match(line, SCENE_LINE) == nil then
-					problem(`{step}: a SCENE line not of the section 4.7 form: {line}`)
+				local tier, _, _, _, style, hq = string.match(line, SCENE_LINE)
+				if tier == nil then
+					problem(`{step}: a SCENE line not of the section 4.7 form (as 12.2 amends it): {line}`)
+				elseif `lighting={style}/{hq}` ~= LIGHTING_FIELD then
+					problem(`{step}: a SCENE line's lighting field is not {LIGHTING_FIELD}: {line}`)
 				end
 			end
 		end
@@ -390,8 +400,34 @@ return {
 				problem(`Lighting.{entry[1]} is {lighting[entry[1]]}, expected {entry[2]}`)
 			end
 		end
-		if not sameColor(lighting.OutdoorAmbient, Theme.rgb(Palette.nightFill)) then
-			problem(`Lighting.OutdoorAmbient is {show(lighting.OutdoorAmbient)}, expected nightFill`)
+		-- What the place file says, read fresh: the client never writes these (12.2 R5 and the lighting hardening).
+		local placeLighting = ctx.roblox.deserializePlace(fs.readFile("build/game.rbxl")):GetService("Lighting")
+		if not sameColor(lighting.OutdoorAmbient, placeLighting.OutdoorAmbient) then
+			problem(
+				`Lighting.OutdoorAmbient is {show(lighting.OutdoorAmbient)}, expected the place's {show(
+					placeLighting.OutdoorAmbient
+				)}: the client wrote it`
+			)
+		end
+		if
+			lighting.LightingStyle ~= placeLighting.LightingStyle
+			or lighting.PrioritizeLightingQuality ~= placeLighting.PrioritizeLightingQuality
+		then
+			problem(
+				`Lighting.LightingStyle {tostring(lighting.LightingStyle)} or PrioritizeLightingQuality {tostring(
+					lighting.PrioritizeLightingQuality
+				)} is not the place's`
+			)
+		end
+		if
+			placeLighting.LightingStyle ~= ctx.roblox.Enum.LightingStyle.Realistic
+			or placeLighting.PrioritizeLightingQuality ~= true
+		then
+			problem(
+				`build/game.rbxl has LightingStyle {tostring(placeLighting.LightingStyle)} and PrioritizeLightingQuality {tostring(
+					placeLighting.PrioritizeLightingQuality
+				)}, expected Realistic and true`
+			)
 		end
 		if not sameColor(lighting.ColorShift_Top, Theme.rgb(Palette.moonShift)) then
 			problem(`Lighting.ColorShift_Top is {show(lighting.ColorShift_Top)}, expected moonShift`)
@@ -418,12 +454,15 @@ return {
 		local initial = ctx.linesWith("[Glowyard] SCENE tier=medium why=initial")
 		if #initial ~= 1 then
 			problem(`{#initial} SCENE tier=medium why=initial lines, expected 1`)
-		elseif initial[1] ~= "client: WARN [Glowyard] SCENE tier=medium why=initial fps=0 scenery=64" then
+		elseif
+			initial[1] ~= `client: WARN [Glowyard] SCENE tier=medium why=initial fps=0 scenery=64 {LIGHTING_FIELD}`
+		then
 			problem(`the initial SCENE line is {initial[1]}`)
 		end
 		if #sceneLines() ~= 1 then
 			problem(`{#sceneLines()} SCENE lines after start, expected 1`)
 		end
+		checkLines("after start")
 
 		-- 2. A second init and start, and a fake Base rebuild: nothing changes. -------------------------------------
 		SceneController.init()
@@ -451,7 +490,7 @@ return {
 		local lowLines = ctx.linesWith("[Glowyard] SCENE tier=low")
 		if #lowLines ~= 1 then
 			problem(`{#lowLines} SCENE tier=low lines, expected 1`)
-		elseif lowLines[1] ~= "client: WARN [Glowyard] SCENE tier=low why=check fps=0 scenery=36" then
+		elseif lowLines[1] ~= `client: WARN [Glowyard] SCENE tier=low why=check fps=0 scenery=36 {LIGHTING_FIELD}` then
 			problem(`the setTier SCENE line is {lowLines[1]}`)
 		end
 		if fired[#fired] ~= "low" then
@@ -563,8 +602,8 @@ return {
 		ctx.settle()
 		checkScenery("high", "after setTier high")
 		checkPost("high", "after setTier high")
-		if #ctx.linesWith("[Glowyard] SCENE tier=high why=check fps=0 scenery=84") ~= 1 then
-			problem("no single SCENE tier=high why=check fps=0 scenery=84 line")
+		if #ctx.linesWith(`[Glowyard] SCENE tier=high why=check fps=0 scenery=84 {LIGHTING_FIELD}`) ~= 1 then
+			problem(`no single SCENE tier=high why=check fps=0 scenery=84 {LIGHTING_FIELD} line`)
 		end
 		if fired[#fired] ~= "high" then
 			problem(`tierChanged gave {tostring(fired[#fired])} after setTier high`)

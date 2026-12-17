@@ -1,7 +1,8 @@
 --!strict
 -- Polish check p5_shell (build/polish/spec.md 7.1, P5), on a booted world: the shell around the game.
---   The place: ReplicatedFirst.Glowyard.Loading is a LocalScript, Lighting.Technology is Future, and the lighting
---   triad (ClockTime 0, Ambient 0.6 0.6 0.75, GlobalShadows false) is unchanged.
+--   The place: ReplicatedFirst.Glowyard.Loading is a LocalScript, Lighting.Technology is Future, LightingStyle is
+--   Realistic and PrioritizeLightingQuality is true (12.2), and the lighting triad (ClockTime 0, Ambient 0.6 0.6 0.75,
+--   GlobalShadows false) is unchanged.
 --   Loading: every Color3.fromRGB literal in src/first/Loading.client.luau equals a Palette colour, and the file
 --   requires, warns and prints nothing. Its source, run in the client vm (client.load), builds PlayerGui.Loading
 --   (DisplayOrder 100, ScreenInsets None, Group, Back, Wordmark, Seed, Bar, Scale only) and removes Roblox's loading
@@ -121,6 +122,15 @@ return {
 		local lighting = dataModel:GetService("Lighting")
 		if lighting.Technology ~= ctx.roblox.Enum.Technology.Future then
 			problem(`Lighting.Technology is {tostring(lighting.Technology)}, expected Future`)
+		end
+		-- The hardening of 12.2: Technology is deprecated in favour of these two, so the place sets them as well.
+		if lighting.LightingStyle ~= ctx.roblox.Enum.LightingStyle.Realistic then
+			problem(`Lighting.LightingStyle is {tostring(lighting.LightingStyle)}, expected Realistic`)
+		end
+		if lighting.PrioritizeLightingQuality ~= true then
+			problem(
+				`Lighting.PrioritizeLightingQuality is {tostring(lighting.PrioritizeLightingQuality)}, expected true`
+			)
 		end
 		local ambient = lighting.Ambient
 		if
