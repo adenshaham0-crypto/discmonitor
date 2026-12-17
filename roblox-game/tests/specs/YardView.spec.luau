@@ -38,10 +38,34 @@ end
 -- does not.
 local PHONES = { { 667, 375 }, { 852, 393 }, { 900, 405 }, { 932, 430 } }
 local TABLETS = { { 1024, 768 }, { 1194, 834 }, { 1280, 800 } }
+-- Screens whose framed tiles overshoot a HUD column yet fit between the two columns, so a pan alone clears them
+-- (polish pass 1 tuning, input decision 1): the smallest phone (568 x 320, whose 5 x 5 overshoots the right column by
+-- a third of a pixel) and a 1024 x 600 tablet (every size overshoots).
+local PANNED = { { 568, 320 }, { 1024, 600 } }
+-- Screens whose tiles are wider than the gap, so the eye is pulled back too: 4:3 and the 12.9" iPad.
+local WHOLE_YARD = { { 1024, 768 }, { 2732, 2048 } }
 
 local function edgesFor(width: number): YardView.Edges
 	local left, right = HudLayout.innerEdges(width)
 	return { left = left, right = right }
+end
+
+-- Normalised screen x of the outer edges of tile columns 1..size (the porch left out) on the near (south) row, the
+-- widest on screen: west and east.
+local function nearRowSpan(pose: YardView.Pose, size: number, aspect: number): (number, number)
+	local west, south = YardBlueprint.tileCenter(0.5, size + 0.5)
+	local east = YardBlueprint.tileCenter(size + 0.5, size + 0.5)
+	local westX = YardView.project(pose, aspect, { west, YardView.PLANE_Y, south })
+	local eastX = YardView.project(pose, aspect, { east, YardView.PLANE_Y, south })
+	return westX, eastX
+end
+
+-- The eye's distance to the target.
+local function distanceOf(pose: YardView.Pose): number
+	local dx = pose.eye[1] - pose.target[1]
+	local dy = pose.eye[2] - pose.target[2]
+	local dz = pose.eye[3] - pose.target[3]
+	return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
 -- The pre-pass poses, pinned: YardView.pose as it stood before polish pass 1 (commit 6ca9717), printed to 17
@@ -405,6 +429,154 @@ return function(t: TestKit.TestKit)
 			local behind: YardView.Pose =
 				{ eye = { pose.eye[1], pose.eye[2], -100 }, target = { pose.eye[1], 0, -200 }, fov = YardView.FOV }
 			t.expect(YardView.clears(behind, SMALL, 5, { left = -100, right = 100 })).toBe(false)
+		end)
+
+		t.it(
+			"pans 568 x 320 and 1024 x 600 by the least shift that clears, never past centring, never pulled back",
+			function()
+				local pad = HudLayout.CLEAR_PAD
+				local panned = 0
+				for _, screen in PANNED do
+					local aspect = screen[1] / screen[2]
+					local edges = edgesFor(screen[1])
+					local low, high = edges.left + pad, edges.right - pad
+					for size = 5, 8 do
+						local base = YardView.pose(size, aspect)
+						local pose = YardView.poseClear(size, aspect, edges)
+						t.expect(YardView.clears(pose, aspect, size, edges)).toBe(true)
+						-- Only world X moves: the same height, depth, pitch and field of view, looking straight north.
+						t.expect(pose.eye[2]).toBe(base.eye[2])
+						t.expect(pose.eye[3]).toBe(base.eye[3])
+						t.expect(pose.target[2]).toBe(base.target[2])
+						t.expect(pose.target[3]).toBe(base.target[3])
+						t.expect(pose.eye[1]).toBeCloseTo(pose.target[1], 1e-12)
+						t.expect(pose.fov).toBe(YardView.FOV)
+						t.expect(distanceOf(pose)).toBeCloseTo(distanceOf(base), 1e-9)
+						local baseWest, baseEast = nearRowSpan(base, size, aspect)
+						local west, east = nearRowSpan(pose, size, aspect)
+						local over = math.max(baseEast - high, 0)
+						local under = math.max(low - baseWest, 0)
+						if over == 0 and under == 0 then
+							t.expect(rawequal(pose, base)).toBe(true)
+						else
+							panned += 1
+							-- Least: the edge that overshot now sits on its limit, so the pan is exactly the overshoot.
+							local pan = east - baseEast
+							t.expect(west - baseWest).toBeCloseTo(pan, 1e-9)
+							if over > 0 then
+								t.expect(under).toBe(0)
+								t.expect(east).toBeCloseTo(high, 1e-6)
+								t.expect(pan).toBeCloseTo(-over, 1e-6)
+							else
+								t.expect(west).toBeCloseTo(low, 1e-6)
+								t.expect(pan).toBeCloseTo(under, 1e-6)
+							end
+							-- Never past centring: the same way as the pan that centres the near row, and no further.
+							local centring = (edges.left + edges.right) / 2 - (baseWest + baseEast) / 2
+							t.expect(pan * centring).toBeGreaterThan(0)
+							t.expect(math.abs(pan)).toBeAtMost(math.abs(centring))
+						end
+						-- The porch column, where the Sunseed and the avatar stand, stays clear of the left HUD
+						-- column on every row.
+						for y = 1, size do
+							local porchX, porchZ = YardBlueprint.tileCenter(0, y)
+							local porchScreenX = YardView.project(pose, aspect, { porchX, YardView.PLANE_Y, porchZ })
+							t.expect(porchScreenX).toBeGreaterThan(edges.left + pad)
+						end
+					end
+				end
+				-- 568 x 320 at size 5 and 1024 x 600 at every size.
+				t.expect(panned).toBe(5)
+			end
+		)
+
+		t.it("moves the 568 x 320 phone's 5 x 5 by under a pixel, not the 29.5 px of a full centring", function()
+			local width = 568
+			local aspect = width / 320
+			local edges = edgesFor(width)
+			local base = YardView.pose(5, aspect)
+			local pose = YardView.poseClear(5, aspect, edges)
+			-- The frame does overshoot the right column there, by a third of a pixel.
+			t.expect(YardView.clears(base, aspect, 5, edges)).toBe(false)
+			local baseWest, baseEast = nearRowSpan(base, 5, aspect)
+			local _, east = nearRowSpan(pose, 5, aspect)
+			local panPixels = math.abs(east - baseEast) * width / 2
+			t.expect(panPixels).toBeGreaterThan(0)
+			t.expect(panPixels).toBeAtMost(1)
+			local centringPixels = math.abs((edges.left + edges.right) / 2 - (baseWest + baseEast) / 2) * width / 2
+			t.expect(centringPixels).toBeGreaterThan(25)
+		end)
+
+		t.it("pans continuously: one pixel less width never moves the yard by half a pixel", function()
+			-- Each sweep runs from wide enough that nothing pans, through the pan alone, into the pull-back of a
+			-- squarer screen. At every width the pan is how far the porch and the near row's outer tile edges sit, in
+			-- pixels, from where pose() puts them.
+			local sweeps = { { height = 320, from = 480, to = 660 }, { height = 600, from = 760, to = 1200 } }
+			for _, sweep in sweeps do
+				for size = 5, 8 do
+					local still, panOnly, pulledBack = 0, 0, 0
+					local last: { number }? = nil
+					local worst = 0
+					for width = sweep.from, sweep.to do
+						local aspect = width / sweep.height
+						local base = YardView.pose(size, aspect)
+						local pose = YardView.poseClear(size, aspect, edgesFor(width))
+						if rawequal(pose, base) then
+							still += 1
+						elseif math.abs(distanceOf(pose) / distanceOf(base) - 1) <= 1e-12 then
+							panOnly += 1
+						else
+							pulledBack += 1
+						end
+						local function pixels(x: number, z: number): number
+							local onPose = YardView.project(pose, aspect, { x, YardView.PLANE_Y, z })
+							local onBase = YardView.project(base, aspect, { x, YardView.PLANE_Y, z })
+							return (onPose - onBase) * width / 2
+						end
+						local west, south = YardBlueprint.tileCenter(0.5, size + 0.5)
+						local east = YardBlueprint.tileCenter(size + 0.5, size + 0.5)
+						local porchX, porchZ = YardBlueprint.tileCenter(0, size)
+						local now = { pixels(porchX, porchZ), pixels(west, south), pixels(east, south) }
+						if last ~= nil then
+							for index = 1, #now do
+								worst = math.max(worst, math.abs(now[index] - last[index]))
+							end
+						end
+						last = now
+					end
+					t.expect(still).toBeGreaterThan(0)
+					t.expect(panOnly).toBeGreaterThan(0)
+					t.expect(pulledBack).toBeGreaterThan(0)
+					t.expect(worst).toBeLessThan(0.5)
+				end
+			end
+		end)
+
+		t.it("keeps the whole yard inside the HUD's inner edges on 1024 x 768 and 2732 x 2048", function()
+			local pad = HudLayout.CLEAR_PAD
+			for _, screen in WHOLE_YARD do
+				local aspect = screen[1] / screen[2]
+				local edges = edgesFor(screen[1])
+				for size = 5, 8 do
+					local pose = YardView.poseClear(size, aspect, edges)
+					t.expect(YardView.clears(pose, aspect, size, edges)).toBe(true)
+					t.expect(pitchOf(pose)).toBeCloseTo(YardView.PITCH, 1e-9)
+					t.expect(pose.fov).toBe(YardView.FOV)
+					-- Every corner of every tile, not only the outer columns of the near and far rows.
+					for y = 1, size do
+						for x = 1, size do
+							for _, corner in { { -0.5, -0.5 }, { 0.5, -0.5 }, { -0.5, 0.5 }, { 0.5, 0.5 } } do
+								local wx, wz = YardBlueprint.tileCenter(x + corner[1], y + corner[2])
+								local sx, sy, depth = YardView.project(pose, aspect, { wx, YardView.PLANE_Y, wz })
+								t.expect(depth).toBeGreaterThan(0)
+								t.expect(sx).toBeAtLeast(edges.left + pad)
+								t.expect(sx).toBeAtMost(edges.right - pad)
+								t.expect(math.abs(sy)).toBeAtMost(1)
+							end
+						end
+					end
+				end
+			end
 		end)
 	end)
 end

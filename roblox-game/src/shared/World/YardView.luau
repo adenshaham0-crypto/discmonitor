@@ -20,8 +20,9 @@
 -- Polish pass 1 (D57, build/polish/spec.md 3.4 and 4.2) adds the framing fix for wide-HUD screens: the HUD's two
 -- columns cover the sides of the view, and on a 4:3 or 16:10 tablet the yard, framed for the whole screen, runs
 -- under them. `clears` tells whether every tile column stays between the columns' inner edges (HudLayout.innerEdges,
--- in the same normalised x), and `poseClear` returns pose() itself when it does (every phone), or else a pose panned
--- and pulled back until it does. Pitch and field of view never change.
+-- in the same normalised x), and `poseClear` returns pose() itself when it does (every phone but the smallest), or
+-- else a pose panned along world X by the least that clears, and pulled back only when no pan alone can. Pitch and
+-- field of view never change.
 
 local HudLayout = require("../Config/HudLayout")
 local YardBlueprint = require("./YardBlueprint")
@@ -47,6 +48,9 @@ local SEARCH_STEPS = 60
 -- and how many halvings the search for the smallest pull that clears takes.
 local CLEAR_PULL_MAX = 1.8
 local CLEAR_STEPS = 24
+-- poseClear: how far inside the clear limit, in normalised x, a pan puts the tile edge it moves, so rounding in
+-- project can never leave that edge a hair outside (about a millionth of a pixel on any screen).
+local CLEAR_SLACK = 1e-9
 -- YardView.pose keeps this many poses, by size and then by clean aspect, so the same arguments give the same table.
 local POSE_MEMO_MAX = 64
 local poseMemo: { [number]: { [number]: Pose } } = {}
@@ -308,10 +312,14 @@ function YardView.clears(pose: Pose, aspect: number, size: number, edges: Edges)
 end
 
 -- pose(size, aspect) itself (the same table) when it clears `edges`. Otherwise a pose with the same pitch and field
--- of view: the eye is pulled back from the target along the view by a factor between 1 and CLEAR_PULL_MAX, the
--- smallest that clears (a binary search of CLEAR_STEPS halvings), and eye and target together are moved along
--- world X so that the near row of tiles sits centred between the two edges. When even the largest pull does not
--- clear, that pose is returned.
+-- of view, with eye and target moved together along world X by the smallest shift that brings every tile column
+-- between `edges.left + CLEAR_PAD` and `edges.right - CLEAR_PAD` (the overshooting edge lands CLEAR_SLACK inside its
+-- limit), never by more than the shift that centres the near row of tiles between the two edges. A frame that
+-- overshoots by a hair is panned by a hair: the pan grows from nothing as the overshoot does, so the porch, the
+-- Sunseed and the avatar keep their place on a small phone. Only when the tiles are wider than the gap, so that no pan
+-- clears, is the eye also pulled back from the target along the view, by a factor between 1 and CLEAR_PULL_MAX, the
+-- smallest that clears (a binary search of CLEAR_STEPS halvings), with the least pan for that pull; when even the
+-- largest pull does not clear, that pose is returned.
 function YardView.poseClear(size: number, aspect: number, edges: Edges): Pose
 	local ratio = cleanAspect(aspect)
 	local base = YardView.pose(size, ratio)
@@ -319,27 +327,62 @@ function YardView.poseClear(size: number, aspect: number, edges: Edges): Pose
 		return base
 	end
 
-	local west, _, east, south = tileArea(size)
+	local pad = HudLayout.CLEAR_PAD
+	local low, high = edges.left + pad + CLEAR_SLACK, edges.right - pad - CLEAR_SLACK
+	local west, north, east, south = tileArea(size)
+	local planeY = YardView.PLANE_Y
 	local centreX = (west + east) / 2
 	local middle = (edges.left + edges.right) / 2
 	local tanHalfWidth = math.tan(math.rad(base.fov) / 2) * ratio
-	-- pose() looks straight north, so the view runs in the Y-Z plane and its direction does not depend on X.
+	-- pose() looks straight north, so the view runs in the Y-Z plane, its direction does not depend on X, and the
+	-- camera's right is world +X: a point at depth d along the view is at x = (X - eyeX) / (d * tanHalfWidth) on
+	-- screen, and moving eye and target by s along X moves it by -s / (d * tanHalfWidth).
 	local back = sub(base.eye, base.target)
 	local forward = unit({ -back[1], -back[2], -back[3] })
-	local nearPoint = { centreX, YardView.PLANE_Y, south }
+	local nearPoint = { centreX, planeY, south }
+	-- What `clears` looks at: the outer tile columns on the near and the far row.
+	local corners: { Vec3 } = {
+		{ west, planeY, north },
+		{ east, planeY, north },
+		{ west, planeY, south },
+		{ east, planeY, south },
+	}
 
 	local function pulled(factor: number): Pose
-		local eye = {
-			base.target[1] + back[1] * factor,
-			base.target[2] + back[2] * factor,
-			base.target[3] + back[3] * factor,
-		}
-		-- The near row's depth along the view; x on screen is (X - eyeX) / (depth * tanHalfWidth) on that row.
+		-- Unpulled, the eye is pose()'s own, to the bit: a pan moves X alone.
+		local eye = if factor == 1
+			then base.eye
+			else {
+				base.target[1] + back[1] * factor,
+				base.target[2] + back[2] * factor,
+				base.target[3] + back[3] * factor,
+			}
+		-- The shift that centres the near row between the edges.
 		local depth = dot(sub(nearPoint, eye), forward)
-		local eyeX = centreX - middle * depth * tanHalfWidth
-		local shift = eyeX - eye[1]
+		local centring = centreX - middle * depth * tanHalfWidth - eye[1]
+		-- The shifts that keep every corner within [low, high]: x <= high needs
+		-- s >= X - eyeX - high * d * tanHalfWidth, and x >= low needs s <= X - eyeX - low * d * tanHalfWidth.
+		-- A corner behind the camera leaves none.
+		local least, most = -math.huge, math.huge
+		for _, corner in corners do
+			local cornerDepth = dot(sub(corner, eye), forward)
+			if not (cornerDepth > 0) then
+				least, most = math.huge, -math.huge
+				break
+			end
+			local across = corner[1] - eye[1]
+			least = math.max(least, across - high * cornerDepth * tanHalfWidth)
+			most = math.min(most, across - low * cornerDepth * tanHalfWidth)
+		end
+		local shift = centring
+		if least <= most then
+			-- The least move into [least, most], held between no move and centring.
+			local move = if least > 0 then least elseif most < 0 then most else 0
+			local capLow, capHigh = math.min(0, centring), math.max(0, centring)
+			shift = if move < capLow then capLow elseif move > capHigh then capHigh else move
+		end
 		return {
-			eye = { eyeX, eye[2], eye[3] },
+			eye = { eye[1] + shift, eye[2], eye[3] },
 			target = { base.target[1] + shift, base.target[2], base.target[3] },
 			fov = base.fov,
 		}

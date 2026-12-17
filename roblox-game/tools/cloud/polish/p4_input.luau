@@ -14,7 +14,8 @@
 --   * HoldRing: init builds the Touch overlay (DisplayOrder 20, ScreenInsets None) with a Ring that is Visible false,
 --     Scale only, RelativeYY, 0.16 x 0.16, an Edge of 3 px trim and a Fill. ctx.press(3, 3) fires pressChanged with
 --     x 3 and y 3, the finger's pixel, began and hold 0.45; the Ring stays hidden for the first 0.1 s; held, it shows
---     under the finger, then reaches the hold (Edge transparency 0, accent; Fill 0.7); ctx.release fires nil, the
+--     under the finger with a trim Edge, then reaches the hold (Edge transparency 0 and text, near white, which
+--     stands apart from the trim: accent is the trim itself; Fill 0.7); ctx.release fires nil, the
 --     hold acts on release as before, and the Ring rests Visible false. A hold on the crystal fires a Press with x 3,
 --     y 5 and the finger's pixel, selects the crystal and logs uiSelect.
 --   * A crystal the starter cannot afford, tapped on an empty tile, is refused by the server and logs refuse (send's
@@ -40,6 +41,10 @@ local PRE_PASS_EYE = { -21, 57.357676649772976, -1.4999999999999964 }
 local PRE_PASS_TARGET = { -21, 0.2, -16.815353299545905 }
 -- The HoldRing shows 0.12 s after a press began; before this the Ring must still be hidden.
 local RING_HIDDEN_UNTIL = 0.1
+-- The hold comes at 0.45 s; before this the Edge must still be the trim.
+local RING_TRIM_UNTIL = 0.4
+-- How far apart (summed over R, G and B, 0 to 3) the ready Edge's colour and the trim must be to show.
+local READY_APART = 0.3
 
 return {
 	name = "p4_input",
@@ -483,9 +488,27 @@ return {
 				problem(`the Ring is at {tostring(position)}, expected Scale ({wantX}, {wantY}) under the finger`)
 			end
 		end
+		-- Before the hold the Edge is the trim; looked at only while the hold is surely still ahead.
+		local growing = os.clock() - pressedAt
+		if edge ~= nil and growing < RING_TRIM_UNTIL then
+			if edge.Color ~= Theme.colors.primary then
+				problem(string.format("%.3f s into a press the Edge is %s, not trim", growing, tostring(edge.Color)))
+			end
+		elseif edge ~= nil then
+			note(string.format("the Edge could not be looked at before the hold (%.3f s had passed)", growing))
+		end
 		waitUntil(0.65, pressedAt)
-		if edge ~= nil and (not near(edge.Transparency, 0) or edge.Color ~= Theme.colors.accent) then
-			problem(`at the hold the Edge is at transparency {edge.Transparency}, not 0 in accent`)
+		-- The ready cue: the Edge turns text (near white). Theme.colors.accent is the trim itself, so turning accent
+		-- showed nothing; text must stand apart from the trim.
+		local ready, trim = Theme.colors.text, Theme.colors.primary
+		local apart = math.abs(ready.R - trim.R) + math.abs(ready.G - trim.G) + math.abs(ready.B - trim.B)
+		if apart < READY_APART then
+			problem(string.format("Theme.colors.text is only %.3f from the trim; the ready Edge would not show", apart))
+		end
+		if edge ~= nil and (not near(edge.Transparency, 0) or edge.Color ~= ready) then
+			problem(
+				`at the hold the Edge is at transparency {edge.Transparency} in {tostring(edge.Color)}, not 0 in text`
+			)
 		end
 		if fill ~= nil and fill.Size ~= roblox.UDim2.fromScale(0.7, 0.7) then
 			problem(`at the hold the Fill is {tostring(fill.Size)}, expected Scale 0.7`)
