@@ -13,8 +13,11 @@
 -- draw); a plot under Workspace.Glowyard.Plots whose OwnerUserId is the local user has Client.Pieces (the yard is
 -- drawn); or READY_LIMIT seconds have passed, so a slow join never leaves the player behind this screen. It looks
 -- every POLL_SECONDS. On ready the bar runs to the full width, the group fades out over FADE_SECONDS, and the screen
--- is destroyed at DESTROY_AT by task.delay, whatever the tweens did. Every tween's end value is also assigned by a
--- task.delay, as Kit.tween does, so the screen ends in the right state even where tweens do not run.
+-- is destroyed at DESTROY_AT by task.delay, whatever the tweens did. The two finishing tweens (bar and fade) have
+-- their end values assigned by a task.delay, as Kit.tween does, so the screen ends in the right state even where
+-- tweens do not run. While waiting, each poll assigns the bar its place on the curve before the short tween to the
+-- next one, so the bar is right at every poll; and the Sunseed's endless breathing tween is cancelled just before
+-- the Destroy.
 --
 -- Nothing here warns or prints, and every engine call that could fail is wrapped in pcall.
 
@@ -159,10 +162,14 @@ bar.Parent = group
 screen.Parent = playerGui
 pcall(ReplicatedFirst.RemoveDefaultLoadingScreen, ReplicatedFirst)
 
--- The Sunseed breathes for as long as the screen lives; the loop ends with it.
+-- The Sunseed breathes for as long as the screen lives; the loop is cancelled just before the Destroy (as Kit.loop's
+-- stop() would), so no endless tween outlives the screen.
+local seedLoop: Tween? = nil
 pcall(function()
 	local info = TweenInfo.new(SEED_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-	TweenService:Create(seed, info, { BackgroundTransparency = SEED_LOW }):Play()
+	local loop = TweenService:Create(seed, info, { BackgroundTransparency = SEED_LOW })
+	seedLoop = loop
+	loop:Play()
 end)
 
 -- The local player's plot is drawn: its Client folder holds Pieces.
@@ -218,6 +225,12 @@ tween(group, FADE_SECONDS, gone, Enum.EasingStyle.Quad)
 settle(bar, BAR_FINISH_SECONDS, full)
 settle(group, FADE_SECONDS, gone)
 task.delay(DESTROY_AT, function()
+	pcall(function()
+		local loop = seedLoop
+		if loop ~= nil then
+			loop:Cancel()
+		end
+	end)
 	pcall(function()
 		screen:Destroy()
 	end)

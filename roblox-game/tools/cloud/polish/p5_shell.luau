@@ -5,9 +5,11 @@
 --   Loading: every Color3.fromRGB literal in src/first/Loading.client.luau equals a Palette colour, and the file
 --   requires, warns and prints nothing. Its source, run in the client vm (client.load), builds PlayerGui.Loading
 --   (DisplayOrder 100, ScreenInsets None, Group, Back, Wordmark, Seed, Bar, Scale only) and removes Roblox's loading
---   screen. While nothing is ready (the plot made to look unowned, no GlowyardDrawn) it stays and the bar eases; after
---   player:SetAttribute("GlowyardDrawn", true) and 1.0 s it is gone. Run again with the plot drawn and owned, it is gone
---   within 1.0 s too.
+--   screen. While nothing is ready (the plot made to look unowned, no GlowyardDrawn) it stays, and the bar, read at 0.2
+--   and 0.5 s, sits on the curve 0.9 (1 - e^(-t/4)) (at most one poll behind) and grows. After
+--   player:SetAttribute("GlowyardDrawn", true) a 5 ms poll sees the Bar at 1, then GroupTransparency 1 no sooner than
+--   0.6 s on, then the Destroy (about 0.7 s on), all within 1.0 s. A copy of the source with READY_LIMIT 25 swapped for
+--   0.3 goes by itself with nothing ready. Run again with the plot drawn and owned, it is gone within 1.0 s too.
 --   ShellController: world.coreGui has Backpack, Health, EmotesMenu and PlayerList false (Chat untouched), the
 --   ResetButtonCallback is false, hideAvatar sets LocalTransparencyModifier 1 on a Part, a Decal and an accessory
 --   Handle of a test model, and the 1 Hz poll hides LocalPlayer.Character again.
@@ -16,7 +18,7 @@
 --   to world.soundsPlayed, a repeat within MIN_GAP adds none, and pitch 1.06 adds one of speed 1.06. Silence: with
 --   lit's id set to "" playSound adds nothing (restored after); and in a fresh client vm whose Sounds has tick's id set
 --   to "", init makes no Sound for tick and playSound("tick") adds nothing. The yard music plays at start, and the
---   round music takes over on a round (the yard music stopped after the crossfade).
+--   round music takes over on a round: both play mid-crossfade, and the yard music has stopped after it.
 --   TransitionController: the Fade overlay (DisplayOrder 90, ScreenInsets None) holds Cover and Flash, hidden and not
 --   Active. On modeChanged (a round started as dryrun_round1 starts one, then Home) Cover is Visible at transparency
 --   0 and is hidden by 0.55 s. A round that ends by time shows Flash at 0.75, hidden by 0.35 s; a round ended by Done
@@ -31,6 +33,19 @@ local GROUP_NAMES = { Ui = "GlowyardUi", Sfx = "GlowyardSfx", Music = "GlowyardM
 local FOLDER_NAME = "GlowyardSounds"
 local SILENT_KEY = "tick"
 local EPS = 1e-6
+-- The Loading bar's curve while it waits (spec 3.5): BAR_TARGET * (1 - e^(-t / BAR_TIME)), t in seconds.
+local BAR_TARGET = 0.9
+local BAR_TIME = 4
+-- How far behind the curve the bar may be when read: one 0.1 s poll step plus the scheduler's slack.
+local BAR_LAG = 0.2
+-- After ready (spec 3.5): GroupTransparency 0 to 1 over FADE_SECONDS, and Destroy at DESTROY_AT.
+local FADE_SECONDS = 0.6
+local DESTROY_AT = 0.7
+-- The 25 s limit as Loading writes it, and the limit the check runs a copy with instead.
+local READY_LIMIT_LINE = "local READY_LIMIT = 25\n"
+local SHORT_LIMIT = 0.3
+-- A gap between two 5 ms samples longer than this means the scheduler stalled (the fade's end lasts 50 ms).
+local STALL = 0.04
 -- A Color3.fromRGB call with three integer literals.
 local RGB_LITERAL = "Color3%.fromRGB%(%s*(%d+)%s*,%s*(%d+)%s*,%s*(%d+)%s*%)"
 -- What the self-contained Loading script must not contain.
@@ -172,8 +187,8 @@ return {
 
 		-- 3. Loading, run in the client vm. --------------------------------------------------------------------------
 		local runSource: string = if loadingScript ~= nil then loadingScript.Source else source
-		local function runLoading(label: string)
-			local chunk = ctx.client.load(runSource, `ReplicatedFirst.Glowyard.Loading ({label})`)
+		local function runLoading(label: string, sourceText: string?)
+			local chunk = ctx.client.load(sourceText or runSource, `ReplicatedFirst.Glowyard.Loading ({label})`)
 			task.spawn(function()
 				local ok, err = pcall(chunk)
 				if not ok then
@@ -183,6 +198,18 @@ return {
 		end
 		local owner = plot and plot:GetAttribute("OwnerUserId")
 		local drawnBefore = player:GetAttribute("GlowyardDrawn")
+		local function curve(seconds: number): number
+			return BAR_TARGET * (1 - math.exp(-math.max(seconds, 0) / BAR_TIME))
+		end
+		local function screenParts(): (any, any, any)
+			local screen = playerGui:FindFirstChild("Loading")
+			local group = screen and screen:FindFirstChild("Group")
+			local bar = group and group:FindFirstChild("Bar")
+			return screen, group, bar
+		end
+		local function gone(): boolean
+			return playerGui:FindFirstChild("Loading") == nil
+		end
 		if plot == nil then
 			problem("no Plot1 in the booted world")
 		else
@@ -192,7 +219,10 @@ return {
 			if playerGui:FindFirstChild("Loading") ~= nil then
 				problem("PlayerGui has a Loading screen before the script ran")
 			end
+			-- The script's clock starts between these two readings: it does not yield before its first poll.
+			local bootedAt = os.clock()
 			runLoading("waiting")
+			local bootedBy = os.clock()
 			local loading = playerGui:FindFirstChild("Loading")
 			if loading == nil or not loading:IsA("ScreenGui") then
 				problem("the Loading script made no ScreenGui Loading in PlayerGui")
@@ -274,37 +304,123 @@ return {
 				problem("Loading did not call ReplicatedFirst:RemoveDefaultLoadingScreen")
 			end
 
-			task.wait(0.45)
-			local waiting = playerGui:FindFirstChild("Loading")
-			if waiting == nil then
-				problem("Loading went away while nothing was ready")
-			else
-				local group = waiting:FindFirstChild("Group")
-				local bar = group and group:FindFirstChild("Bar")
-				local width = if bar ~= nil then bar.Size.X.Scale else -1
-				if not (width > 0 and width < 0.9) then
-					problem(`after 0.45 s of waiting the Bar's width is {width}, expected between 0 and 0.9`)
+			-- While waiting, the Bar sits on the curve as of the script's last poll: never ahead of the curve, at most
+			-- BAR_LAG behind it (the stand-in's tweens do nothing). Read twice, it has grown.
+			local function barOnCurve(at: number): number?
+				waitUntil(bootedAt + at)
+				local now = os.clock()
+				local screen, group, bar = screenParts()
+				if screen == nil then
+					problem(`Loading went away {at} s in, while nothing was ready`)
+					return nil
 				end
 				if group ~= nil and group.GroupTransparency ~= 0 then
 					problem("Loading started to fade while nothing was ready")
 				end
+				local width = if bar ~= nil then bar.Size.X.Scale else -1
+				local low = curve(now - bootedBy - BAR_LAG)
+				local high = curve(now - bootedAt)
+				if width < low - EPS or width > high + EPS then
+					problem(
+						`{string.format("%.3f", now - bootedAt)} s into waiting the Bar's width is {string.format(
+							"%.4f",
+							width
+						)}, expected {string.format("%.4f", low)} to {string.format("%.4f", high)} (0.9 (1 - e^(-t/4)))`
+					)
+				end
+				return width
+			end
+			local early = barOnCurve(0.2)
+			local later = barOnCurve(0.5)
+			if early ~= nil and later ~= nil and later <= early then
+				problem(`the Bar did not ease while waiting: {early} at 0.2 s, {later} at 0.5 s`)
 			end
 
+			-- Ready: the Bar runs to 1, the group fades out over FADE_SECONDS and the screen is destroyed DESTROY_AT
+			-- after ready, which is the script's next poll. The stand-in's tweens do nothing, so a 5 ms poll sees the
+			-- guarded end values, in order: Bar 1 (at about 0.30 s), GroupTransparency 1 (0.65 s), then the Destroy.
 			player:SetAttribute("GlowyardDrawn", true)
-			task.wait(1.0)
-			if playerGui:FindFirstChild("Loading") ~= nil then
+			local setAt = os.clock()
+			local lastSeen = setAt
+			local barFullAt: number? = nil
+			local fadedAt: number? = nil
+			local goneAt: number? = nil
+			while true do
+				local now = os.clock()
+				local screen, group, bar = screenParts()
+				if screen == nil then
+					goneAt = now
+					break
+				end
+				if now - setAt > 1.0 then
+					break
+				end
+				lastSeen = now
+				if barFullAt == nil and bar ~= nil and near(bar.Size.X.Scale, 1) then
+					barFullAt = now
+				end
+				if fadedAt == nil and group ~= nil and near(group.GroupTransparency, 1) then
+					fadedAt = now
+				end
+				task.wait(0.005)
+			end
+			if goneAt == nil then
 				problem("Loading is still there 1.0 s after GlowyardDrawn = true")
+			else
+				if barFullAt == nil then
+					problem("the Bar did not run to the full width before Loading was destroyed")
+				end
+				local gap = goneAt - lastSeen
+				if fadedAt == nil then
+					if gap > STALL then
+						ctx.note(
+							`the scheduler stalled {string.format("%.3f", gap)} s before the Destroy: the fade's end went unseen`
+						)
+					else
+						problem(
+							"Loading was destroyed before its GroupTransparency reached 1: the 0.6 s fade did not finish"
+						)
+					end
+				elseif fadedAt - setAt < FADE_SECONDS - 0.05 then
+					problem(
+						`GroupTransparency reached 1 {string.format("%.3f", fadedAt - setAt)} s after GlowyardDrawn: the fade is shorter than 0.6 s`
+					)
+				end
+				if goneAt - setAt < DESTROY_AT - 0.02 then
+					problem(
+						`Loading was destroyed {string.format("%.3f", goneAt - setAt)} s after GlowyardDrawn, expected 0.7 s after ready`
+					)
+				end
+			end
+
+			-- The time limit: the same source with READY_LIMIT at SHORT_LIMIT s, and nothing ready, goes by itself.
+			player:SetAttribute("GlowyardDrawn", nil)
+			local shortSource, swaps = string.gsub(runSource, READY_LIMIT_LINE, `local READY_LIMIT = {SHORT_LIMIT}\n`)
+			if swaps ~= 1 then
+				problem(
+					`Loading has {swaps} lines "local READY_LIMIT = 25": the 25 s limit is not where the check expects it`
+				)
+			elseif not gone() then
+				problem("a Loading screen was left before the time-limit run")
+			else
+				runLoading("limit", shortSource)
+				if gone() then
+					problem("the time-limit Loading run made no screen")
+				elseif not waitFor(SHORT_LIMIT + DESTROY_AT + 0.5, gone) then
+					problem(
+						`with READY_LIMIT {SHORT_LIMIT} s and nothing ready, Loading is still there after {SHORT_LIMIT + DESTROY_AT + 0.5} s: the time limit does not end the wait`
+					)
+				end
 			end
 
 			-- The world path: the plot is owned and drawn, and the attribute is unset.
 			plot:SetAttribute("OwnerUserId", owner)
 			player:SetAttribute("GlowyardDrawn", nil)
 			runLoading("drawn")
-			if playerGui:FindFirstChild("Loading") == nil then
-				problem("the second Loading run made no screen")
+			if gone() then
+				problem("the drawn-plot Loading run made no screen")
 			end
-			task.wait(1.0)
-			if playerGui:FindFirstChild("Loading") ~= nil then
+			if not waitFor(1.0, gone) then
 				problem("Loading is still there 1.0 s after it started on an owned, drawn plot")
 			end
 			player:SetAttribute("GlowyardDrawn", drawnBefore)
@@ -650,6 +766,18 @@ return {
 			end
 		end
 
+		-- The yard music's rise from start ends at its volume before any round (so the crossfade below starts from it).
+		if
+			yardMusic ~= nil
+			and not waitFor(Sounds.MUSIC_FADE + 0.3, function(): boolean
+				return near(yardMusic.Volume, Sounds.volume.musicYard)
+			end)
+		then
+			problem(
+				`the yard music is at {yardMusic.Volume} {Sounds.MUSIC_FADE + 0.3} s after start, expected volume.musicYard`
+			)
+		end
+
 		-- A round, started as dryrun_round1 starts one.
 		ctx.skip(40)
 		ctx.beat()
@@ -660,6 +788,25 @@ return {
 		expectCover(1, "round")
 		if SoundController.music() ~= "round" then
 			problem(`in a round the music is {tostring(SoundController.music())}, expected round`)
+		end
+		-- About 0.55 s into the MUSIC_FADE crossfade both musics play: the yard one not yet silent, the round one not
+		-- yet at its volume (the stand-in's tweens do nothing, so the guarded end values come at MUSIC_FADE).
+		if #modes >= 1 and yardMusic ~= nil and roundMusic ~= nil then
+			local into = os.clock() - modes[1].at
+			if into >= Sounds.MUSIC_FADE then
+				problem(`the crossfade was read {string.format("%.2f", into)} s in, after MUSIC_FADE: nothing to see`)
+			elseif
+				yardMusic.IsPlaying ~= true
+				or yardMusic.Volume <= EPS
+				or roundMusic.IsPlaying ~= true
+				or roundMusic.Volume >= Sounds.volume.musicRound - EPS
+			then
+				problem(
+					`{string.format("%.2f", into)} s into a round's crossfade the yard music plays {tostring(
+						yardMusic.IsPlaying
+					)} at {yardMusic.Volume} and the round music {tostring(roundMusic.IsPlaying)} at {roundMusic.Volume}: no crossfade over MUSIC_FADE`
+				)
+			end
 		end
 		if #modes >= 1 then
 			waitUntil(modes[1].at + Sounds.MUSIC_FADE + 0.15)
