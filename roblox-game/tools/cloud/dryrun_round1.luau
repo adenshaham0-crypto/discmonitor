@@ -12,7 +12,10 @@
 -- Passes when (Round Toy Contract R1, dryrun_round1):
 --   both BOOT-OK lines say chunk=<golden boot.chunk>; PlayerGui holds the Hud and Results ScreenGuis with every R1 name;
 --   the player places one mirror and then does nothing: Play is hidden at 30 s (34.5 Glow) and shows at 40 s without
---   another action (lifetime Glow moves with the Glow clock, not with `data`), pulsing;
+--   another action (lifetime Glow moves with the Glow clock, not with `data`). Its Pulse (pass 2, D59, build/pass2/
+--   spec.md 6.2 item 13b): after waiting up to 1.5 s of real time for the client's first CUE line, either the Pulse is
+--   on and the client printed no CUE line (a build without P4's teaching), or the Pulse is off and the last CUE id is
+--   a walk id, buy_crystal or crossing (P4 holds the pulse while the yard walk is in progress, 3.4.4);
 --   Play starts a round: a START line; mode round; the client's mirror is the board's (its terrain is Round.terrain
 --   of the board: rocks where it puts them) and the server's Base was rebuilt for it; the countdown shows 3 and the
 --   timer 2:00; Glow, Rate and Play are hidden; the tray shows the bag (5 mirrors, 4 crystals); a tap on the board in
@@ -25,7 +28,8 @@
 --   Home sent in the middle of a server second (x.5): a HOME line whose paid equals the rate times away (to 0.01);
 --   mode home; the yard's layout is back; Glow shows, and sampled every frame for 3 s it never goes down and stays
 --   within one second of income of the server; Play shows and no longer pulses;
---   nothing printed a warning or an error other than the BOOT-OK, PIVOT, ACT, TAPMS, ANSWERS and ROUND lines.
+--   nothing printed a warning or an error other than the BOOT-OK, PIVOT, ACT, TAPMS, ANSWERS and ROUND lines (and the
+--   lines engine_standin.luau whitelists for pass 2, CUE among them).
 -- Prints "dryrun-r1: OK ..." or "dryrun-r1: FAIL ..." and exits 0 or 1.
 
 local fs = require("@lune/fs")
@@ -47,6 +51,10 @@ local YardBlueprint = require("../../src/shared/World/YardBlueprint")
 local YardView = require("../../src/shared/World/YardView")
 
 local PLACE = "build/game.rbxl"
+-- How long the Play check waits, in real seconds, for the client's first CUE line (6.2 item 13b).
+local CUE_WAIT_SECONDS = 1.5
+-- The CUE ids of the yard walk (build/pass2/spec.md 3.4.2): Play's Pulse waits while one of them is shown.
+local WALK_CUE_IDS = { buy_crystal = true, crossing = true }
 local USER_ID = 5151
 local USER_NAME = "DryRunR1"
 
@@ -210,6 +218,17 @@ local function newest(text: string): string
 	return lines[#lines] or ""
 end
 
+-- The id of the client's newest `[Glowyard] CUE id=<id> ...` line, or nil when the client has printed none.
+local function lastCueId(): string?
+	local found: string? = nil
+	for _, line in world.printed do
+		if string.sub(line, 1, 8) == "client: " and string.find(line, "[Glowyard] CUE ", 1, true) then
+			found = string.match(line, "%[Glowyard%] CUE id=(%S+)") or ""
+		end
+	end
+	return found
+end
+
 local function serverGlow(): number
 	if slot == nil then
 		return -1
@@ -247,6 +266,15 @@ else
 		world.skip(5)
 		beat()
 	end
+	-- Pass 2 (6.2 item 13b): wait up to CUE_WAIT_SECONDS of real time for the client's first CUE line, then one more
+	-- beat so the HUD shows the pulse that came with it. The lead requires the second form at step 6 (6.3 e).
+	local cueFrom = os.clock()
+	while lastCueId() == nil and os.clock() - cueFrom < CUE_WAIT_SECONDS do
+		beat()
+	end
+	if lastCueId() ~= nil then
+		beat()
+	end
 	if not visible(named.Play) then
 		problem(`Play does not show after 40 s idle (lifetime Glow {sessionController.lifetimeGlow()})`)
 	end
@@ -254,9 +282,22 @@ else
 		problem("an action was sent while the player sat idle")
 	end
 	local pulse = named.Play:FindFirstChild("Pulse")
-	if pulse == nil or pulse.Enabled ~= true then
-		problem("Play does not pulse before the first round")
+	local cueId = lastCueId()
+	if pulse == nil then
+		problem("Play has no Pulse")
+	elseif cueId == nil then
+		if pulse.Enabled ~= true then
+			problem("Play does not pulse before the first round (the client printed no CUE line)")
+		end
+	elseif pulse.Enabled ~= false or not WALK_CUE_IDS[cueId] then
+		problem(
+			`Play's Pulse is {tostring(pulse.Enabled)} with the last CUE id {cueId}: expected it off with a walk cue (buy_crystal or crossing), or on with no CUE line`
+		)
 	end
+	table.insert(
+		notes,
+		if cueId == nil then "Play pulses (no CUE line)" else `Play's Pulse waits for the walk (last CUE id {cueId})`
+	)
 	table.insert(
 		notes,
 		`Play shows after 40 s idle with no other action (lifetime Glow {math.floor(sessionController.lifetimeGlow())})`

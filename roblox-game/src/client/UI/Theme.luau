@@ -193,7 +193,7 @@ Theme.motion = {
 Theme.lipDepth = 0.08
 
 -- The DisplayOrder of each ScreenGui. Loading (ReplicatedFirst, not built by Kit) uses 100.
-Theme.displayOrder = { Hud = 0, Results = 5, Touch = 20, Fx = 30, Fade = 90 }
+Theme.displayOrder = { Hud = 0, Results = 5, Away = 6, Touch = 20, Fx = 30, Fade = 90 }
 
 -- Space between the safe area of the screen and everything on it, on every side (U2). The ScreenGui already keeps
 -- clear of the notch, the rounded corners and Roblox's top-bar buttons (ScreenInsets = CoreUISafeInsets); this

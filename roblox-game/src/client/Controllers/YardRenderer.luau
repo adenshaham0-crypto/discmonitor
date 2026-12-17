@@ -26,6 +26,9 @@
 -- alone, around that mirror; HoldRing's hold hint for holdPiece is OnboardingController's, on the screen. Every
 -- ghost part is collide = false, so CanQuery is false too. OnboardingController decides the cue; this module only
 -- draws it, and draws it again on a new plot.
+--
+-- Pass 2 scaffold (D59, build/pass2/spec.md 4.2 and 6.2 item 12) adds hintGhost(hint), a no-op stub until P3 draws
+-- the guided round's hint there (3.3.5); OnboardingController (P4) calls it.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -36,6 +39,7 @@ local Game = require(ReplicatedStorage.Shared.Logic.Game)
 local Onboarding = require(ReplicatedStorage.Shared.Logic.Onboarding)
 local Palette = require(ReplicatedStorage.Shared.Config.Palette)
 local PlotGrid = require(ReplicatedStorage.Shared.World.PlotGrid)
+local Round = require(ReplicatedStorage.Shared.Logic.Round)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 local YardBlueprint = require(ReplicatedStorage.Shared.World.YardBlueprint)
 
@@ -402,6 +406,10 @@ function YardRenderer.setCue(cue: Onboarding.Cue?)
 	currentCue = if cue ~= nil then table.clone(cue) else nil
 	drawGhost()
 end
+
+-- The guided round's hint (one step, build/pass2/spec.md 3.4.3) as a ghost on the board; nil removes it. A no-op
+-- stub from the pass 2 scaffold (6.2 item 12); P3 writes the body (3.3.5).
+function YardRenderer.hintGhost(_hint: Round.Hint?) end
 
 -- The cue setCue was last given (a copy), or nil.
 function YardRenderer.cue(): Onboarding.Cue?

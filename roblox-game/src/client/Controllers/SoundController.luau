@@ -212,6 +212,10 @@ function SoundController.music(): string?
 	return currentMusic
 end
 
+-- Pass 2 (D59, build/pass2/spec.md 3.6): applies the player's sound settings, music and all other sounds. A no-op
+-- stub from the pass 2 scaffold (6.2 item 12), so p5_shell can call it before P4 lands; P4 writes the body.
+function SoundController.applySettings(_s: { music: boolean, sounds: boolean }) end
+
 -- The music of the current mode, then the music of every mode change; the preload in its own thread. Idempotent.
 function SoundController.start()
 	if started then

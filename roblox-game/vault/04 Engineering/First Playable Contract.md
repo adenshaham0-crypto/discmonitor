@@ -32,14 +32,30 @@ The server holds a `Game.Session` per player and is the only writer. After every
 - Anything a client counts down or extrapolates uses `Workspace:GetServerTimeNow()` on both sides.
 
 ## Save data (`DataService` template)
+**D59 (pass 2):** the template is `ProfileSchema.TEMPLATE` (build/pass2/spec.md 3.1.2), schema version 0; `schemaVersion` is handled by the envelope.
 ```lua
-{
-	game = false,        -- false until first join, then a Game.Data table (created by Game.newData(player.UserId, os.time()))
-	receipts = {},       -- owned by MonetizationService
-	passGrants = {},     -- owned by MonetizationService
-	products = {},       -- [productKey] = times granted; StoreService uses it for once-per-account items
-	firstJoinAt = 0,
-	schemaVersion handled by the envelope
+ProfileSchema.TEMPLATE = {
+	game = false,          -- false until the first yard is made, then Game.Data (Game.newData(userId, now)); never holds `board`
+	receipts = {},         -- MonetizationService (unstarted); DataService.init asserts it (648-651)
+	passGrants = {},       -- MonetizationService (unstarted)
+	products = {},         -- StoreService (unstarted): [productKey] = times granted
+	firstJoinAt = 0,       -- os.time() of the join that made `game`
+	visits = 0,            -- joins that loaded this profile (+1 at join)
+	playSeconds = 0,       -- whole seconds in game over all visits (added at finalize)
+	lastLeaveAt = 0,       -- os.time() of the last finalize
+	rounds = {             -- RoundHistory.History (3.2.1)
+		poolVersion = 1,   -- BoardPool.VERSION when last repaired
+		n = 0,             -- rounds finished (recorded), all visits
+		started = 0,       -- rounds begun, all visits (n <= started)
+		medals = { none = 0, bronze = 0, silver = 0, gold = 0, sun = 0 },
+		played = { tight5 = {}, classic5 = {} }, -- board ids, least recently begun first, each at most once
+		best = {},         -- [tostring(boardId)] = best points, integer 0..1000
+		day = 0,           -- UTC day number that paidToday counts: math.floor(os.time() / 86400)
+		paidToday = 0,     -- rounds paid in full on `day`
+	},
+	settings = { music = true, sounds = true },
+	funnel = 0,            -- highest funnel step reported (3.7.2)
+	funnelYard = {},       -- [milestone name] = true once reported (3.7.2: crystal2, crossed)
 }
 ```
 `storeName = "GlowyardProfiles_v1"`. `Game.Data` contains only string keys and plain values, so it saves as is.
@@ -164,8 +180,8 @@ YardService.setAurora(active: boolean)                -- EventsService calls thi
 YardService.onOpened: Signal                          -- fire(player, session)
 YardService.onClosing: Signal                         -- fire(player, session)
 ```
-Join sequence, in order, each step guarded against the player leaving: `DataService.loadAsync` → `MonetizationService.loadPlayerAsync` → create `profile.game` if `false` → `Game.open` → `Game.collectAway` (publish `away` if 60 s or more) → claim a free plot → `WorldService.rebuildBase` → write attributes → set `player.RespawnLocation`, move the character to the porch → publish state → `onOpened`.
-Leave sequence: `onClosing` → settle → free the plot (attributes reset, Base emptied) → `DataService.releaseAsync`.
+Join sequence (**D59**, build/pass2/spec.md 3.1.7), in order: skip a player already joined or joining → `GlowyardSave = "loading"` → if every plot is open or reserved: `GlowyardSave = "full"`, `ready = false`, the `FULL` line and a kick with `MESSAGE_FULL`, before any DataStore request → reserve a plot → `DataService.loadAsync` (yields; a kick, a leave or a close ends the join here) → if the player has left by then: release the profile (`task.spawn(DataService.releaseAsync, player)`) and stop → from here on nothing yields: `ProfileSchema.repair` → create `profile.game` with `Game.newData` (and `firstJoinAt`) if `false` → `visits += 1` → `YardService.open(userId, name, now, profile.game, profile.rounds)`, which runs `Game.open` and then `Game.collectAway` before the slot is in `slots` (if it finds no plot, which the reservation prevents: the `FULL` line, release the profile and kick) → set `player.RespawnLocation` → state keys `plot`, `settings`, `history`, and `away` if 60 s or more → publish → `ready = true` → `GlowyardSave = "ready"` → the `VISIT event=join` line → `onOpened` → `DataService.saveSoon` on a first visit. The plot is reserved **before** the load, `MonetizationService` is not called (it is unstarted), and `collectAway` runs inside `YardService.open` before the slot becomes visible to the tick.
+Leave sequence (**D59**, build/pass2/spec.md 3.1.8): `finalize` (RoundService ends a touched round and brings an ended one home; settle) → profile counters → `onClosing` → free the plot → `DataService.releaseAsync`; the same `finalize` runs from `DataService.onReleasing` at close.
 Every action and every grant goes: `Game.settle(session, now, live)` first, then the change, then `publish`. The profile table saved by DataService holds the same `Game.Data` table the session mutates, so there is nothing to copy back.
 
 ```lua
@@ -183,9 +199,10 @@ StoreService.start()                                  -- registers product handl
 ```
 
 ```lua
--- Server/Main.server.luau         boot order
-Net.setupServer() → DataService.init → MonetizationService.init → StateService.init → WorldService.init
-→ YardService.init → EventsService.init → StoreService.init → then start() in the same order
+-- Server/Main.server.luau         boot order (D59, as build/pass2/spec.md 6.3 (a) and (b) wire it)
+Net.setupServer() → StateService → ToyWorld → DataService.init and start (BindToClose is bound before any join)
+→ YardService → RoundService → SettingsService → FunnelService, each init then start
+-- MonetizationService, WorldService, EventsService and StoreService stay unstarted (D59 item 10)
 ```
 
 ### Client glue

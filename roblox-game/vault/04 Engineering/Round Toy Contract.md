@@ -25,7 +25,7 @@ The engineering contract for the Round Toy: chunks R0, R1, R2 and R3 of the buil
 - **Staged boot (D54 item 14).** `Main.server.luau` and `Main.client.luau` start only what the current chunk has built and list it in a comment. `local CHUNK` becomes a string: `"R0"`, `"R1"`, `"R2"`, `"R3"`. `make_golden.luau` and `session.sh` accept a string chunk name (today they read a number).
 - **Rules live in pure modules.** Glue never computes a rate, a score, a medal, a board choice or a hint. Every new pure module gets a Lune spec, and the in-engine spec run (`tools/cloud/specs.sh`) runs it too, except the Lune-only specs listed in 3.12.
 - **A client module touches no player, camera or PlayerGui when it is required**, only in `init` or `start` (Yard Toy Contract chunk 1 note). Route A requires every boot module inside a server task.
-- **The yard is frozen (D56).** The only yard changes allowed are the ones this page names: one optional field in `Game.Data` (3.3), `YardGen.board` (3.3), the park and unpark of the yard session (3.7), and the Play button. All existing specs, including `Pacing` and the 54 `Game` cases, must pass unchanged. Yard Toy chunks 4 and 5 stay paused; chunk 6 (the recorder) is re-scoped into R3.
+- **The yard is frozen (D56).** The only yard changes allowed are the ones this page names: one optional field in `Game.Data` (3.3), `YardGen.board` (3.3), the park and unpark of the yard session (3.7), and the Play button. **D59 (pass 2)** adds: saving the yard (`profile.game` is `Game.Data` unchanged), Glow from rounds through the existing `Game.grantSeconds`, the board's colours and materials in `YardBlueprint`, and the cues of Yard Toy Contract rule 4 as amended. `Game`, `BeamSim` and `Accrual` are still not edited. All existing specs, including `Pacing` and the 54 `Game` cases, must pass unchanged. Yard Toy chunks 4 and 5 stay paused; chunk 6 (the recorder) is re-scoped into R3.
 - **No secret in any file**, as in the Yard Toy Contract.
 
 ### 1.1 Rounds are purchase-proof: the require rule
@@ -33,7 +33,7 @@ The engineering contract for the Round Toy: chunks R0, R1, R2 and R3 of the buil
 Nothing bought may change a round ([[Competitive Rounds Proposal]] section 9). The proposal's wording ("`Round` must not require `Entitlements`, `Accrual`, `Catalog`, `Costs` or `ShopRules`") cannot hold as written, because `Round` wraps `Game`, and `Game` requires `Accrual` and `Costs`. So the rule is an exact allow-list plus a behaviour test.
 
 A new Lune-only spec, `tests/specs/RoundPurity.spec.luau`:
-1. **Require closure.** It reads the source of `src/shared/Logic/Round.luau`, follows every `require("./X")` and `require("../Dir/X")` string (with `@lune/fs`), and builds the set of modules `Round` reaches. That set must equal exactly: `Round`, `BoardPool`, `Game`, `Accrual`, `BeamSim`, `Costs`, `Layout`, `YardGen`, `Balance`, `Guard`, `Rng`. Anything more fails the build, so `Entitlements`, `Catalog`, `ShopRules`, `Net`, any `src/server` or `src/client` module, and any future module cannot sneak in. The same check runs for `Deal` (R2: `Deal`, `BoardPool`, `Balance`, `Rng`, plus `Round`'s set if it requires `Round` for types) and `Recording` (R3: `Recording` plus `Round`'s set).
+1. **Require closure.** It reads the source of `src/shared/Logic/Round.luau`, follows every `require("./X")` and `require("../Dir/X")` string (with `@lune/fs`), and builds the set of modules `Round` reaches. That set must equal exactly: `Round`, `BoardPool`, `Game`, `Accrual`, `BeamSim`, `Costs`, `Layout`, `YardGen`, `Balance`, `Guard`, `Rng`. Anything more fails the build, so `Entitlements`, `Catalog`, `ShopRules`, `Net`, any `src/server` or `src/client` module, and any future module cannot sneak in. The same check runs for `Deal` (R2: `Deal`, `BoardPool`, `Balance`, `Rng`, `RoundHistory`, plus `Round`'s set if it requires `Round` for types) and `Recording` (R3: `Recording` plus `Round`'s set). **D59:** `RoundPay` and `RoundHistory` are never reachable from `Round`; the spec asserts it.
 2. **Forbidden calls.** The source of `Round.luau` must not contain `Game.settle`, `Game.collectAway`, `Game.grant`, `Game.grantSeconds`, `Game.catchStar`, `Game.buy`, `Game.upgrade`, `Game.expand` or `Game.sunrise`.
 3. **Behaviour.** A fixed 30-action script runs on two boards twice: once with `Balance` as it is, and once with every value in `Balance.multiplier` doubled and a synthetic `live` table passed where any API takes one. Points, medal, best rate and every outcome must be equal. After every accepted action `session.baseRate == session.yardRate`.
 4. **No answers on the client side.** No file under `src/shared` or `src/client` contains the word `BoardAnswers`, with one named exception: `src/client/Main.client.luau` may contain it, only as the string the R0 `ANSWERS` smoke check searches for (3.12). The spec checks that file separately: the word appears there only inside a string literal, and the file has no `require` whose path contains `Data`.
@@ -162,7 +162,7 @@ Before I saw the camera problem I measured 76 boards with a west or north entry 
 
 ## 3. Shared parts of the Round Toy
 
-One round per player, on demand, on the player's own plot. No saving, no records, no Daily Board, no league, no Glow reward (all R4 and later). The server owns every session, as in the yard.
+One round per player, on demand, on the player's own plot. **Amended by D59:** the round history (played boards, medal counts, personal bests, the day's paid-round count) is saved in the profile, and a finished round pays Glow into the yard (build/pass2/spec.md 3.2). No records, no Daily Board, no league (R4 and later). The server owns every session, as in the yard.
 
 ### 3.1 Modules
 
@@ -334,7 +334,7 @@ Round.afterEdit(round: Round, action: any, now: number)         -- R2: the hint 
 
 On `ok`: `edits += 1`; if `session.yardRate > bestRate + 1e-9` then `bestRate`, `bestAt = now - startsAt`, `bestLayout = data.layout`, `stallFrom = now`, and a `climb` entry; then `Round.afterEdit` (R2; in R0 and R1 it does nothing). On a refusal: `refused += 1`. The rate only changes on an accepted edit, so tracking it there is exact: this is "the highest rate the board reached at any moment". A later worse edit never lowers the score.
 
-**`Round.hint` (R2): the next step of the Silver bot from where the player is.** `Round.step(terrain, 5, session pieces, session bag, bestRate, true, pause)`. If it returns edits, the hint is `{ steps = edits }`: one edit that raises the best, or the two edits of the first highest pair. Otherwise nil. It uses no answer, so it needs no `BoardAnswers`, and by construction following it raises the score.
+**`Round.hint` (R2): the next step of the Silver bot from where the player is.** `Round.step(terrain, 5, session pieces, session bag, bestRate, true, pause)`. If it returns edits, the hint is `{ steps = edits }`: one edit that raises the best, or the two edits of the first highest pair. Otherwise nil. It uses no answer, so it needs no `BoardAnswers`, and by construction following it raises the score. **D59 (pass 2):** `Round.hint` searches single edits only, of type `place`, `flip` or `pickup` (moves have no gesture yet), from `Round.edits` in its order, and returns the first with the highest rate above `bestRate + 1e-9`. Pairs come back in pass 3. `Round.step` is unchanged.
 
 Why not the par layout: a review ran the first rule (place the answer piece that gives the highest rate) on all 48 measured boards, starting from the straight line, which is where a player stalls. The hinted piece added 0 points and lit no crossing on 48 of 48. I then followed the bot step from the straight line on the same boards (scratch script, the edit order of 3.6): it raised the score at every step, lit a first crossing on 18 of 24 Tight 5 boards (16 within 8 steps; steps 4 to 11) and ended at the Silver bot's points (2.4). One step takes 48-184 ms on Tight 5 and up to 252 ms on Classic 5 under Lune on the build machine (8,000-25,000 traces for a pair search); on a Roblox server it is **unconfirmed**, hence `pause`.
 
@@ -458,7 +458,7 @@ YardService.logField(value: any): string                        -- made public, 
 | `second(now)` | skips slots with a parked round: no settle, no `glow` |
 | `publish(player)` | `data` is `synced(slot).data`; `glow` is sent only when no round is parked |
 | `open` | `results = {}`; ends with `refreshPlot(slot)`, so `Mode` is `"home"` and `BoardId` 0 from the first moment |
-| `close` | drops a parked round with the slot; nothing is saved (no saving before R4). After `ToyWorld.free` it writes `Mode = "home"` and `BoardId = 0`, so a player who leaves mid-round leaves no round attributes on the plot. `ToyWorld` itself is not touched |
+| `close` | drops a parked round with the slot. **D59:** before `close`, the player layer's `YardService.finalize` lets RoundService end a touched live round as Done (recorded and paid) and bring an ended round home; an untouched live round is still dropped. The core `close` is unchanged, so ROUND-1 step 10 holds. After `ToyWorld.free` it writes `Mode = "home"` and `BoardId = 0`, so a player who leaves mid-round leaves no round attributes on the plot. `ToyWorld` itself is not touched |
 
 "One synced session at a time": the client's `data` key always holds exactly one session's data, the round's or the yard's.
 
@@ -518,7 +518,7 @@ Anything else is `bad_request`. A command in the wrong state is refused with `bu
 
 **The clock.** On every Heartbeat, for each player with a live round: `tick(slot, RoundService.clock())`. When it ends the round: `END` line, then `round` and `result`. Edits are refused from `endsAt` on by `Round.act` itself, so the end is exact even if the Heartbeat comes one frame late.
 
-**Hints (R2).** In the same Heartbeat, for each slot where `hintDue(slot, now)` is true and no hint search is running for it: `task.spawn` a search that calls `Round.hint(round, pause)` with `pause = function() task.wait() end`, so a long pair search is spread over frames. When it returns: if the round is still live and `round.edits` has not changed since the search began, `showHint(slot, hint, RoundService.clock())`, and `round` is sent when a hint was given; if the round changed, `showHint(slot, nil, ...)` (the next try is `stallSeconds` later). The clearing rule is `Round.afterEdit` (3.4). The view's `hint` is `round.hint`.
+**Hints (R2).** In the same Heartbeat, for each slot where `hintDue(slot, now)` is true and no hint search is running for it: `task.spawn` a search that calls `Round.hint(round, pause)` with `pause = function() task.wait() end`, so a long pair search is spread over frames. When it returns: if the round is still live and `round.edits` has not changed since the search began, `showHint(slot, hint, RoundService.clock())`, and `round` is sent when a hint was given; if the round changed, `showHint(slot, nil, ...)` (the next try is `stallSeconds` later). The clearing rule is `Round.afterEdit` (3.4). The view's `hint` is `round.hint`. **D59:** the first hint is due at GO (`hints == 0` and `stallFrom == startsAt`), and later hints after `stallSeconds` without a gain or a hint, at most `Balance.round.hintMax` (8) per round. The search is synchronous; it costs at most 0.6 ms in Lune on the 44 guide boards.
 
 ### 3.9 Client
 
@@ -629,7 +629,7 @@ The world tree is the Yard Toy Contract's (4.2). Two plot attributes are added, 
 | R2 | nothing new to start | nothing new to start | |
 | R3 | `Recorder.init/start` | | |
 
-Every round task lives in `tools/cloud/tasks/` with `--@check roundN` and `--@timeout 120s`, takes its plan and pass rules from `tools/cloud/tasks/kit.luau` (`Kit.ROUND0` to `Kit.ROUND3`, `Kit.checkRound0` to `Kit.checkRound3`), and its expected values from `golden.json` (`round0` to `round3`, written by `make_golden.luau` under Lune from the same files). CHUNK-1 to CHUNK-3 stay as regression checks and run on every round version too. Lune-only specs, skipped by the in-engine spec run: `Pacing`, `Signal` (as today) and `RoundPurity`.
+Every round task lives in `tools/cloud/tasks/` with `--@check roundN` and `--@timeout 120s`, takes its plan and pass rules from `tools/cloud/tasks/kit.luau` (`Kit.ROUND0` to `Kit.ROUND3`, `Kit.checkRound0` to `Kit.checkRound3`), and its expected values from `golden.json` (`round0` to `round3`, written by `make_golden.luau` under Lune from the same files). CHUNK-1 to CHUNK-3 stay as regression checks and run on every round version too. Lune-only specs, skipped by the in-engine spec run: `Pacing`, `Signal`, `RoundPurity` and, from D59, `DataService` (it runs `tests/lib/ServerSandbox`, which reads files).
 
 ## 4. The four chunks
 
@@ -746,7 +746,7 @@ Tinker values are to 0.01. All six agree within 2% after two batches, so the sel
 | Builds | |
 |---|---|
 | `Deal` (pure, with spec) | below |
-| `Round.hint`, `Round.afterEdit` | 3.4, with `Round.spec` cases: on an empty guided board the hint is one `place` that raises the best; from greedy's end on 100001 and 100003, following hints (each step sent through `Round.act`) raises the best after every hint and lights a crossing after `crossStep` hints; an edit that is not the hint's first step clears it and sets `stallFrom`; doing step 1 of a pair leaves step 2 |
+| `Round.hint`, `Round.afterEdit` | 3.4, with `Round.spec` cases: on an empty guided board the hint is one `place` that raises the best; from greedy's end on 100001 and 100003, following hints (each step sent through `Round.act`) raises the best after every hint and lights a crossing after `crossStep` hints; an edit that is not the hint's first step clears it and sets `stallFrom`; doing step 1 of a pair leaves step 2 **D59 (pass 2):** single-step hints (A7) raise the best and reach Bronze, but they do not light a crossing (a probe: 0 of the 13 easy Tight 5 guide boards). D27's crossing lesson is the yard walk at home (Yard Toy Contract rule 4 as amended by A13), and Play's pulse waits for it (at most 120 s). The guided round's `Round.spec` and ROUND-2 marks are build/pass2/spec.md 5.2's: each hint raises the best and the round ends at Bronze or better. Pair hints, which can cross, come back in pass 3. |
 | `RoundService` | `next`, `pick` through `Deal`, `hintDue` and the hint search in the Heartbeat, `onHinted` and the `hint` log line, `answer` in the result view (from `BoardAnswers`, only after the end), `nextRecipe` and `unlocked` |
 | `ResultsPanel` | `Next`, `Recipe`, `Reveal` (labelled "Keeper's line") |
 | `YardRenderer` | `ghost`, `hintGhost` |
@@ -755,8 +755,8 @@ Tinker values are to 0.01. All six agree within 2% after two batches, so the sel
 ```lua
 -- Shared/Logic/Deal (pure)
 export type Pick = { board: BoardPool.Board, guided: boolean }
-Deal.unlocked(results: { Round.Result }): { string }       -- "tight5", then "classic5" once unlockClassic results have a medal
-Deal.next(results: { Round.Result }, key: number, want: string?): Pick
+Deal.unlocked(history: RoundHistory.History): { string }   -- "tight5", then "classic5" once RoundHistory.medalCount(history) >= unlockClassic (D59)
+Deal.next(history: RoundHistory.History, key: number, want: string?): Pick   -- D59: the saved history
 Deal.key(playerSeed: number, openedAt: number): number
 	-- the visit's deal key: Rng.new(playerSeed):fork("visit"):fork(openedAt):nextInt(1, 2147483646).
 	-- A new visit gets new boards; the recording stores the key (R3), so a replay deals the same.
@@ -764,9 +764,9 @@ Deal.key(playerSeed: number, openedAt: number): number
 
 `Deal.next` rules, in order:
 1. Recipe: `want` if it is unlocked, else the last unlocked in `Balance.round.order`.
-2. The first `firstEasy` rounds (count of `results`) are Tight 5 and easy; the very first is `guided`, and is drawn among the easy Tight 5 boards with `guide = true` (any easy one if none is left).
-3. Otherwise a difficulty is drawn with `Rng.new(key):fork("deal"):fork(#results + 1)` and the `mix` weights. If that difficulty has no unplayed board in the recipe, try medium, then easy, then hard.
-4. Board: drawn with the same Rng among the unplayed boards of that recipe and difficulty (unplayed = not in `results`). If every board of the recipe has been played, the least recently played one.
+2. The first `firstEasy` rounds (`history.n`, rounds finished over all visits) are Tight 5 and easy; the very first is `guided`, and is drawn among the easy Tight 5 boards with `guide = true` (any easy one if none is left).
+3. Otherwise a difficulty is drawn with `Rng.new(key):fork("deal"):fork(history.n + 1)` and the `mix` weights. If that difficulty has no unplayed board in the recipe, try medium, then easy, then hard.
+4. Board: drawn with the same Rng among the unplayed boards of that recipe and difficulty (unplayed = not in `history.played[recipe]`). If every board of the recipe has been played, the least recently played one, `history.played[recipe][1]`. A board counts as played when its round begins (`RoundHistory.saw`).
 
 Spec cases: on one recipe, the first 60 picks are 60 different boards, and pick 61 is the least recently played one; the first two picks are easy Tight 5, only the first is guided, and it has `guide = true`; Classic 5 unlocks exactly at the 2nd medal; `want` of a locked recipe is ignored; the same inputs give the same pick; `Deal.key` differs for two `openedAt` values and is the same for the same inputs; over 10,000 draws, each from **fresh results** (`firstEasy` fabricated results and a different key per draw, so no difficulty runs out), the shares are within 2% of `mix`.
 
@@ -785,13 +785,13 @@ Spec cases: on one recipe, the first 60 picks are 60 different boards, and pick 
 | Pass (all golden) |
 |---|
 | Step 1: the six boards equal golden; no repeat; picks 1-2 easy `tight5`, only pick 1 guided; `classic5` first offered right after the 2nd medal; the fifth pick is `tight5` |
-| Step 2: round 1's board has `guide = true`; no hint due at 9.9 s, due at 10.0 s; the first hint equals golden, is one `place`, and raises the best; every hint of the chain equals golden and raises the best after its steps; the chain lights a crossing after exactly the golden number of hints (the board's `crossStep` when greedy's layout was built exactly); an edit that is not the hint's first step clears it; no view holds a layout string; the result's `answer` equals `BoardAnswers` for that board; each `Round.hint` call's time is reported (no pass mark; the slowest is written to [[Verified in Engine]]) |
+| Step 2: round 1's board has `guide = true`; no hint due at 9.9 s, due at 10.0 s; the first hint equals golden, is one `place`, and raises the best; every hint of the chain equals golden and raises the best after its steps; the chain lights a crossing after exactly the golden number of hints (the board's `crossStep` when greedy's layout was built exactly); an edit that is not the hint's first step clears it; no view holds a layout string; the result's `answer` equals `BoardAnswers` for that board; each `Round.hint` call's time is reported (no pass mark; the slowest is written to [[Verified in Engine]]) **D59 (pass 2):** single-step hints (A7) raise the best and reach Bronze, but they do not light a crossing (a probe: 0 of the 13 easy Tight 5 guide boards). D27's crossing lesson is the yard walk at home (Yard Toy Contract rule 4 as amended by A13), and Play's pulse waits for it (at most 120 s). The guided round's `Round.spec` and ROUND-2 marks are build/pass2/spec.md 5.2's: each hint raises the best and the round ends at Bronze or better. Pair hints, which can cross, come back in pass 3. |
 | Step 3: round 1's medal is at least `bronze` (greedy's layout earns the board's Bronze by construction); round 2's board differs from round 1's; after these two medals, round 3 is `classic5`; the yard's Glow is unchanged by `next` and paid once at `home` for the whole time away |
 
 **Phone check (C1).** The owner plays **four rounds in a row** with Next. In round 1 they wait 15 s before touching anything; later in round 1 they build the straight line, stop, and follow each hint that appears. They answer: did a ghost step appear when you waited, and again when you were stuck after the straight line? Did following it make the score go up, and did it ever show you a crossing? Was a two-step hint (numbered 1 and 2) clear? After each round, did the Keeper's line appear, and could you switch it off and on? Did round 3 or 4 offer Classic 5? Logs: four `START` lines with four different boards, the first two `tight5`, `guided=true` only on the first; `hint` lines in round 1 only.
 
 **Acceptance:** ROUND-2 passes; on the phone four rounds in a row, no board twice, the reveal and the hint seen by the owner.
-**Leaves out:** records, record ghosts, the Daily Board, the league, saving the played list (a rejoin starts over).
+**Leaves out:** records, record ghosts, the Daily Board, the league. **D59:** the played list is saved, so a rejoin continues it. Pair hints, move hints, the `Recipe` row and the Keeper's line (`Reveal`) move to pass 3.
 
 ### R3. Recorder and the phone pass
 
@@ -861,7 +861,7 @@ Times are stored as two integers on purpose. DataStore values travel as JSON, an
 
 ## 5. The Round Toy gate
 
-Five people on phones, sound off, no help. The owner watches silently and notes each start time. Between testers the owner leaves the game completely, so each starts from a fresh yard and an empty round history. Every line is measured by `tools/lab/replay.luau` from the R3 records, with the `REC` log line and the owner's stopwatch as fallbacks.
+Five people on phones, sound off, no help. The owner watches silently and notes each start time. With saving (D59), leaving no longer resets a player. Each tester plays on their own account (early testers can be invited to DEV, Owner Track.md:114), or, between testers on a shared account, the lead runs `tools/cloud/data.sh delete <userId> --yes` on DEV after the owner says yes in chat. Either way each tester starts from a fresh yard and an empty round history. Every line is measured by `tools/lab/replay.luau` from the R3 records, with the `REC` log line and the owner's stopwatch as fallbacks.
 
 | Gate line (proposal section 11) | Measured by |
 |---|---|
@@ -878,7 +878,7 @@ The recordings then set the `Balance.round` guesses: round lengths (from seconds
 
 From the proposal's build order, none of this is built before the Round Toy gate passes:
 
-- **R4 Saving and rewards:** the `DataService` review and SMOKE-3 in the game; the save gains played boards, the league window, personal bests, medal counts; Glow from rounds into the yard with the daily cap and the first-round grant.
+- **R4 Saving and rewards:** moved into pass 2 by D59, except the league window, which stays here.
 - **Ranked boards must not be revealed boards.** From R2 every round shows its par layout afterwards, and the deal history resets each visit, so over a few visits a player can collect the answers to all 120 public boards. That is harmless while nothing is ranked. R5 and R6 must rank only boards whose layout was never revealed (a separate pool, or no reveal on ranked boards). Decided there, not here.
 - **R5 Records and ghosts:** one DataStore key per board, `UpdateAsync` only on a strictly higher score, the Sun Club, the record holder's ghost (which replaces the pace line), the record layout in the holder's colours, "first on this board", "record taken".
 - **R6 Daily Board and league:** an OrderedDataStore per UTC day, the 60 s cache, neighbours by score range, the league bar and its rewards.

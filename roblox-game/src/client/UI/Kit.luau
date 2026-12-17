@@ -34,6 +34,8 @@
 -- animate, countTo, connect, propertyChanged, viewportHeight, reducedMotion, playSound, setSoundPlayer,
 -- soundLog. playSound calls the player SoundController registers and does nothing when none is registered
 -- (a server task, a test). modal keeps throwing: the game has no window yet.
+-- Built in pass 2 (D59, build/pass2/spec.md 6.2): icons next, music, sound, and IconProps.off, which draws the
+-- IconSlash bar across any icon.
 
 -- Notes on the pass-1 helpers (build/polish/spec.md 2.6, 2.8 and 4.4):
 --   * Kit.panel is a glass chip (Shade gradient panelTop to panelBottom, Edge stroke in panelEdge, background
@@ -96,7 +98,17 @@ export type LabelProps = {
 	role: TextRoles.Role?,
 }
 
-export type IconKind = "glow" | "mirror" | "crystal" | "upgrade" | "pickup" | "medal" | "timer"
+export type IconKind =
+	"glow"
+	| "mirror"
+	| "crystal"
+	| "upgrade"
+	| "pickup"
+	| "medal"
+	| "timer"
+	| "next"
+	| "music"
+	| "sound"
 
 export type ButtonStyle = "primary" | "secondary" | "ghost" | "danger"
 
@@ -156,6 +168,8 @@ export type IconProps = {
 	parent: Instance?,
 	color: Color3?,
 	letter: string?,
+	-- Pass 2 (D59): IconSlash, a bar in Theme `warn` rotated 45 degrees across the icon (the sound toggle's "off").
+	off: boolean?,
 }
 
 export type SoundOpts = { pitch: number?, volume: number? }
@@ -594,7 +608,11 @@ end
 -- behind its parts. `color` replaces the main colour of the kind; `letter` is the medal's letter. Its parts are named
 -- Icon* (IconDisc, IconCore, IconBase, IconGlass, IconGem, IconShard, IconUpperL/R, IconLowerL/R, IconDownL/R,
 -- IconDial, IconHand), plus the medal's Letter, so no part can take a name the HUD's checks look up (spec 1.2).
-function Kit.icon(kind: IconKind, props: IconProps): Frame
+-- Pass 2 (D59, build/pass2/spec.md 4.4) adds `next` (IconChevronA and IconChevronB, a ">"), `music` (IconNote, a
+-- round head, and IconStem), `sound` (IconSpeaker, a box; IconCone, a wedge; IconWave, an arc of a UIStroke ring)
+-- and, with `off`, IconSlash over any kind. `options` may be left out (4.2: `Kit.icon("sound")`).
+function Kit.icon(kind: IconKind, options: IconProps?): Frame
+	local props: IconProps = options or {}
 	local icon = Kit.new("Frame", {
 		Name = props.name or "Icon",
 		Size = scaleOnly(props.size or FULL, "size", props.name),
@@ -722,8 +740,104 @@ function Kit.icon(kind: IconKind, props: IconProps): Frame
 			color = color,
 			round = true,
 		})
+	elseif kind == "next" then
+		-- A ">": two bars at +45 and -45 degrees whose right ends meet at the middle.
+		local color = props.color or colors.text
+		iconPart(icon, {
+			name = "IconChevronA",
+			size = UDim2.fromScale(0.42, 0.11),
+			position = UDim2.fromScale(0.46, 0.355),
+			color = color,
+			rotation = 45,
+			round = true,
+		})
+		iconPart(icon, {
+			name = "IconChevronB",
+			size = UDim2.fromScale(0.42, 0.11),
+			position = UDim2.fromScale(0.46, 0.645),
+			color = color,
+			rotation = -45,
+			round = true,
+		})
+	elseif kind == "music" then
+		-- A note: a round head low on the left, and a stem rising from its right side.
+		local color = props.color or colors.text
+		iconPart(icon, {
+			name = "IconNote",
+			size = UDim2.fromScale(0.36, 0.36),
+			position = UDim2.fromScale(0.4, 0.7),
+			color = color,
+			round = true,
+		})
+		iconPart(icon, {
+			name = "IconStem",
+			size = UDim2.fromScale(0.09, 0.6),
+			position = UDim2.fromScale(0.535, 0.4),
+			color = color,
+		})
+	elseif kind == "sound" then
+		-- A speaker: a box, a wedge widening to the right, and an arc beyond it.
+		local color = props.color or colors.text
+		iconPart(icon, {
+			name = "IconSpeaker",
+			size = UDim2.fromScale(0.16, 0.26),
+			position = UDim2.fromScale(0.22, 0.5),
+			color = color,
+		})
+		-- The wedge is a square turned 45 degrees whose right half a hard-edged UIGradient hides: the gradient turns
+		-- with the frame, so it runs at -45 to cut along the screen's vertical through the centre.
+		local cone = iconPart(icon, {
+			name = "IconCone",
+			size = UDim2.fromScale(0.34, 0.34),
+			position = UDim2.fromScale(0.52, 0.5),
+			color = color,
+			rotation = 45,
+		})
+		Kit.new("UIGradient", {
+			Rotation = -45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(0.501, 1),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Parent = cone,
+		})
+		-- The arc: a round frame's UIStroke, of which a hard-edged UIGradient keeps only the right-hand part.
+		local wave = Kit.new("Frame", {
+			Name = "IconWave",
+			Size = UDim2.fromScale(0.64, 0.64),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = MID_ANCHOR,
+			Active = false,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+		}) :: Frame
+		corner(wave, ROUND)
+		local ring = Kit.stroke(wave, color, Theme.stroke.button)
+		Kit.new("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.7, 1),
+				NumberSequenceKeypoint.new(0.701, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+			Parent = ring,
+		})
+		wave.Parent = icon
 	else
 		error(`Kit.icon: unknown kind {tostring(kind)}`, 2)
+	end
+	if props.off then
+		-- Made last, so it lies over the icon's own parts.
+		iconPart(icon, {
+			name = "IconSlash",
+			size = UDim2.fromScale(1, 0.1),
+			position = CENTRE,
+			color = colors.warn,
+			rotation = 45,
+			round = true,
+		})
 	end
 	icon.Parent = props.parent
 	return icon

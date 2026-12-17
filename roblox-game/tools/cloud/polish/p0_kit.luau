@@ -9,8 +9,9 @@
 --   even when a garbage collection runs between a second call on an instance and its guard; Kit.animate calls done
 --   exactly once, and cancel prevents it; countTo ends on format(to); Kit.pop and Kit.wobble rest at 1 and 0;
 --   Kit.loop's stop sets the rest values; Kit.overlay has ScreenInsets None and no Safe frame; every Kit.icon kind is
---   Scale only; playSound with no player only logs, and with a registered player it calls it with the pitch; a button
---   tap logs its sound; a server-side
+--   Scale only, and next, music and sound build with no props and lay IconSlash over themselves with props.off (pass 2,
+--   build/pass2/spec.md 4.2); playSound with no player only logs, and with a registered player it calls it with the
+--   pitch; a button tap logs its sound; a server-side
 --   Kit.screen(name, nil, folder) with buttons works (the ROUND-1 step 11 situation: a task vm, no local player); the
 --   HUD built with this Kit still has a Face on every button; and (12.2 R6) a hero label's UITextSizeConstraint follows
 --   the viewport from 750 px high to 400 and back (120 / 72, 64 / 38, 120 / 72) with MaxTextSize >= MinTextSize after
@@ -78,7 +79,7 @@ local KIT_FUNCTIONS = {
 	"soundLog",
 }
 
-local ICON_KINDS = { "glow", "mirror", "crystal", "upgrade", "pickup", "medal", "timer" }
+local ICON_KINDS = { "glow", "mirror", "crystal", "upgrade", "pickup", "medal", "timer", "next", "music", "sound" }
 
 local EPS = 1e-6
 
@@ -741,6 +742,20 @@ return {
 					problem('Kit.icon("medal") has no Letter in the display font')
 				end
 			end
+		end
+		-- Pass 2's call forms (build/pass2/spec.md 4.2, 3.6): props may be left out, and props.off adds IconSlash.
+		for _, kind in { "next", "music", "sound" } do
+			local okBare, bare = pcall(Kit.icon, kind)
+			if not okBare then
+				problem(`Kit.icon("{kind}") with no props threw: {tostring(bare)}`)
+			else
+				bare:Destroy()
+			end
+			local off = Kit.icon(kind, { off = true })
+			if child(off, "IconSlash", "Frame") == nil then
+				problem('Kit.icon("' .. kind .. '", { off = true }) has no IconSlash')
+			end
+			off:Destroy()
 		end
 		local everything = ctx.pixelSized(screen)
 		if #everything > 0 then

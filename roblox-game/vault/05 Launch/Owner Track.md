@@ -48,6 +48,7 @@ Stage 0 - Engine smoke needs two of these: O3 and O4. O1, O2 and O5 are wanted a
      - universe-places: write
      - universe.place: write
      - universe.place.luau-execution-session: read, write
+     - **D59 (2026-12-17):** data stores (read, list, create, update, delete). The DEV key already has every data store permission (checked 2026-12-16, [[Handoff to the PC session]]), which saving on DEV (pass 2) uses, so nothing more is needed here.
   4. Leave **Restrict IP addresses** off.
   5. Click **Save & Generate key** and copy the key.
   6. Tell me "key ready". I then open a secure form for the host `apis.roblox.com` and the header `x-api-key`. Paste the key into that form and nowhere else.
@@ -113,7 +114,7 @@ Stage 2 - Thin public build ends with the public launch. The full list, with who
 - **Play a short checklist on the phone (5 to 10 minutes per test).** When I say "version N is live", open the game and do what the checklist says, for example "tap three tiles, place a mirror, leave, rejoin". The first time, get the link from **Creator Dashboard > hover the experience thumbnail > ... > Copy URL**, send it to your phone, open it and press Play. After that it should sit under "Continue" in the app. **Send back:** the time you started, what felt wrong in one or two sentences, and a screenshot or recording of anything odd. I can read the logs of your session, but I cannot see your screen.
 - **Add a permission to the key (5 minutes each time).** Reading phone-session logs, reading analytics and creating shop items each need a permission that the O4 list does not include. I ask for each one when it is first needed, one request at a time, and name the exact permission then (D54 item 17). **Send back:** "key updated".
 - **Invite early testers (10 minutes, later).** Up to 10 people: **Studio > File > Invite early testers**, pick friends, click **Invite**. You may be asked for an age check. **Send back:** how many accepted.
-- **When save testing starts (10 minutes, on the DEV game only).** Open the DEV place in Studio, then **File > Experience Settings > Security > Enable Studio Access to API Services > Save**. This must never be switched on for the live game.
+- **When save testing starts (10 minutes, on the DEV game only).** Open the DEV place in Studio, then **File > Experience Settings > Security > Enable Studio Access to API Services > Save**. This must never be switched on for the live game. **D59 (pass 2):** Studio saves go to the store `GlowyardProfiles_v1_studio`, never the phone store, and only when the Workspace attribute `GlowyardStudioSaves` is true; otherwise Studio keeps its saves in memory.
 
 ## What each step unlocks
 | Step | What it unlocks |

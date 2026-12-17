@@ -719,6 +719,9 @@ local function round1Driver(): { [string]: any }
 		end
 		return boards[1]
 	end
+	function d.board(id: number): any
+		return BoardPool.byId(id)
+	end
 	function d.begin(slot: any, board: any, now: number, nowUnix: number)
 		Game.settle(slot.session, nowUnix)
 		slot.round = Round.open(board, now)
