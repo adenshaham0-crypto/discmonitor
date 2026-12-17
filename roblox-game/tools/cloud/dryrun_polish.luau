@@ -25,7 +25,10 @@
 -- BasePart.Position follows CFrame at the stand-in's frame boundaries (engine_standin's header); ctx.settle (and so
 -- ctx.beat and ctx.tap) ends on one, Standin.syncPositions(), so a check reads Position = CFrame.Position after it.
 -- Before every check the runner asserts both fixes (standinProblems below): in ctx.roblox, in the client vm, and on
--- every BasePart of the booted world. A failure there is a problem of that check.
+-- every BasePart of the booted world. A failure there is a problem of that check. Before any check, the parent
+-- process asserts each of the stand-in's frame boundaries on its own, on a bare world where no script runs
+-- (boundaryProblems below); a failure there prints `dryrun-polish: the stand-in's frame boundaries FAIL` and its
+-- problems, and fails the run.
 --
 -- Prints `polish[<name>]: OK` or `polish[<name>]: FAIL` followed by each problem, then `dryrun-polish: OK (<n> checks)`
 -- or `dryrun-polish: FAIL ...`, and exits 0 or 1. Zero check files count as OK; an --only name that matches no check
@@ -167,7 +170,8 @@ end
 -- ctx.roblox and, given one, the client vm, ColorSequence.new(c0, c1) has the keypoints (0, c0) and (1, c1) while one
 -- colour and a keypoint list keep Lune's own; a fresh Part reads Position (0, 0, 0); after a CFrame write and
 -- Standin.syncPositions, Position is CFrame.Position; after a Position write, the CFrame moves there and keeps its
--- rotation. With a world, every BasePart of the DataModel reads Position = CFrame.Position after the boot's settle.
+-- rotation; after a Position write and then a CFrame write, the CFrame stays. With a world, every BasePart of the
+-- DataModel reads Position = CFrame.Position after the boot's settle.
 local function standinProblems(client: any?, dataModel: any?): { string }
 	local found: { string } = {}
 	local Color3, Vector3, CFrame = roblox.Color3, roblox.Vector3, roblox.CFrame
@@ -234,6 +238,17 @@ local function standinProblems(client: any?, dataModel: any?): { string }
 					`stand-in: after a Position write ({label}) the CFrame is {tostring(part.CFrame)}, Position {tostring(
 						part.Position
 					)}`
+				)
+			end
+			-- A Position write and then a CFrame write: the CFrame stays, as in Roblox for that order.
+			part.Position = Vector3.new(7, 7, 7)
+			part.CFrame = CFrame.new(-5, -5, -5)
+			Standin.syncPositions(part)
+			if part.CFrame.Position ~= Vector3.new(-5, -5, -5) or part.Position ~= Vector3.new(-5, -5, -5) then
+				local now, position = tostring(part.CFrame), tostring(part.Position)
+				table.insert(
+					found,
+					`stand-in: after a Position and then a CFrame write ({label}) the CFrame is {now}, Position {position}`
 				)
 			end
 			part:Destroy()
@@ -511,6 +526,93 @@ end
 
 -- Parent: every check, each in a child process ------------------------------------------------------------------------
 
+-- The stand-in's frame boundaries for BasePart.Position (engine_standin's header), each one on its own, on a bare
+-- world: no script runs in it, so no game handler fires, and the probe's own handler and render step stand in for game
+-- code. When a world is made, every BasePart of the place file (if it holds any) reads Position = CFrame.Position. On a
+-- Workspace part, Position reads the position of: in a heartbeat handler, the CFrame written before
+-- world.fireHeartbeat; after it, the CFrame that handler wrote; after world.fireRenderStep, the CFrame a bound
+-- render-step function wrote; after settle, the CFrame written before it.
+local function boundaryProblems(): { string }
+	local found: { string } = {}
+	local CFrame = roblox.CFrame
+	local ok, err = pcall(function()
+		local bare = Standin.world(PLACE) :: any
+		-- Every BasePart the place file holds (none, while the server builds every part at run time).
+		local parts, apart = 0, 0
+		for _, item in bare.dataModel:GetDescendants() do
+			if item:IsA("BasePart") then
+				parts += 1
+				local same, position = pcall(function(): any
+					return item.Position
+				end)
+				if not same or position ~= item.CFrame.Position then
+					apart += 1
+				end
+			end
+		end
+		if apart > 0 then
+			table.insert(found, `stand-in: when a world is made, {apart} of {parts} BaseParts read another Position`)
+		end
+		-- A part in Workspace, made as game code makes one (a vm's Instance.new; a "task" vm runs nothing).
+		local part: any = Standin.vm(bare, "task").env.Instance.new("Part", bare.dataModel:GetService("Workspace"))
+		-- The part's Position, or the first line of the error a read throws.
+		local function positionOf(): any
+			local readable, position = pcall(function(): any
+				return part.Position
+			end)
+			return if readable then position else string.match(tostring(position), "^[^\r\n]*")
+		end
+		local function expect(label: string, seen: any, written: any)
+			if seen ~= written.Position then
+				local want = tostring(written.Position)
+				table.insert(found, `stand-in: {label} reads Position {tostring(seen)}, not {want}`)
+			end
+		end
+
+		local before, during = CFrame.new(11, 12, 13), CFrame.new(21, 22, 23)
+		local seen: any = nil
+		local connection = bare.heartbeat:Connect(function()
+			seen = positionOf()
+			pcall(function()
+				part.CFrame = during
+			end)
+		end)
+		part.CFrame = before
+		bare.fireHeartbeat()
+		connection:Disconnect()
+		expect("a heartbeat handler, after a CFrame write before world.fireHeartbeat,", seen, before)
+		expect("the caller, after a heartbeat handler's CFrame write,", positionOf(), during)
+
+		local bound = CFrame.new(31, 32, 33)
+		bare.renderSteps.StandinBoundaryProbe = {
+			priority = 0,
+			fn = function(_step: number)
+				part.CFrame = bound
+			end,
+		}
+		bare.fireRenderStep()
+		bare.renderSteps.StandinBoundaryProbe = nil
+		expect("the caller, after a bound render-step function's CFrame write,", positionOf(), bound)
+
+		local settled = CFrame.new(41, 42, 43)
+		part.CFrame = settled
+		settle()
+		expect("the caller, after a CFrame write and settle,", positionOf(), settled)
+	end)
+	if not ok then
+		table.insert(found, `stand-in: the frame boundary probe threw: {tostring(err)}`)
+	end
+	return found
+end
+
+local boundaries = boundaryProblems()
+if #boundaries > 0 then
+	print("dryrun-polish: the stand-in's frame boundaries FAIL")
+	for _, text in boundaries do
+		print(`  - {text}`)
+	end
+end
+
 local names: { string } = {}
 local loadProblems: { string } = {}
 for _, file in checkFiles() do
@@ -582,8 +684,15 @@ for _, name in names do
 	end
 end
 
-if failed > 0 then
-	print(`dryrun-polish: FAIL ({failed} of {total} checks failed) (not an engine run)`)
+if failed > 0 or #boundaries > 0 then
+	local why: { string } = {}
+	if failed > 0 then
+		table.insert(why, `{failed} of {total} checks failed`)
+	end
+	if #boundaries > 0 then
+		table.insert(why, "the stand-in's frame boundaries failed")
+	end
+	print(`dryrun-polish: FAIL ({table.concat(why, "; ")}) (not an engine run)`)
 	process.exit(1)
 end
 print(`dryrun-polish: OK ({#names} checks)`)

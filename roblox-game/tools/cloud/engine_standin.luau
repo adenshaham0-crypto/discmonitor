@@ -46,14 +46,19 @@
 --   * BasePart.Position: Lune stores Position and CFrame as two separate properties, so Position has no default (a
 --     read before a write throws, like LocalTransparencyModifier) and writing either one leaves the other as it was.
 --     Neither implementProperty (the library knows Position) nor the Instance metatable (locked) can tie them, so
---     the stand-in mirrors them: every BasePart of the place, and every one a vm's Instance.new or Standin.readable
---     gets, has Position = CFrame.Position written at once; and at each frame boundary (when a world is made, before
---     and after the handlers of world.fireHeartbeat, after the bound functions of world.fireRenderStep, and on
---     Standin.syncPositions(), which dryrun_polish's settle calls) every BasePart in the DataModel gets Position =
---     CFrame.Position again, unless its Position was written since the last boundary: then its CFrame moves there
---     with its rotation kept, as Roblox's Position setter does. So Position reads as CFrame.Position from the
---     boundary after a CFrame write on, not on the very next line (Standin.syncPositions(part) mirrors one part, or
---     a model, at once). Game code still reads CFrame.Position, as ToyWorld does, which is right at once.
+--     the stand-in mirrors them, and records the Position and CFrame it leaves on each part. Every BasePart of the
+--     place, and every one a vm's Instance.new or Standin.readable gets, is mirrored at once; and at each frame
+--     boundary (when a world is made, before and after the handlers of world.fireHeartbeat, after the bound
+--     functions of world.fireRenderStep, and on Standin.syncPositions(), which dryrun_polish's settle calls) every
+--     BasePart in the DataModel is mirrored again. A part with no record (new, of the place file, a Clone, one made
+--     with Lune's own Instance.new) takes its CFrame: Position = CFrame.Position, written with no read first. A
+--     recorded part whose Position alone changed since its last mirror has its CFrame moved there with its rotation
+--     kept, as Roblox's Position setter does; if its CFrame changed too, the CFrame wins, as it did before this
+--     tuning (the stand-in cannot tell which was written last, and a CFrame written back unchanged looks unwritten).
+--     So Position reads as CFrame.Position from the boundary after a CFrame write on, not on the very next line
+--     (Standin.syncPositions(part) mirrors one part, or a model, at once). Game code still reads CFrame.Position, as
+--     ToyWorld does, which is right at once. The mirror of a new part runs inside whatever makes it, so a TAPMS
+--     frame's redraw includes it (as a new part's cost is in Roblox's); the boundary passes are outside that frame.
 --   There is ONE client at most, and server and client share ONE DataModel, so anything a client creates is
 --   visible to the server here, unlike in Roblox.
 -- Every require of a ModuleScript loads its Source from the place with luau.load, with its own `script`.
@@ -459,29 +464,40 @@ Standin.ColorSequence = setmetatable({
 	end,
 }, { __index = roblox.ColorSequence })
 
--- The BasePart.Position mirror (see the header): the Position the stand-in last wrote on each BasePart, by its
--- GetDebugId (Lune hands out a new userdata for the same instance on each read). Cleared when a world is made.
-local mirrored: { [string]: any } = {}
+-- The BasePart.Position mirror (see the header): the Position and the CFrame the stand-in last left on each BasePart,
+-- by its GetDebugId (Lune hands out a new userdata for the same instance on each read). Cleared when a world is made.
+type Mirror = { position: any, cframe: any }
+local mirrored: { [string]: Mirror } = {}
 
--- Ties one BasePart's Position to its CFrame. A Position written since the last mirror moves the CFrame there, with
--- its rotation kept (Roblox's Position setter); otherwise Position becomes CFrame.Position.
+-- Ties one BasePart's Position to its CFrame. A part with no record takes its CFrame, written at once with no read of
+-- Position first (Lune's failing read is the costly part of a new part). A recorded part whose Position alone changed
+-- since the last mirror has its CFrame moved there, rotation kept (Roblox's Position setter); if its CFrame changed
+-- too, the CFrame wins, as with no record: Position becomes CFrame.Position.
 local function mirrorPosition(part: any)
 	pcall(function()
 		local cframe = part.CFrame
 		local id: string = part:GetDebugId()
+		local last = mirrored[id]
+		if last == nil then
+			local position = cframe.Position
+			part.Position = position
+			mirrored[id] = { position = position, cframe = cframe }
+			return
+		end
 		local ok, stored = pcall(function(): any
 			return part.Position
 		end)
-		local last = mirrored[id]
-		if ok and last ~= nil and stored ~= last then
-			cframe = cframe.Rotation + stored
-			part.CFrame = cframe
+		if ok and stored ~= last.position and cframe == last.cframe then
+			part.CFrame = cframe.Rotation + stored
+			-- As stored, so the next mirror compares like with like (Lune's round trip moves a rotation by ~1e-5).
+			cframe = part.CFrame
 		end
 		local position = cframe.Position
 		if not ok or stored ~= position then
 			part.Position = position
 		end
-		mirrored[id] = position
+		last.position = position
+		last.cframe = cframe
 	end)
 end
 
@@ -627,7 +643,8 @@ function Standin.world(placeFile: string): World
 			for _, entry in bound do
 				entry.fn(1 / 60)
 			end
-			-- After the bound functions, so the time a step measures (the TAPMS frame) does not include it.
+			-- After the bound functions, so the time a step measures (the TAPMS frame) does not include this pass. It
+			-- does include the mirror of each part the redraw makes (the vm's Instance.new; see the header).
 			Standin.syncPositions(dataModel)
 		end,
 	}
