@@ -211,6 +211,8 @@ local function emit(plot: Model, at: Vector3, color: Palette.Color, count: numbe
 	if holder ~= nil then
 		setProperty(holder, "CFrame", CFrame.new(at))
 	end
+	-- Colour bleed is accepted (lead decision, recorded in the vault): the one shared Burst emitter is recoloured
+	-- before each Emit, so particles still alive from an earlier burst take the new colour.
 	setProperty(burst, "Color", ColorSequence.new(Theme.rgb(color), Theme.white))
 	pcall(function()
 		burst:Emit(count)

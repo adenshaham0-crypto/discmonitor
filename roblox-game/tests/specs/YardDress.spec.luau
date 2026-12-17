@@ -120,9 +120,11 @@ return function(t: TestKit.TestKit)
 			local bp = dressOf(session, Quality.PARAMS.medium)
 			local caps = named(bp, "Cap_3_5")
 			t.expect(#caps).toBe(6)
+			-- Lead tuning: a lit cap is mix(tier, beam, 0.55), warmer than the old mix(tier, beamFocused, 0.45).
 			for _, cap in caps do
 				t.expect(cap.material).toBe("Neon")
-				t.expect(cap.color).toEqual(Palette.mix(Palette.tier(1), Palette.beamFocused, 0.45))
+				t.expect(cap.color).toEqual(Palette.mix(Palette.tier(1), Palette.beam, 0.55))
+				t.expect(cap.color).toEqual({ 242, 226, 162 })
 			end
 			local core = named(bp, "Core_3_5")[1]
 			t.expect(core.shape).toBe("Ball")
@@ -145,11 +147,14 @@ return function(t: TestKit.TestKit)
 			t.expect(inner.material).toBe("SmoothPlastic")
 			local glint = named(bp, "MirrorGlint_3_3")[1]
 			local gx, gz = YardBlueprint.tileCenter(3, 3)
-			t.expect(glint.size).toEqual({ 0.3, 2.8, 0.34 })
+			-- Lead tuning: the glint is 0.5 thick (was 0.34) at transparency 0.2 (was 0.45).
+			t.expect(glint.shape).toBe("Block")
+			t.expect(glint.size).toEqual({ 0.3, 2.8, 0.5 })
 			t.expect(glint.pos).toEqual({ gx, 2.3, gz })
 			t.expect(glint.rot).toEqual({ 0, -45, 0 })
 			t.expect(glint.color).toEqual(Palette.text)
-			t.expect(glint.transparency).toBe(0.45)
+			t.expect(glint.material).toBe("Neon")
+			t.expect(glint.transparency).toBe(0.2)
 			t.expect(#named(dressOf(session, Quality.PARAMS.low), "MirrorGlint_3_3")).toBe(0)
 		end)
 
@@ -157,13 +162,44 @@ return function(t: TestKit.TestKit)
 			local session = open("c1@3,5")
 			local caps = named(dressOf(session, Quality.PARAMS.medium), "Cap_3_5")
 			t.expect(#caps).toBe(6)
+			-- Lead tuning: a faint warm tint, mix(dull, beam, 0.2) at transparency 0.25, so it still reads as crystal.
 			for _, cap in caps do
 				t.expect(cap.material).toBe("Glass")
 				t.expect(cap.transparency).toBe(0.25)
-				t.expect(cap.color).toEqual(Palette.mix(Palette.dull, Palette.tier(1), 0.25))
+				t.expect(cap.color).toEqual(Palette.mix(Palette.dull, Palette.beam, 0.2))
+				t.expect(cap.color).toEqual({ 125, 120, 118 })
 			end
 			t.expect(#dressOf(session, Quality.PARAMS.low).parts).toBe(0)
 			t.expect(#named(dressOf(session, Quality.PARAMS.medium), "Core_3_5")).toBe(0)
+		end)
+
+		t.it("tints caps by the tier when lit and by beam alone when unlit", function()
+			-- c3@5,5, c2@3,4 and c1@4,5 are lit, c1@1,1 is not (see the maxDress layout below).
+			local bp = dressOf(open("c1@1,1;m1@3,3;c2@3,4;m1@3,5;c1@4,5;c3@5,5"), Quality.PARAMS.high)
+			for _, lit in
+				{ { name = "Cap_5_5", tier = 3 }, { name = "Cap_3_4", tier = 2 }, { name = "Cap_4_5", tier = 1 } }
+			do
+				local caps = named(bp, lit.name)
+				t.expect(#caps).toBe(6)
+				for _, cap in caps do
+					t.expect(cap.material).toBe("Neon")
+					t.expect(cap.transparency).toBeNil()
+					t.expect(cap.color).toEqual(Palette.mix(Palette.tier(lit.tier), Palette.beam, 0.55))
+				end
+			end
+			local unlitCaps = named(bp, "Cap_1_1")
+			t.expect(#unlitCaps).toBe(6)
+			for _, cap in unlitCaps do
+				t.expect(cap.color).toEqual(Palette.mix(Palette.dull, Palette.beam, 0.2))
+			end
+			-- An unlit cap of a higher tier takes the same tint: the tier shows only once it is lit.
+			local higher = named(dressOf(open("c3@3,5"), Quality.PARAMS.medium), "Cap_3_5")
+			t.expect(#higher).toBe(6)
+			for _, cap in higher do
+				t.expect(cap.material).toBe("Glass")
+				t.expect(cap.transparency).toBe(0.25)
+				t.expect(cap.color).toEqual(Palette.mix(Palette.dull, Palette.beam, 0.2))
+			end
 		end)
 
 		t.it("makes every part non-colliding and shadowless, and every blueprint valid", function()
