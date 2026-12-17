@@ -18,8 +18,21 @@
 --     stands apart from the trim: accent is the trim itself; Fill 0.7); ctx.release fires nil, the
 --     hold acts on release as before, and the Ring rests Visible false. A hold on the crystal fires a Press with x 3,
 --     y 5 and the finger's pixel, selects the crystal and logs uiSelect.
+--   * The Ring's centre lands within 1 px of the finger, in GUI pixels (the Touch overlay's AbsolutePosition plus the
+--     Ring's Scale times its AbsoluteSize), in three cases: no inset with the overlay unmeasurable (Lune throws on
+--     AbsolutePosition, so HoldRing falls back to the viewport: the stand-in's screen is the 667 x 375 viewport), a
+--     notched phone (the overlay at (-59, -58), 970 x 451: an 852 x 393 safe area inside the screen, with the camera's
+--     ViewportSize that safe area; the old Scale of finger / ViewportSize put the Ring 13 to 30 px off there), and no
+--     inset with the overlay measured (0, 0), 667 x 375. The check writes AbsolutePosition and AbsoluteSize on the
+--     overlay itself, which Lune allows.
 --   * A crystal the starter cannot afford, tapped on an empty tile, is refused by the server and logs refuse (send's
 --     refusal branch); the layout does not change.
+--   * A first-minute dead end (the lead's recovery cues): a first tap on (3,4) places m0@3,4, from which no tap lights
+--     the crystal. The cue is holdPiece on (3,4), drawn as Client.Ghost with the GhostRing alone over (3,4), and the
+--     HoldRing hold hint plays at once at the tile's centre on screen (HoldRing.hintPoint is that pixel; the Ring's
+--     centre is within 1 px of it under the notched overlay), rests, and plays again about 2 s later; the Ring and its
+--     Fill are never Active. A press clears the hint; the hold selects the mirror, Pick up returns it to the bag (layout
+--     c1@3,5), and the cue is the ghost mirror on (3,3) again, with no hint.
 --   * A full ctx.tap(3, 3) places the mirror as dryrun_chunk3 expects (one TAPMS line at the next render step,
 --     tile=3,3 action=place, and the layout m1@3,3;c1@3,5 on the server and in the mirror), the Pieces and Beam part
 --     counts match Lune's YardBlueprint, the Ghost is gone by the time the session with the mirror arrives, and in
@@ -45,6 +58,16 @@ local RING_HIDDEN_UNTIL = 0.1
 local RING_TRIM_UNTIL = 0.4
 -- How far apart (summed over R, G and B, 0 to 3) the ready Edge's colour and the trim must be to show.
 local READY_APART = 0.3
+-- A notched phone in landscape, as the review modelled the iPhone 16: the camera's ViewportSize is the 852 x 393 safe
+-- area, and the full-screen Touch overlay sits at (-59, -58) in GUI pixels with the whole 970 x 451 screen as its size.
+local NOTCH_VIEWPORT = { 852, 393 }
+local NOTCH_CORNER = { -59, -58 }
+local NOTCH_SIZE = { 970, 451 }
+-- How far (px) the Ring's centre may be from the point it marks (spec 9.2 allows 10 on a phone; the sum is exact).
+local CENTRE_PX = 1
+-- The hold hint's cycle (HoldRing.HINT_PERIOD is 2 s): the next cycle must start within this window after the first.
+local HINT_AGAIN_MIN = 1.7
+local HINT_AGAIN_MAX = 2.6
 
 return {
 	name = "p4_input",
@@ -453,6 +476,55 @@ return {
 			table.insert(events, if press == nil then "nil" else press)
 		end)
 
+		-- The Touch overlay's AbsolutePosition and AbsoluteSize as HoldRing reads them, or nil when they cannot be read
+		-- (plain Lune throws on both until something writes them).
+		local function overlayRect(): { number }?
+			local ok, rect = pcall(function(): { number }
+				local corner, extent = touch.AbsolutePosition, touch.AbsoluteSize
+				return { corner.X, corner.Y, extent.X, extent.Y }
+			end)
+			return if ok then rect else nil
+		end
+		-- Writes the overlay's AbsolutePosition and AbsoluteSize (Lune lets a script write both); false if it refused.
+		local function setOverlay(corner: { number }, extent: { number }): boolean
+			local ok = pcall(function()
+				touch.AbsolutePosition = roblox.Vector2.new(corner[1], corner[2])
+				touch.AbsoluteSize = roblox.Vector2.new(extent[1], extent[2])
+			end)
+			return ok
+		end
+		-- The Ring's centre in GUI pixels when the overlay's top-left corner is (cornerX, cornerY) and its size
+		-- (sizeX, sizeY): the Ring is anchored at its centre, so that is its Position in the overlay.
+		local function ringCentre(cornerX: number, cornerY: number, sizeX: number, sizeY: number): (number, number)
+			local position = ring.Position
+			return cornerX + position.X.Scale * sizeX + position.X.Offset,
+				cornerY + position.Y.Scale * sizeY + position.Y.Offset
+		end
+		-- A problem when the Ring's centre, on an overlay at `corner` of size `extent`, is more than CENTRE_PX from the
+		-- point (x, y) in GUI pixels, or the Ring has a pixel Offset.
+		local function centreProblem(what: string, corner: { number }, extent: { number }, x: number, y: number)
+			local position = ring.Position
+			local cx, cy = ringCentre(corner[1], corner[2], extent[1], extent[2])
+			if
+				position.X.Offset ~= 0
+				or position.Y.Offset ~= 0
+				or math.abs(cx - x) > CENTRE_PX
+				or math.abs(cy - y) > CENTRE_PX
+			then
+				problem(
+					string.format(
+						"%s: the Ring's centre is at (%.2f, %.2f) px, the point at (%.2f, %.2f) (Position %s)",
+						what,
+						cx,
+						cy,
+						x,
+						y,
+						tostring(position)
+					)
+				)
+			end
+		end
+
 		-- A hold on the empty ghost tile: the press, the ring, the hold, the release. Nothing is placed.
 		local layoutBefore = plot:GetAttribute("Layout")
 		local pressedAt = os.clock()
@@ -477,16 +549,12 @@ return {
 		if not ctx.visible(ring) then
 			problem("0.3 s into a press the Ring is not visible")
 		elseif type(press) == "table" then
-			local wantX, wantY = press.screenX / width, press.screenY / height
-			local position = ring.Position
-			if
-				not near(position.X.Scale, wantX)
-				or not near(position.Y.Scale, wantY)
-				or position.X.Offset ~= 0
-				or position.Y.Offset ~= 0
-			then
-				problem(`the Ring is at {tostring(position)}, expected Scale ({wantX}, {wantY}) under the finger`)
+			-- Case 1, no inset, overlay unmeasurable: HoldRing falls back to the finger as a share of the viewport plus
+			-- the top inset (0 here); the stand-in's screen is the whole 667 x 375 viewport, at (0, 0).
+			if overlayRect() ~= nil then
+				note("the Touch overlay was already measurable; the fallback case ran on its AbsolutePosition")
 			end
+			centreProblem("no inset, overlay unmeasurable", { 0, 0 }, { width, height }, press.screenX, press.screenY)
 		end
 		-- Before the hold the Edge is the trim; looked at only while the hold is surely still ahead.
 		local growing = os.clock() - pressedAt
@@ -530,14 +598,27 @@ return {
 			problem(`a hold on (3,3) changed the layout to {tostring(plot:GetAttribute("Layout"))}`)
 		end
 
-		-- A hold on the crystal selects it, with uiSelect.
+		-- A hold on the crystal selects it, with uiSelect. Case 2, a notched phone: the overlay is measured at
+		-- NOTCH_CORNER with NOTCH_SIZE, and the camera's ViewportSize is the NOTCH_VIEWPORT safe area inside it.
+		if not setOverlay(NOTCH_CORNER, NOTCH_SIZE) then
+			problem("the check could not write the Touch overlay's AbsolutePosition and AbsoluteSize")
+		end
+		camera.ViewportSize = roblox.Vector2.new(NOTCH_VIEWPORT[1], NOTCH_VIEWPORT[2])
 		local selects = soundCount("uiSelect")
 		local heldAt = os.clock()
 		local holdEvents = #events
 		ctx.press(3, 5)
+		waitUntil(0.3, heldAt)
+		local notchPress = events[holdEvents + 1]
+		if not ctx.visible(ring) then
+			problem("0.3 s into the hold on the crystal the Ring is not visible")
+		elseif type(notchPress) == "table" then
+			centreProblem("notched phone", NOTCH_CORNER, NOTCH_SIZE, notchPress.screenX, notchPress.screenY)
+		end
 		waitUntil(0.55, heldAt)
 		ctx.release(3, 5)
 		ctx.settle()
+		camera.ViewportSize = roblox.Vector2.new(width, height)
 		-- The second press is on another row of the same column, so a Press with x and y swapped shows here.
 		local holdWrong = pressProblem(events[holdEvents + 1], 3, 5)
 		if holdWrong ~= nil then
@@ -596,6 +677,177 @@ return {
 			if plot:GetAttribute("Layout") ~= layoutAtStart then
 				problem(`a refused crystal changed the layout to {tostring(plot:GetAttribute("Layout"))}`)
 			end
+		end
+
+		-- 4c. A first-minute dead end and the hold hint. ----------------------------------------------------------
+		-- A first tap on (3,4) takes o = 0 (neither way lights anything), and from m0@3,4 no tap lights the crystal: the
+		-- cue is holdPiece on (3,4). The overlay is still the notched one, so the hint's Ring must be placed by it.
+		-- Frames run as on a device (a Heartbeat every 0.02 s from a side thread, which also follows the Ring), from
+		-- before the tap until the hint has played twice.
+		local hintSeen: { { at: number, visible: boolean, x: number, y: number } } = {}
+		local hintFrames = true
+		local wasVisible = false
+		task.spawn(function()
+			while hintFrames do
+				world.fireHeartbeat()
+				local now = ring.Visible
+				if now ~= wasVisible then
+					wasVisible = now
+					local cx, cy = ringCentre(NOTCH_CORNER[1], NOTCH_CORNER[2], NOTCH_SIZE[1], NOTCH_SIZE[2])
+					table.insert(hintSeen, { at = os.clock(), visible = now, x = cx, y = cy })
+				end
+				task.wait(0.02)
+			end
+		end)
+		local deadTapAt = os.clock()
+		ctx.tap(3, 4)
+		-- The next frame writes this tap's TAPMS line, so section 5 counts only its own.
+		world.fireRenderStep()
+		local deadEnd = "m0@3,4;c1@3,5"
+		if plot:GetAttribute("Layout") ~= deadEnd then
+			problem(`a first tap on (3,4) made the layout {tostring(plot:GetAttribute("Layout"))}, expected {deadEnd}`)
+		end
+		local holdCue = OnboardingController.cue()
+		if holdCue == nil or holdCue.id ~= "holdPiece" or holdCue.x ~= 3 or holdCue.y ~= 4 or holdCue.kind ~= nil then
+			problem(`at {deadEnd} OnboardingController.cue() is not holdPiece on (3,4)`)
+		end
+		local drawnHold = YardRenderer.cue()
+		if drawnHold == nil or drawnHold.id ~= "holdPiece" or drawnHold.x ~= 3 or drawnHold.y ~= 4 then
+			problem(`at {deadEnd} YardRenderer.cue() is not holdPiece on (3,4)`)
+		end
+		local ringOnly = ghosts()
+		if #ringOnly ~= 1 then
+			problem(`at {deadEnd} Plot1.Client has {#ringOnly} children named Ghost, expected 1`)
+		else
+			local parts = {}
+			for _, item in ringOnly[1]:GetDescendants() do
+				if item:IsA("BasePart") then
+					table.insert(parts, item)
+				end
+			end
+			local wantCentre = YardRenderer.tileToWorld(plot, 3, 4)
+			local at = if #parts == 1 then parts[1].CFrame.Position else nil
+			if
+				#parts ~= 1
+				or parts[1].Name ~= "GhostRing"
+				or at == nil
+				or math.abs(at.X - wantCentre.X) > 1e-3
+				or math.abs(at.Z - wantCentre.Z) > 1e-3
+			then
+				problem(`at {deadEnd} Client.Ghost is not the GhostRing alone over (3,4) ({#parts} parts)`)
+			end
+		end
+		local tileX, tileY = tileScreen(3, 4)
+		local hintX, hintY = HoldRing.hintPoint()
+		if hintX == nil or hintY == nil or not near(hintX, tileX, 0.01) or not near(hintY, tileY, 0.01) then
+			problem(
+				`HoldRing.hintPoint() is ({tostring(hintX)}, {tostring(hintY)}), the tile (3,4) on screen ({tileX}, {tileY})`
+			)
+		end
+		if ring.Active ~= false or (fill ~= nil and fill.Active ~= false) then
+			problem("the Ring or its Fill is Active, so the hold hint could take a touch")
+		end
+		waitUntil(2.9, deadTapAt)
+		hintFrames = false
+		task.wait(0.05)
+		-- The cycles seen: shown, hidden, shown again about HINT_PERIOD later.
+		local first, rested, again = hintSeen[1], hintSeen[2], hintSeen[3]
+		if first == nil or not first.visible then
+			problem("the hold hint never showed after the tap that made the dead end")
+		else
+			if first.at - deadTapAt > 0.6 then
+				problem(string.format("the hold hint first showed %.2f s after the tap", first.at - deadTapAt))
+			end
+			if math.abs(first.x - tileX) > CENTRE_PX or math.abs(first.y - tileY) > CENTRE_PX then
+				problem(
+					string.format(
+						"the hold hint's Ring is centred at (%.2f, %.2f) px, the tile (3,4) at (%.2f, %.2f)",
+						first.x,
+						first.y,
+						tileX,
+						tileY
+					)
+				)
+			end
+			if rested == nil or rested.visible or rested.at - first.at > 1.2 then
+				problem("the hold hint did not rest hidden within 1.2 s of showing")
+			elseif again == nil or not again.visible then
+				problem("the hold hint did not show again")
+			elseif again.at - first.at < HINT_AGAIN_MIN or again.at - first.at > HINT_AGAIN_MAX then
+				problem(string.format("the hold hint showed again %.2f s after it first did", again.at - first.at))
+			else
+				note(
+					string.format(
+						"the hold hint showed %.2f s after the tap, rested after %.2f s, and showed again after %.2f s",
+						first.at - deadTapAt,
+						rested.at - first.at,
+						again.at - first.at
+					)
+				)
+			end
+		end
+
+		-- Case 3, no inset with the overlay measured: (0, 0), 667 x 375, the stand-in's own screen. The hold on (3,4)
+		-- clears the hint at once, shows the press's own Ring under the finger, and selects the mirror.
+		if not setOverlay({ 0, 0 }, { width, height }) then
+			problem("the check could not write the Touch overlay's AbsolutePosition and AbsoluteSize")
+		end
+		local mirrorEvents = #events
+		local holdAt = os.clock()
+		ctx.press(3, 4)
+		if HoldRing.hintPoint() ~= nil then
+			problem("a press on the yard did not clear the hold hint")
+		end
+		waitUntil(0.3, holdAt)
+		local plainPress = events[mirrorEvents + 1]
+		if not ctx.visible(ring) then
+			problem("0.3 s into the hold on (3,4) the Ring is not visible")
+		elseif type(plainPress) == "table" then
+			centreProblem(
+				"no inset, overlay measured",
+				{ 0, 0 },
+				{ width, height },
+				plainPress.screenX,
+				plainPress.screenY
+			)
+		end
+		waitUntil(0.55, holdAt)
+		ctx.release(3, 4)
+		ctx.settle()
+		local heldX, heldY = BuildController.selection()
+		if heldX ~= 3 or heldY ~= 4 then
+			problem(`the hold on the mirror at (3,4) selected {tostring(heldX)},{tostring(heldY)}`)
+		end
+		local okPick, picked = pcall(BuildController.pickUpSelection)
+		ctx.settle()
+		ctx.beat()
+		if not okPick or type(picked) ~= "table" or picked.ok ~= true then
+			problem(`Pick up on (3,4) did not succeed ({tostring(okPick)}, {tostring(picked and picked.reason)})`)
+		end
+		if plot:GetAttribute("Layout") ~= "c1@3,5" then
+			problem(`after Pick up the server's Layout is {tostring(plot:GetAttribute("Layout"))}, expected c1@3,5`)
+		end
+		local backCue = OnboardingController.cue()
+		if
+			backCue == nil
+			or backCue.id ~= "ghostMirror"
+			or backCue.x ~= 3
+			or backCue.y ~= 3
+			or backCue.o ~= 1
+			or backCue.kind ~= "mirror"
+		then
+			problem("after Pick up OnboardingController.cue() is not the ghost mirror on (3,3) o = 1")
+		end
+		local backGhost = ghosts()
+		if #backGhost ~= 1 or countParts(backGhost[1]) ~= 3 or backGhost[1]:FindFirstChild("GhostGlass") == nil then
+			problem("after Pick up Client.Ghost is not the ghost mirror again")
+		end
+		if HoldRing.hintPoint() ~= nil then
+			problem("after Pick up the hold hint is still set")
+		end
+		waitUntil(0.35, os.clock())
+		if ring.Visible then
+			problem("the Ring is visible 0.35 s after Pick up (the hold hint must be gone)")
 		end
 
 		-- 5. The tap that places the first mirror. ----------------------------------------------------------------
