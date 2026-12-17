@@ -34,9 +34,11 @@ YardDress.CAP_RATIO = 0.9
 -- Parts YardDress.sunseed always has (4 bars, 8 crown bars, the corona). The dress's maxDress counts them first.
 local SUNSEED_PARTS = 13
 
--- Caps: a lit cap is the tier colour mixed toward beamFocused; an unlit one is the dull shard's glass colour.
-local LIT_CAP_MIX = 0.45
-local UNLIT_SHARD_MIX = 0.25
+-- Caps (lead tuning after the P2 art review: lit caps read flat from the game camera, so they mix further toward the
+-- warmer `beam`): a lit cap is mix(tier, beam, 0.55); an unlit one is a faint warm tint of the dull glass,
+-- mix(dull, beam, 0.2), so an unlit crystal still reads as crystal.
+local LIT_CAP_MIX = 0.55
+local UNLIT_CAP_MIX = 0.2
 local UNLIT_TRANSPARENCY = 0.25
 
 -- Lit crystal extras.
@@ -51,10 +53,11 @@ local HALO_OUTER_TRANSPARENCY = 0.55
 local HALO_INNER_DIAMETER = 3.9
 local HALO_INNER_Y = 0.25
 
--- Mirror glints (medium and high: params.unlitCaps).
-local GLINT_SIZE = { 0.3, 2.8, 0.34 }
+-- Mirror glints (medium and high: params.unlitCaps). 0.5 thick across the 0.3 glass and transparency 0.2 (lead
+-- tuning after the P2 art review: at 0.34 and 0.45 the glint was faint).
+local GLINT_SIZE = { 0.3, 2.8, 0.5 }
 local GLINT_Y = 2.3
-local GLINT_TRANSPARENCY = 0.45
+local GLINT_TRANSPARENCY = 0.2
 
 -- The Sunseed's cage and corona.
 local CAGE_BAR_DIAMETER = 0.3
@@ -201,7 +204,7 @@ function YardDress.dress(
 		local tierColor = Palette.tier(pieces[key].tier or 1)
 		local group: { Blueprint.PartSpec } = {}
 		local scratch = Blueprint.new()
-		local capColor = Palette.mix(tierColor, Palette.beamFocused, LIT_CAP_MIX)
+		local capColor = Palette.mix(tierColor, Palette.beam, LIT_CAP_MIX)
 		for _, shard in shards[key] do
 			capShard(group, shard, capColor, "Neon", nil, tileName("Cap", x, y))
 		end
@@ -256,13 +259,12 @@ function YardDress.dress(
 			})
 		end
 
+		local unlitColor = Palette.mix(Palette.dull, Palette.beam, UNLIT_CAP_MIX)
 		for _, key in unlit do
 			local x, y = BeamSim.xy(key)
-			local tierColor = Palette.tier(pieces[key].tier or 1)
-			local capColor = Palette.mix(Palette.dull, tierColor, UNLIT_SHARD_MIX)
 			local group: { Blueprint.PartSpec } = {}
 			for _, shard in shards[key] do
-				capShard(group, shard, capColor, "Glass", UNLIT_TRANSPARENCY, tileName("Cap", x, y))
+				capShard(group, shard, unlitColor, "Glass", UNLIT_TRANSPARENCY, tileName("Cap", x, y))
 			end
 			table.insert(groups, group)
 		end

@@ -2,14 +2,16 @@
 -- Polish check p2_dress (build/polish/spec.md 7.1, P2), on a booted world: the dress and the crystal-lit moments.
 --   After DressController and FxController start (after boot, as a check does before integration): Plot1.Client.Dress
 --   has 19 parts (the starter on medium: the check sets GlowyardTier "medium" first, whatever wrote it before), the
---   4 Base SunseedCage parts have LocalTransparencyModifier 1 and the Trim is `trim`.
+--   4 Base SunseedCage parts have LocalTransparencyModifier 1, the Trim is `trim`, and the unlit starter crystal's 6
+--   caps are Glass in mix(dull, beam, 0.2) at transparency 0.25 (the lead's tuning of the dress).
 --   A tap on (3, 3) places the first mirror: at the release the new second bar is held dark for the regrow, with its
 --   sleeve; after 1.3 s of beats the Dress has 23 parts, Sleeve_1 is a Beam 4 x the bar's thickness wide, lastEvents
 --   holds placed and lit (whole kinds: unlit is not lit), world.emitted grew by at least 16, Kit.soundLog holds place,
 --   lit and coins, every Beam_n is revealed (LocalTransparencyModifier 0) and every Sleeve_n shows again (Enabled),
 --   the two sleeves meet at the mirror where YardDress.sleeveEnds puts them, no IgniteRing or sun-dot is left, a bead
---   ran, the lit Core has its Motes and breathes again at rest 1, and Client.Pieces and Client.Beam still hold Lune's
---   YardBlueprint counts.
+--   ran, the lit Core has its Motes and breathes again at rest 1, its caps are Neon in mix(tier, beam, 0.55), the
+--   MirrorGlint_3_3 is a Neon 0.3 x 2.8 x 0.5 at transparency 0.2, and Client.Pieces and Client.Beam still hold
+--   Lune's YardBlueprint counts.
 --   GlowyardTier "low" and refresh(): 22 dress parts and no sleeves.
 --   A round started as dryrun_round1 starts one (skip 40 s, beat, Play): the Trim is `arena` and the gold cage stays
 --   hidden on the rebuilt Base, and the only event is a swap; after Done and Home the Trim is `trim` again, the cage
@@ -183,6 +185,34 @@ return {
 		local function show(position: any): string
 			return if position == nil then "nil" else `({position.X}, {position.Y}, {position.Z})`
 		end
+		local function dressNamed(name: string): { any }
+			local found: { any } = {}
+			local dress = folder("Dress")
+			if dress ~= nil then
+				for _, item in dress:GetChildren() do
+					if item.Name == name and item:IsA("BasePart") then
+						table.insert(found, item)
+					end
+				end
+			end
+			return found
+		end
+		-- The lead's tuning of the dress, as built: every Cap_<x>_<y> part has this material, colour and transparency.
+		local function checkCaps(label: string, name: string, material: string, color: { number }, transparency: number)
+			local caps = dressNamed(name)
+			if #caps ~= 6 then
+				problem(`{label}: the Dress has {#caps} {name} parts, expected 6`)
+			end
+			for _, cap in caps do
+				if cap.Material ~= ctx.roblox.Enum.Material[material] then
+					problem(`{label}: a {name} part is {tostring(cap.Material)}, expected {material}`)
+				elseif not sameColor(cap.Color, color) then
+					problem(`{label}: a {name} part is {tostring(cap.Color)}, expected ({table.concat(color, ", ")})`)
+				elseif math.abs(cap.Transparency - transparency) > 1e-4 then
+					problem(`{label}: a {name} part has Transparency {cap.Transparency}, expected {transparency}`)
+				end
+			end
+		end
 
 		-- 1. Start both controllers after boot. -----------------------------------------------------------------------
 		player:SetAttribute("GlowyardTier", "medium")
@@ -206,6 +236,8 @@ return {
 			problem("Plot1.Client.Fx has no DressRoot")
 		end
 		checkSleeve("starter", 1)
+		-- The starter crystal is unlit: its caps are the faint tint mix(dull, beam, 0.2), Glass at 0.25.
+		checkCaps("starter", "Cap_3_5", "Glass", Palette.mix(Palette.dull, Palette.beam, 0.2), 0.25)
 		if #FxController.lastEvents() ~= 0 then
 			problem(`FxController.start() played events: {kinds()}`)
 		end
@@ -324,6 +356,19 @@ return {
 				`the lit Core's light is at {light and light.Brightness}, expected its breathing rest 1 after the pulse`
 			)
 		end
+		-- The lit crystal's caps are Neon mix(tier, beam, 0.55); the mirror's glint is 0.5 thick at transparency 0.2.
+		checkCaps("mirror", "Cap_3_5", "Neon", Palette.mix(Palette.tier(1), Palette.beam, 0.55), 0)
+		local glints = dressNamed("MirrorGlint_3_3")
+		local glint = glints[1]
+		if #glints ~= 1 then
+			problem(`after the mirror the Dress has {#glints} MirrorGlint_3_3 parts, expected 1`)
+		elseif not near(glint.Size, { 0.3, 2.8, 0.5 }) then
+			problem(`MirrorGlint_3_3 is {show(glint.Size)}, expected (0.3, 2.8, 0.5)`)
+		elseif math.abs(glint.Transparency - 0.2) > 1e-4 or glint.Material ~= ctx.roblox.Enum.Material.Neon then
+			problem(
+				`MirrorGlint_3_3 is {tostring(glint.Material)} at Transparency {glint.Transparency}, expected Neon at 0.2`
+			)
+		end
 		local session = SessionController.session()
 		if session == nil then
 			problem("no mirror session")
@@ -347,9 +392,9 @@ return {
 				end
 			end
 			local ends = YardDress.sleeveEnds(YardDress.beamPath(lune.result), widths)
-			local first, second = DressController.sleeve(1), DressController.sleeve(2)
-			local elbowOut = first and first.Attachment1 and first.Attachment1.Position
-			local elbowIn = second and second.Attachment0 and second.Attachment0.Position
+			local sleeveOne, sleeveTwo = DressController.sleeve(1), DressController.sleeve(2)
+			local elbowOut = sleeveOne and sleeveOne.Attachment1 and sleeveOne.Attachment1.Position
+			local elbowIn = sleeveTwo and sleeveTwo.Attachment0 and sleeveTwo.Attachment0.Position
 			if ends[1] == nil or ends[2] == nil then
 				problem("Lune's YardDress.sleeveEnds has no ends for bars 1 and 2")
 			elseif not near(elbowOut, ends[1].b) or not near(elbowIn, ends[2].a) then
