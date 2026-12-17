@@ -320,6 +320,21 @@ return function(t: TestKit.TestKit)
 			t.expect(Onboarding.cue(open(), context())).toEqual(STARTER_GHOST)
 		end)
 
+		t.it("gives nil at once when the crystal is off the yard, and the ghost again when it is back", function()
+			-- The starter crystal picked up (a hold, then Pick up): no mirror action can light a crystal, so no cue.
+			local session = open()
+			t.expect(Game.pickUp(session, 3, 5).ok).toBe(true)
+			t.expect(session.data.bag.c1).toBe(1)
+			t.expect(Onboarding.cue(session, context())).toBeNil()
+			-- The review's costliest such states (three mirrors placed, the crystal in the bag).
+			t.expect(Onboarding.cue(open("m0@1,1;m1@2,5;m1@5,5", { c1 = 1 }), context())).toBeNil()
+			t.expect(Onboarding.cue(open("m0@1,1;m0@2,1;m0@5,5", { c1 = 1 }), context())).toBeNil()
+			-- The crystal back on its tile: the ghost is back on (3,3).
+			t.expect(Game.place(session, "c1", 3, 5, 0).ok).toBe(true)
+			t.expect(session.data.layout).toBe("c1@3,5")
+			t.expect(Onboarding.cue(session, context())).toEqual(STARTER_GHOST)
+		end)
+
 		t.it(
 			"leads every first mirror to a lit crystal within 4 cues, and never shows a ghost that lights nothing",
 			function()

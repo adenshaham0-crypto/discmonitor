@@ -25,13 +25,14 @@
 --      one picked up rule 1 holds on the starter yard, so from any such state the cue lights a crystal within
 --      MAX_PICKUPS + 1 follows.
 --   5. nil.
--- In rules 3 and 4 the mirrors are tried nearest the ghost tile first, ties by tile key. Only mirrors the player
--- placed count there: a crystal, rocks, geodes and the Sunseed (the beam's entry) are never flipped or picked up by
--- a cue. Every candidate action runs through Game.dispatch, as SessionController.act runs the real one, on a copy of
--- the session (the caller's session is never changed), and "lights a crystal" means a crystal's tile key is in the
--- copy's result.pay afterwards. So a cue promises exactly what the action it shows will do. The other rules of the
--- contract (star, crossing, pattern, affordable button) wait for chunk 5. The Cue and Context shapes are the
--- contract's.
+-- With no crystal on the yard at all (the player picked the starter crystal up), no mirror action can light one, so
+-- the cue is nil at once, without the search. In rules 3 and 4 the mirrors are tried nearest the ghost tile first,
+-- ties by tile key. Only mirrors the player placed count there: a crystal, rocks, geodes and the Sunseed (the beam's
+-- entry) are never flipped or picked up by a cue. Every candidate action runs through Game.dispatch, as
+-- SessionController.act runs the real one, on a copy of the session (the caller's session is never changed), and
+-- "lights a crystal" means a crystal's tile key is in the copy's result.pay afterwards. So a cue promises exactly what
+-- the action it shows will do. The other rules of the contract (star, crossing, pattern, affordable button) wait for
+-- chunk 5. The Cue and Context shapes are the contract's.
 
 local Balance = require("../Config/Balance")
 local TableUtil = require("../Util/TableUtil")
@@ -73,6 +74,16 @@ local function crystalLit(session: Game.Session): boolean
 	for key in session.result.pay do
 		local piece = session.pieces[key]
 		if piece ~= nil and piece.kind == "crystal" then
+			return true
+		end
+	end
+	return false
+end
+
+-- True when a crystal stands on the yard, lit or not.
+local function crystalPlaced(session: Game.Session): boolean
+	for _, piece in session.pieces do
+		if piece.kind == "crystal" then
 			return true
 		end
 	end
@@ -198,26 +209,40 @@ local function tried(session: Game.Session, action: { [string]: any }): Game.Ses
 	return after
 end
 
-local recovery: (session: Game.Session, pickups: number, memo: { [string]: boolean }) -> Cue?
+-- What one Onboarding.cue call has already worked out, by layout: one call only starts from one session, and a
+-- pick-up only moves a mirror to the bag, so within a call the layout says the whole state. `leads` is by layout and
+-- pickups; `placement` holds placementCue's answer, boxed so that a nil answer is kept too.
+type Memo = { leads: { [string]: boolean }, placement: { [string]: { cue: Cue? } } }
 
--- True when the unlit `session` has a cue that uses at most `pickups` more pick-ups (memo: by layout and pickups; one
--- Onboarding.cue call only starts from one session, and a pick-up only moves a mirror to the bag, so the layout says
--- the whole state).
-local function leads(session: Game.Session, pickups: number, memo: { [string]: boolean }): boolean
+-- placementCue, worked out once per layout in a call (rule 4 asks it of each pick-up, and rule 4 further again).
+local function placementOf(session: Game.Session, memo: Memo): Cue?
+	local layout = session.data.layout
+	local known = memo.placement[layout]
+	if known == nil then
+		known = { cue = placementCue(session) }
+		memo.placement[layout] = known
+	end
+	return known.cue
+end
+
+local recovery: (session: Game.Session, pickups: number, memo: Memo) -> Cue?
+
+-- True when the unlit `session` has a cue that uses at most `pickups` more pick-ups.
+local function leads(session: Game.Session, pickups: number, memo: Memo): boolean
 	local key = `{session.data.layout}|{pickups}`
-	local known = memo[key]
+	local known = memo.leads[key]
 	if known == nil then
 		known = recovery(session, pickups, memo) ~= nil
-		memo[key] = known
+		memo.leads[key] = known
 	end
 	return known
 end
 
 -- Rules 1 to 4 on a session with no crystal lit, and rule 4 further: when no single pick-up does it, a pick-up after
 -- which these rules still find a way, with at most `pickups` pick-ups in all before the action that lights a crystal.
-function recovery(session: Game.Session, pickups: number, memo: { [string]: boolean }): Cue?
+function recovery(session: Game.Session, pickups: number, memo: Memo): Cue?
 	-- Rules 1 and 2.
-	local placement = placementCue(session)
+	local placement = placementOf(session, memo)
 	if placement ~= nil then
 		return placement
 	end
@@ -240,7 +265,7 @@ function recovery(session: Game.Session, pickups: number, memo: { [string]: bool
 		local after = tried(session, { type = "pickup", x = x, y = y })
 		if after ~= nil then
 			picked[key] = after
-			if crystalLit(after) or placementCue(after) ~= nil then
+			if crystalLit(after) or placementOf(after, memo) ~= nil then
 				return { id = Onboarding.HOLD_PIECE, where = "tile", x = x, y = y }
 			end
 		end
@@ -286,9 +311,15 @@ function Onboarding.cue(session: Game.Session, context: Context): Cue?
 	if crystalLit(session) then
 		return nil
 	end
+	-- No crystal on the yard (the player picked it up): no mirror tap, flip or pick-up can light one, so the rules
+	-- could only answer nil; skip their search.
+	if not crystalPlaced(session) then
+		return nil
+	end
 	local key = stateKey(session)
 	if not (rawequal(session.terrain, lastTerrain) and key == lastKey) then
-		lastTerrain, lastKey, lastCue = session.terrain, key, recovery(session, MAX_PICKUPS, {})
+		lastTerrain, lastKey, lastCue =
+			session.terrain, key, recovery(session, MAX_PICKUPS, { leads = {}, placement = {} })
 	end
 	local cue = lastCue
 	return if cue ~= nil then table.clone(cue) else nil
